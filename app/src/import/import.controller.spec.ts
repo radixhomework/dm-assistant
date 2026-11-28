@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminGuard } from "../auth/admin.guard.js";
-import { ImportController } from "./import.controller.js";
+import { ImportController, PurgeController } from "./import.controller.js";
 import type { ImportService } from "./import.service.js";
 
 // The transport hits the network through node:https: the URL-mode tests
@@ -43,23 +43,12 @@ describe("ImportController", () => {
       | unknown[]
       | undefined;
     expect(guards).toContain(AdminGuard);
-    const paths = ["preview", "confirm", "purgePreview", "purgeConfirm"].map((method) => {
+    const paths = ["preview", "confirm"].map((method) => {
       const handler = ImportController.prototype[method];
       if (typeof handler !== "function") throw new Error(`${method} missing`);
       return Reflect.getMetadata("path", handler) as string;
     });
-    expect(paths.sort()).toEqual(["confirm", "preview", "purge", "purge"]);
-  });
-
-  it("previews and confirms a purge through the schema", async () => {
-    await controller.purgePreview("conditions", SOURCE_ID);
-    expect(service.purgePreview).toHaveBeenCalledWith("conditions", SOURCE_ID);
-    await controller.purgeConfirm({
-      catalog: "conditions",
-      sourceId: SOURCE_ID,
-      slugs: ["blinded"],
-    });
-    expect(service.purgeConfirm).toHaveBeenCalledWith("conditions", SOURCE_ID, ["blinded"]);
+    expect(paths.sort()).toEqual(["confirm", "preview"]);
   });
 
   it("previews a file upload", async () => {
@@ -150,5 +139,42 @@ describe("ImportController", () => {
         sourceId: SOURCE_ID,
       }),
     ).rejects.toMatchObject({ response: { code: "import_invalid_payload" } });
+  });
+});
+
+describe("PurgeController", () => {
+  let service: { purgePreview: ReturnType<typeof vi.fn>; purgeConfirm: ReturnType<typeof vi.fn> };
+  let controller: PurgeController;
+
+  beforeEach(() => {
+    service = {
+      purgePreview: vi.fn(async () => []),
+      purgeConfirm: vi.fn(async () => ({ deleted: 0, blocked: [] })),
+    };
+    controller = new PurgeController(service as unknown as ImportService);
+  });
+
+  it("carries the AdminGuard wiring on the class and both routes", () => {
+    const guards = Reflect.getMetadata("__guards__", PurgeController) as
+      | unknown[]
+      | undefined;
+    expect(guards).toContain(AdminGuard);
+    const paths = ["purgePreview", "purgeConfirm"].map((method) => {
+      const handler = PurgeController.prototype[method];
+      if (typeof handler !== "function") throw new Error(`${method} missing`);
+      return Reflect.getMetadata("path", handler) as string;
+    });
+    expect(paths.sort()).toEqual(["purge", "purge"]);
+  });
+
+  it("previews and confirms a purge through the schema", async () => {
+    await controller.purgePreview("conditions", SOURCE_ID);
+    expect(service.purgePreview).toHaveBeenCalledWith("conditions", SOURCE_ID);
+    await controller.purgeConfirm({
+      catalog: "conditions",
+      sourceId: SOURCE_ID,
+      slugs: ["blinded"],
+    });
+    expect(service.purgeConfirm).toHaveBeenCalledWith("conditions", SOURCE_ID, ["blinded"]);
   });
 });

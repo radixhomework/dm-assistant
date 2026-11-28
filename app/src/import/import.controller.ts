@@ -109,24 +109,6 @@ export class ImportController {
     return { origin, elements: await fetchDataset(url) };
   }
 
-  /** The source-scoped purge preview: the records one catalog carries
-   * under one external source. */
-  @Get("purge")
-  async purgePreview(
-    @Query("catalog") catalog?: string,
-    @Query("sourceId") sourceId?: string,
-  ): Promise<unknown> {
-    const input = purgeQuerySchema.parse({ catalog, sourceId });
-    return this.importService.purgePreview(input.catalog, input.sourceId);
-  }
-
-  /** The purge confirm: the accepted slugs delete in one transaction. */
-  @Post("purge")
-  async purgeConfirm(@Body() body: unknown): Promise<unknown> {
-    const input = purgeConfirmSchema.parse(body);
-    return this.importService.purgeConfirm(input.catalog, input.sourceId, input.slugs);
-  }
-
   /** The accepted selection: an array in JSON mode, a JSON-encoded
    * string in multipart mode. */
   private parseAccepted(raw: Record<string, unknown>): string[] {
@@ -145,5 +127,35 @@ export class ImportController {
       }
     }
     throw new ImportInputError("the accepted selection is malformed");
+  }
+}
+
+/**
+ * The source-scoped purge (srd-catalog-import): the sanctioned removal
+ * channel for imported records, mounted at api/admin/catalogs — the
+ * catalog lifecycle path, distinct from the import flow's path. Same
+ * admin gate as the import.
+ */
+@Controller("api/admin/catalogs")
+@UseGuards(AdminGuard)
+export class PurgeController {
+  constructor(private readonly importService: ImportService) {}
+
+  /** The purge preview: the records one catalog carries under one
+   * external source (disabled sources included). */
+  @Get("purge")
+  async purgePreview(
+    @Query("catalog") catalog?: string,
+    @Query("sourceId") sourceId?: string,
+  ): Promise<unknown> {
+    const input = purgeQuerySchema.parse({ catalog, sourceId });
+    return this.importService.purgePreview(input.catalog, input.sourceId);
+  }
+
+  /** The purge confirm: the accepted slugs delete in one transaction. */
+  @Post("purge")
+  async purgeConfirm(@Body() body: unknown): Promise<unknown> {
+    const input = purgeConfirmSchema.parse(body);
+    return this.importService.purgeConfirm(input.catalog, input.sourceId, input.slugs);
   }
 }
