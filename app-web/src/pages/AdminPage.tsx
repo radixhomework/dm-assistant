@@ -5,6 +5,7 @@ import { UsersTab } from "../components/admin/users-tab.js";
 import { InstanceTab } from "../components/admin/instance-tab.js";
 import { CalendarTab } from "../components/admin/calendar-tab.js";
 import { ImportCatalogsTab } from "../components/admin/import-catalogs-tab.js";
+import { SourcesAdminTab } from "../components/admin/sources-admin-tab.js";
 import { TagsAdminTab } from "../components/admin/tags-admin-tab.js";
 import { ExternalReferencesTab } from "../components/admin/external-references-tab.js";
 
@@ -13,6 +14,7 @@ import { ExternalReferencesTab } from "../components/admin/external-references-t
  * client-side navigation on the admin route, admin gating unchanged. */
 const TABS = [
   "users",
+  "sources",
   "instance",
   "calendar",
   "import",
@@ -65,6 +67,7 @@ export function AdminPage() {
       </div>
       <div role="tabpanel" className="mt-6">
         {tab === "users" && <UsersTab />}
+        {tab === "sources" && <SourcesAdminTab />}
         {tab === "instance" && <InstanceTab />}
         {tab === "calendar" && <CalendarTab />}
         {tab === "import" && <ImportCatalogsTab />}

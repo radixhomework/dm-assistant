@@ -79,9 +79,10 @@ describe("AdminPage tabs (accounts-and-admin spec)", () => {
     );
     const tabNames = [
       "Users",
+      "Sources",
       "Instance",
       "Calendar",
-      "Import catalogs",
+      "Catalogs",
       "External references",
       "Tags",
     ];
@@ -100,7 +101,7 @@ describe("AdminPage tabs (accounts-and-admin spec)", () => {
     expect(screen.getByText("Greenwood")).toBeDefined();
     // …and the import tab opens its form (both sections carry the
     // Target catalog label).
-    fireEvent.click(screen.getByRole("tab", { name: "Import catalogs" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Catalogs" }));
     await vi.waitFor(() =>
       expect(screen.getAllByText("Target catalog").length).toBeGreaterThanOrEqual(2),
     );
