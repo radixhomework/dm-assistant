@@ -86,7 +86,8 @@
     "title": "Connexion",
     "password": "Mot de passe",
     "submit": "Se connecter",
-    "username": "Nom d'utilisateur"
+    "username": "Nom d'utilisateur",
+    "logoAlt": "Logo DM Assistant"
   },
   "lore": {
     "title": "Lore",
@@ -217,9 +218,10 @@
       "users": "Utilisateurs",
       "instance": "Instance",
       "calendar": "Calendrier",
-      "import": "Importer des catalogues",
+      "import": "Catalogues",
       "externalRefs": "Références externes",
-      "tags": "Tags"
+      "tags": "Tags",
+      "sources": "Sources"
     },
     "unitBareme": "Barème de conversion : 5 ft = 1,5 m · 1 mile = 1,5 km · 1 lb = 500 g · 1 gal = 4 l. Changer d'unité ne recalcule jamais les valeurs stockées.",
     "tags": {
@@ -300,6 +302,23 @@
       "title": "Références externes",
       "later": "Le catalogue de liens arrive avec le prochain round du changement.",
       "hint": "Sources de références publiques (aidedd.org, 5e.tools…), gérées ici ; les fiches affichent des badges pour les titres correspondants."
+    },
+    "sources": {
+      "title": "Sources de données",
+      "hint": "Le registre de provenance des catalogues : la source interne intégrée marque les fiches créées via l'application, les sources externes nomment les jeux de données que vous importez — chacune avec sa ligne de crédit pour la page d'attribution. Désactiver une source la retire de la sélection d'import ; ses fiches gardent leur badge.",
+      "create": "Nouvelle source",
+      "createTitle": "Nouvelle source",
+      "editTitle": "Modifier la source",
+      "internal": "Interne",
+      "disabled": "désactivée",
+      "edit": "Modifier",
+      "disable": "Désactiver",
+      "enable": "Réactiver",
+      "nameField": "Nom de la source",
+      "save": "Enregistrer",
+      "savedReport": "Source mise à jour.",
+      "enabledReport": "{{name}} est de nouveau sélectionnable.",
+      "disabledReport": "{{name}} sort de la sélection d'import — ses fiches gardent leur badge."
     }
   },
   "health": {

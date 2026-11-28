@@ -35,6 +35,11 @@ export function LoginPage() {
 
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-6">
+      <img
+        src="/logo-256.png"
+        alt={t("login.logoAlt")}
+        className="mb-6 size-24"
+      />
       <h1 className="font-display text-4xl font-semibold text-ink">
         {t("login.title")}
       </h1>

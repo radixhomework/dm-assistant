@@ -86,7 +86,8 @@
     "title": "Log in",
     "password": "Password",
     "submit": "Log in",
-    "username": "Username"
+    "username": "Username",
+    "logoAlt": "DM Assistant logo"
   },
   "lore": {
     "title": "Lore",
@@ -217,9 +218,10 @@
       "users": "Users",
       "instance": "Instance",
       "calendar": "Calendar",
-      "import": "Import catalogs",
+      "import": "Catalogs",
       "externalRefs": "External references",
-      "tags": "Tags"
+      "tags": "Tags",
+      "sources": "Sources"
     },
     "unitBareme": "Conversion barème: 5 ft = 1.5 m · 1 mile = 1.5 km · 1 lb = 500 g · 1 gal = 4 l. Changing a unit never recalculates stored values.",
     "tags": {
@@ -300,6 +302,23 @@
       "title": "External references",
       "later": "The deep-link catalogue arrives with the next round of the change.",
       "hint": "Sources of public game references (aidedd.org, 5e.tools…), managed here; record sheets display badges for matching titles."
+    },
+    "sources": {
+      "title": "Data sources",
+      "hint": "The provenance registry of the catalogs: the built-in Internal source marks records created through the application, the external sources name the datasets you import — each with its credit line for the attribution page. Disabling a source removes it from import selection; its records keep their badge.",
+      "create": "New source",
+      "createTitle": "New source",
+      "editTitle": "Edit source",
+      "internal": "Internal",
+      "disabled": "disabled",
+      "edit": "Edit",
+      "disable": "Disable",
+      "enable": "Enable",
+      "nameField": "Source name",
+      "save": "Save",
+      "savedReport": "Source updated.",
+      "enabledReport": "{{name}} is selectable again.",
+      "disabledReport": "{{name}} is out of import selection — its records keep their badge."
     }
   },
   "health": {
