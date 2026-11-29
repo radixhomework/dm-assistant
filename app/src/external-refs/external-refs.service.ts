@@ -1,0 +1,428 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import type {
+  CreateExternalRefInput,
+  CreateExternalSourceInput,
+  UpdateExternalRefInput,
+  UpdateExternalSourceInput,
+} from "@dm/schemas";
+import { normalizeKind, refImportEntrySchema } from "@dm/schemas";
+import type { Db } from "../database/database.module.js";
+import { DB } from "../database/database.module.js";
+import { isUniqueViolation } from "../database/unique-violation.js";
+import { externalRefs, externalSources } from "../database/schema.js";
+import { EntitiesService } from "../entities/entities.service.js";
+
+export type ExternalSourceRow = typeof externalSources.$inferSelect;
+
+/** The client-facing source shape: the enabled flag is a boolean. */
+export type ExternalSourceView = {
+  id: string;
+  name: string;
+  urlTemplate: string | null;
+  enabled: boolean;
+};
+
+/** One catalogue entry with its source embedded — the Reference
+ * channel and the badges read the source name straight off it. */
+export type ExternalRefView = {
+  id: string;
+  sourceId: string;
+  sourceName: string;
+  kind: string;
+  name: string;
+  url: string;
+};
+
+/** The bulk-import report: each creation, update and skip is stated
+ * (the run never deletes — an entry absent from the file stays). */
+export type RefImportReport = {
+  created: Array<{ kind: string; name: string; url: string }>;
+  updated: Array<{ kind: string; name: string; url: string }>;
+  skipped: Array<{ name: string; reason: string }>;
+};
+
+@Injectable()
+export class ExternalRefsService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly entities: EntitiesService,
+  ) {}
+
+  toSourceView(row: ExternalSourceRow): ExternalSourceView {
+    return {
+      id: row.id,
+      name: row.name,
+      urlTemplate: row.urlTemplate,
+      enabled: row.enabled,
+    };
+  }
+
+  /** The registry, alphabetical — the admin management surface lists
+   * disabled sources too (they must be re-enableable). */
+  async listSources(): Promise<ExternalSourceView[]> {
+    const rows = await this.db
+      .select()
+      .from(externalSources)
+      .orderBy(asc(externalSources.name));
+    return rows.map((row) => this.toSourceView(row));
+  }
+
+  async createSource(input: CreateExternalSourceInput): Promise<ExternalSourceView> {
+    try {
+      const [row] = await this.db
+        .insert(externalSources)
+        .values({
+          name: input.name,
+          urlTemplate: input.urlTemplate ?? null,
+        })
+        .returning();
+      return this.toSourceView(row);
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ConflictException({
+          code: "external_source_name_taken",
+          message: "external_source_name_taken",
+        });
+      }
+      throw error;
+    }
+  }
+
+  async updateSource(
+    id: string,
+    input: UpdateExternalSourceInput,
+  ): Promise<ExternalSourceView> {
+    try {
+      const [row] = await this.db
+        .update(externalSources)
+        .set({
+          ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(input.urlTemplate !== undefined
+            ? { urlTemplate: input.urlTemplate }
+            : {}),
+          ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+        })
+        .where(eq(externalSources.id, id))
+        .returning();
+      if (!row) {
+        throw new NotFoundException(`External source '${id}' not found`);
+      }
+      return this.toSourceView(row);
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ConflictException({
+          code: "external_source_name_taken",
+          message: "external_source_name_taken",
+        });
+      }
+      throw error;
+    }
+  }
+
+  async createEntry(input: CreateExternalRefInput): Promise<ExternalRefView> {
+    await this.requireSource(input.sourceId);
+    const [row] = await this.db
+      .insert(externalRefs)
+      .values({
+        sourceId: input.sourceId,
+        // The kind normalizes here — the single enforcement point any
+        // adapter (REST, the P5 MCP) inherits; the schemas package
+        // applies the same normalization at the validation layer.
+        kind: normalizeKind(input.kind),
+        name: input.name,
+        url: input.url,
+      })
+      .returning();
+    const view = await this.refViewById(row.id);
+    if (!view) throw new NotFoundException(`External ref '${row.id}' not found`);
+    return view;
+  }
+
+  async updateEntry(id: string, input: UpdateExternalRefInput): Promise<ExternalRefView> {
+    const [row] = await this.db
+      .update(externalRefs)
+      .set({
+        ...(input.kind !== undefined ? { kind: normalizeKind(input.kind) } : {}),
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.url !== undefined ? { url: input.url } : {}),
+      })
+      .where(eq(externalRefs.id, id))
+      .returning();
+    if (!row) {
+      throw new NotFoundException(`External ref '${id}' not found`);
+    }
+    const view = await this.refViewById(row.id);
+    if (!view) throw new NotFoundException(`External ref '${row.id}' not found`);
+    return view;
+  }
+
+  async deleteEntry(id: string): Promise<void> {
+    const [row] = await this.db
+      .delete(externalRefs)
+      .where(eq(externalRefs.id, id))
+      .returning();
+    if (!row) {
+      throw new NotFoundException(`External ref '${id}' not found`);
+    }
+  }
+
+  /**
+   * The DM-wide catalogue read feeding the Reference channel and the
+   * admin entries view: enabled sources only, filters by source, kind
+   * and a name fragment (accent-insensitive through unaccent, like the
+   * search promise), grouped by source then kind then name.
+   */
+  async listEntries(filters: {
+    sourceId?: string;
+    kind?: string;
+    name?: string;
+  }): Promise<ExternalRefView[]> {
+    const conditions = [eq(externalSources.enabled, true)];
+    if (filters.sourceId) {
+      conditions.push(eq(externalRefs.sourceId, filters.sourceId));
+    }
+    if (filters.kind) {
+      conditions.push(eq(externalRefs.kind, normalizeKind(filters.kind)));
+    }
+    if (filters.name) {
+      const pattern = `%${filters.name}%`;
+      conditions.push(
+        sql`unaccent(${externalRefs.name}) ILIKE unaccent(${pattern})`,
+      );
+    }
+    const rows = await this.db
+      .select({
+        id: externalRefs.id,
+        sourceId: externalRefs.sourceId,
+        sourceName: externalSources.name,
+        kind: externalRefs.kind,
+        name: externalRefs.name,
+        url: externalRefs.url,
+      })
+      .from(externalRefs)
+      .innerJoin(externalSources, eq(externalSources.id, externalRefs.sourceId))
+      .where(and(...conditions))
+      .orderBy(
+        asc(externalSources.name),
+        asc(externalRefs.kind),
+        asc(externalRefs.name),
+      );
+    return rows;
+  }
+
+  /**
+   * The badge matching (render-time, decision 15): the entries whose
+   * normalized name equals the record's normalized title — exact match,
+   * case- and accent-insensitive — under enabled sources only. No
+   * association work for the DM: "no match, no badges" keeps sheets
+   * clean.
+   */
+  async refsForTitle(title: string): Promise<ExternalRefView[]> {
+    const rows = await this.db
+      .select({
+        id: externalRefs.id,
+        sourceId: externalRefs.sourceId,
+        sourceName: externalSources.name,
+        kind: externalRefs.kind,
+        name: externalRefs.name,
+        url: externalRefs.url,
+      })
+      .from(externalRefs)
+      .innerJoin(externalSources, eq(externalSources.id, externalRefs.sourceId))
+      .where(
+        and(
+          eq(externalSources.enabled, true),
+          sql`lower(unaccent(${externalRefs.name})) = lower(unaccent(${title}))`,
+        ),
+      )
+      .orderBy(
+        asc(externalSources.name),
+        asc(externalRefs.kind),
+        asc(externalRefs.name),
+      );
+    return rows;
+  }
+
+  /** The badges of one record: resolved from its current title through
+   * the sheet read (the route carries the slug, not the title). */
+  async refsForRecord(slug: string): Promise<ExternalRefView[]> {
+    const record = await this.entities.getBySlug(slug);
+    return this.refsForTitle(record.title);
+  }
+
+  /**
+   * The bulk import: one JSON array of {kind, name, url} targeted at
+   * one chosen source. Elements validate one by one — an invalid one is
+   * skipped and reported, never blocking the run; a valid one updates
+   * the (source, kind, name) entry when it exists, is created
+   * otherwise, and nothing is deleted. All valid writes execute in one
+   * transaction (all-or-nothing, like the catalog import's accepted
+   * set).
+   */
+  async importEntries(sourceId: string, file: Buffer): Promise<RefImportReport> {
+    await this.requireSource(sourceId);
+    const elements = this.parseImportFile(file);
+    const report: RefImportReport = { created: [], updated: [], skipped: [] };
+    const parsed: Array<{ kind: string; name: string; url: string }> = [];
+    for (const element of elements) {
+      const result = refImportEntrySchema.safeParse(element);
+      if (!result.success) {
+        report.skipped.push({
+          name: this.describeElement(element),
+          reason: "invalid_entry",
+        });
+        continue;
+      }
+      parsed.push(result.data);
+    }
+    await this.db.transaction(async (tx) => {
+      for (const entry of parsed) {
+        const [existing] = await tx
+          .select({ id: externalRefs.id })
+          .from(externalRefs)
+          .where(
+            and(
+              eq(externalRefs.sourceId, sourceId),
+              eq(externalRefs.kind, entry.kind),
+              eq(externalRefs.name, entry.name),
+            ),
+          )
+          .limit(1);
+        if (existing) {
+          await tx
+            .update(externalRefs)
+            .set({ url: entry.url })
+            .where(eq(externalRefs.id, existing.id));
+          report.updated.push(entry);
+        } else {
+          await tx.insert(externalRefs).values({
+            sourceId,
+            kind: entry.kind,
+            name: entry.name,
+            url: entry.url,
+          });
+          report.created.push(entry);
+        }
+      }
+    });
+    return report;
+  }
+
+  /**
+   * The source-scoped purge (DM feedback 2026-11-29, mirrors the
+   * catalog purge): the preview lists one source's entries; the
+   * confirm deletes the accepted ids in one transaction — only among
+   * that source's rows, never touching another source's entries.
+   * Entries have no hierarchy, so nothing is blocked; the confirm
+   * re-validates everything (stateless, like the catalog purge).
+   */
+  async purgePreview(sourceId: string): Promise<ExternalRefView[]> {
+    await this.requireSource(sourceId);
+    const rows = await this.db
+      .select({
+        id: externalRefs.id,
+        sourceId: externalRefs.sourceId,
+        sourceName: externalSources.name,
+        kind: externalRefs.kind,
+        name: externalRefs.name,
+        url: externalRefs.url,
+      })
+      .from(externalRefs)
+      .innerJoin(externalSources, eq(externalSources.id, externalRefs.sourceId))
+      .where(eq(externalRefs.sourceId, sourceId))
+      .orderBy(asc(externalRefs.kind), asc(externalRefs.name));
+    return rows;
+  }
+
+  async purgeConfirm(
+    sourceId: string,
+    ids: string[],
+  ): Promise<{ deleted: number; removed: Array<{ kind: string; name: string }> }> {
+    await this.requireSource(sourceId);
+    const wanted = new Set(ids);
+    return this.db.transaction(async (tx) => {
+      const rows = await tx
+        .select({ id: externalRefs.id, kind: externalRefs.kind, name: externalRefs.name })
+        .from(externalRefs)
+        .where(eq(externalRefs.sourceId, sourceId));
+      const removable = rows.filter((row) => wanted.has(row.id));
+      const removedIds = removable.map((row) => row.id);
+      if (removedIds.length > 0) {
+        await tx
+          .delete(externalRefs)
+          .where(and(inArray(externalRefs.id, removedIds), eq(externalRefs.sourceId, sourceId)));
+      }
+      return {
+        deleted: removable.length,
+        removed: removable.map((row) => ({ kind: row.kind, name: row.name })),
+      };
+    });
+  }
+
+  /** The import file must be a bare JSON array (docs/external-references.md). */
+  private parseImportFile(file: Buffer): unknown[] {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(file.toString("utf8"));
+    } catch {
+      throw new BadRequestException({
+        code: "import_invalid_payload",
+        message: "import_invalid_payload",
+      });
+    }
+    if (!Array.isArray(parsed)) {
+      throw new BadRequestException({
+        code: "import_invalid_payload",
+        message: "import_invalid_payload",
+      });
+    }
+    return parsed;
+  }
+
+  /** The skipped report names the element by the best name field it
+   * carries — never by index alone. */
+  private describeElement(element: unknown): string {
+    if (typeof element === "object" && element !== null) {
+      const name = (element as { name?: unknown }).name;
+      if (typeof name === "string" && name.trim() !== "") return name;
+    }
+    return "?";
+  }
+
+  private async requireSource(sourceId: string): Promise<ExternalSourceRow> {
+    const [row] = await this.db
+      .select()
+      .from(externalSources)
+      .where(eq(externalSources.id, sourceId))
+      .limit(1);
+    if (!row) {
+      throw new NotFoundException(`External source '${sourceId}' not found`);
+    }
+    return row;
+  }
+
+  /** The joined single-row view — the source name rides along. */
+  private async refViewById(id: string): Promise<ExternalRefView | undefined> {
+    const [row] = await this.db
+      .select({
+        id: externalRefs.id,
+        sourceId: externalRefs.sourceId,
+        sourceName: externalSources.name,
+        kind: externalRefs.kind,
+        name: externalRefs.name,
+        url: externalRefs.url,
+      })
+      .from(externalRefs)
+      .innerJoin(externalSources, eq(externalSources.id, externalRefs.sourceId))
+      .where(eq(externalRefs.id, id))
+      .limit(1);
+    return row;
+  }
+}
