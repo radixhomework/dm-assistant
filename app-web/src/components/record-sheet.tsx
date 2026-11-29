@@ -10,6 +10,7 @@ import { templateSchemaOf } from "@dm/schemas";
 import { useRecordRoute } from "../urls.js";
 import { catalogTemplates } from "../types.js";
 import type { CalendarDate } from "@dm/schemas";
+import type { ExternalRefView } from "../api/external-refs.js";
 import type { Entity } from "../types.js";
 
 /**
@@ -183,6 +184,14 @@ export function RecordSheet(props: {
     queryKey: ["backlinks", record.slug],
     queryFn: () => api<Backlinks>(`/api/records/${record.slug}/backlinks`),
   });
+  // Render-time reference badges (external-references spec): the
+  // catalogue entries matching the record's title, computed per sheet
+  // read server-side — entries of disabled sources never reach here.
+  const referenceMatches = useQuery({
+    queryKey: ["external-refs", record.slug],
+    queryFn: () =>
+      api<ExternalRefView[]>(`/api/records/${record.slug}/external-refs`),
+  });
 
   const childrenKey = childrenTitleKey(record.type);
   const children = record.tracking?.children ?? [];
@@ -211,6 +220,28 @@ export function RecordSheet(props: {
               {record.source.name}
             </Link>
           )}
+        </div>
+      )}
+      {/* Reference badges (external-references spec): source-labeled,
+       * each opening the deep link in a new tab (noopener). None when
+       * the title matches no catalogue entry. */}
+      {(referenceMatches.data?.length ?? 0) > 0 && (
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          {referenceMatches.data!.map((entry) => (
+            <a
+              key={entry.id}
+              href={entry.url}
+              target="_blank"
+              rel="noopener"
+              title={t("record.referenceBadgeHint", {
+                source: entry.sourceName,
+                kind: entry.kind,
+              })}
+              className="inline-block rounded-sm border border-border bg-surface px-1.5 py-0.5 text-xs text-muted transition-colors duration-200 hover:text-accent"
+            >
+              {entry.sourceName}
+            </a>
+          ))}
         </div>
       )}
       {/* The tags chips: instance-level metadata, hidden when the record

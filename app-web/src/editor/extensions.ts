@@ -8,6 +8,8 @@ import { CalendarDateNode } from "./date-node.js";
 import { DiceNode } from "./dice-node.js";
 import { RecordMention } from "./mention-node.js";
 import { mentionSuggestion } from "./mention-suggestion.js";
+import { ReferenceToken } from "./reference-node.js";
+import { referenceSuggestion } from "./reference-suggestion.js";
 
 /**
  * The single source of truth for the editor's extension set: the mounted
@@ -30,6 +32,7 @@ export function buildExtensions(): AnyExtension[] {
     Image,
     AttentionPoint,
     RecordMention.configure({ suggestion: mentionSuggestion }),
+    ReferenceToken.configure({ suggestion: referenceSuggestion }),
     ParaphraseBlock,
     DevelopBlock,
     DiceNode,
