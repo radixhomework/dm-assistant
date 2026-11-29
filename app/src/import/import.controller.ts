@@ -17,8 +17,8 @@ import {
   type CatalogType,
 } from "@dm/schemas";
 import { AdminGuard } from "../auth/admin.guard.js";
-import { extractElements, fetchDataset } from "./fetch-dataset.js";
-import { ImportInputError } from "./import-errors.js";
+import { extractElements } from "./fetch-dataset.js";
+import { ImportInputError, UrlDisabledError } from "./import-errors.js";
 import { ImportService } from "./import.service.js";
 
 /** The import selection fields (admin-only action, charter rule 6). */
@@ -27,8 +27,6 @@ const originSchema = z.object({
   sourceId: z.uuid(),
   document: z.string().min(1).max(80).optional(),
 });
-
-const urlSchema = z.url().max(2048);
 
 /** The structural shape of a multer upload (multer ships with
  * platform-express; only its memory buffer is read). */
@@ -103,10 +101,15 @@ export class ImportController {
       }
       return { origin, elements: extractElements(payload) };
     }
-    // URL mode: fetched server-side, pagination under the cap, SSRF
-    // guard on the first URL and on every followed `next` link.
+    // The endpoint-URL origin is dormant (2026-11-29, DM decision — the
+    // SSRF-guarded fetch returns with a later roadmap phase; the
+    // implementation is preserved commented in fetch-dataset.ts). Until
+    // then, an origin-less request answers with the stable code.
+    throw new UrlDisabledError("the endpoint-URL origin is disabled — import from a JSON file");
+    /*
     const url = urlSchema.parse(raw.url);
     return { origin, elements: await fetchDataset(url) };
+    */
   }
 
   /** The accepted selection: an array in JSON mode, a JSON-encoded

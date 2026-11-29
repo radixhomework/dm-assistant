@@ -87,6 +87,9 @@ async function postImport(
     }
     return (await response.json()) as unknown;
   }
+  /*
+  // The endpoint-URL origin is dormant (2026-11-29) — the guarded
+  // server-side fetch returns with a later roadmap phase.
   return api<unknown>(`/api/admin/catalogs/import/${action}`, {
     method: "POST",
     body: {
@@ -97,6 +100,8 @@ async function postImport(
       ...(action === "confirm" && args.accepted ? { accepted: args.accepted } : {}),
     },
   });
+  */
+  throw new Error("url-origin-dormant");
 }
 
 export function previewImport(args: Parameters<typeof postImport>[1]): Promise<ImportPreview> {

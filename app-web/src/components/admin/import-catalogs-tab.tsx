@@ -20,7 +20,8 @@ import { catalogTemplates, type CatalogTemplate } from "../../types.js";
 /**
  * The Import catalogs tab (srd-catalog-import capability): an explicit
  * human action — the administrator selects the target catalog and the
- * external source, chooses the origin (uploaded JSON file or endpoint
+ * external source, uploads a JSON dataset file (the endpoint-URL
+ * origin is dormant — see fetch-dataset.ts)
  * URL), runs the preview and confirms the accepted set. Confirming a
  * cross-source overwrite rebinds provenance; the report lists what was
  * created, updated and skipped.
@@ -31,9 +32,10 @@ export function ImportCatalogsTab() {
   const [catalog, setCatalog] = useState<CatalogTemplate>("classes");
   const [sourceId, setSourceId] = useState<string>("");
   const [document, setDocument] = useState("srd-2024");
-  const [origin, setOrigin] = useState<"file" | "url">("file");
+  // The endpoint-URL origin is dormant (2026-11-29): the import runs
+  // from a JSON file export only — the origin picker returns with the
+  // revival change.
   const [file, setFile] = useState<File | null>(null);
-  const [url, setUrl] = useState("");
   const [items, setItems] = useState<ImportPreviewItem[] | null>(null);
   const [accepted, setAccepted] = useState<Set<string>>(new Set());
   const [running, setRunning] = useState(false);
@@ -78,9 +80,7 @@ export function ImportCatalogsTab() {
         catalog,
         sourceId,
         ...(document.trim() !== "" ? { document: document.trim() } : {}),
-        ...(origin === "file"
-          ? { file: file ?? undefined }
-          : { url: url.trim() }),
+        file: file ?? undefined,
       });
       setItems(preview.items);
       setAccepted(new Set(
@@ -104,9 +104,7 @@ export function ImportCatalogsTab() {
         catalog,
         sourceId,
         ...(document.trim() !== "" ? { document: document.trim() } : {}),
-        ...(origin === "file"
-          ? { file: file ?? undefined }
-          : { url: url.trim() }),
+        file: file ?? undefined,
         accepted: [...accepted],
       });
       const skipped = result.skipped.length > 0
@@ -278,53 +276,24 @@ export function ImportCatalogsTab() {
         </div>
 
         <fieldset className="flex flex-col gap-2 rounded-md border border-border bg-surface p-3">
-          <legend className="px-1 text-sm text-muted">{t("admin.import.origin")}</legend>
-          <div className="flex flex-wrap items-center gap-4 text-sm">
-            <label className="flex items-center gap-2">
+          {/* File origin only — the endpoint-URL origin is dormant
+           * (2026-11-29) and its picker returns with the revival
+           * change. */}
+          <div className="flex items-center gap-3">
+            <label className="inline-flex cursor-pointer items-center rounded-md border border-border px-3 py-1.5 text-sm text-ink transition-colors duration-200 hover:bg-background focus-within:outline focus-within:outline-2 focus-within:outline-accent">
               <input
-                type="radio"
-                name="origin"
-                checked={origin === "file"}
-                onChange={() => setOrigin("file")}
+                type="file"
+                accept="application/json,.json"
+                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                className="sr-only"
+                aria-label={t("admin.import.chooseFile")}
               />
-              {t("admin.import.originFile")}
+              {file ? t("admin.import.chooseAnotherFile") : t("admin.import.chooseFile")}
             </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="radio"
-                name="origin"
-                checked={origin === "url"}
-                onChange={() => setOrigin("url")}
-              />
-              {t("admin.import.originUrl")}
-            </label>
+            <span className="text-sm text-muted">
+              {file?.name ?? t("admin.import.noFile")}
+            </span>
           </div>
-          {origin === "file" ? (
-            <div className="flex items-center gap-3">
-              <label className="inline-flex cursor-pointer items-center rounded-md border border-border px-3 py-1.5 text-sm text-ink transition-colors duration-200 hover:bg-background focus-within:outline focus-within:outline-2 focus-within:outline-accent">
-                <input
-                  type="file"
-                  accept="application/json,.json"
-                  onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-                  className="sr-only"
-                  aria-label={t("admin.import.chooseFile")}
-                />
-                {file ? t("admin.import.chooseAnotherFile") : t("admin.import.chooseFile")}
-              </label>
-              <span className="text-sm text-muted">
-                {file?.name ?? t("admin.import.noFile")}
-              </span>
-            </div>
-          ) : (
-            <input
-              type="url"
-              value={url}
-              onChange={(event) => setUrl(event.target.value)}
-              placeholder="https://api.open5e.com/v2/conditions/"
-              className={inputClass}
-              aria-label={t("admin.import.originUrl")}
-            />
-          )}
           <Field label={t("admin.import.srdVersion")}>
             <select
               value={document}
@@ -341,7 +310,7 @@ export function ImportCatalogsTab() {
         <div className="flex items-center gap-3">
           <button
             type="submit"
-            disabled={running || sourceId === "" || (origin === "file" ? file === null : url.trim() === "")}
+            disabled={running || sourceId === "" || file === null}
             className="rounded-md bg-primary px-4 py-2 text-sm text-background hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
           >
             {t("admin.import.preview")}

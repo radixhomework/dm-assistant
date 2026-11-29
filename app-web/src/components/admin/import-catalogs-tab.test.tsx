@@ -34,7 +34,7 @@ describe("ImportCatalogsTab", () => {
     document.documentElement.lang = "en";
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (input: string) => {
+      vi.fn(async (input: string, init?: RequestInit) => {
         if (input === "/api/sources") {
           return {
             ok: true,
@@ -44,13 +44,13 @@ describe("ImportCatalogsTab", () => {
             ],
           };
         }
-        if (input === "/api/admin/catalogs/import/preview") {
+        if (typeof input === "string" && input.startsWith("/api/admin/catalogs/import/preview") && init?.method === "POST") {
           return {
             ok: true,
             json: async () => ({ items: PREVIEW_ITEMS }),
           };
         }
-        if (input === "/api/admin/catalogs/import/confirm") {
+        if (typeof input === "string" && input.startsWith("/api/admin/catalogs/import/confirm") && init?.method === "POST") {
           return {
             ok: true,
             json: async () => ({
@@ -71,12 +71,6 @@ describe("ImportCatalogsTab", () => {
     await vi.waitFor(() =>
       expect(screen.getAllByText("Target catalog").length).toBeGreaterThanOrEqual(2),
     );
-    // Endpoint mode (the file input cannot be filled in jsdom): pick the
-    // source, set the URL, then run the preview.
-    fireEvent.click(screen.getByRole("radio", { name: "API endpoint URL" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "API endpoint URL" }), {
-      target: { value: "https://api.open5e.com/v2/conditions/" },
-    });
     // The source options load asynchronously — wait before selecting
     // (the option appears in the import and the purge selects).
     await vi.waitFor(() =>
@@ -84,6 +78,14 @@ describe("ImportCatalogsTab", () => {
     );
     const sourceSelect = screen.getAllByRole("combobox")[1];
     fireEvent.change(sourceSelect, { target: { value: SOURCE_ID } });
+    // File-only origin: attach the dataset to the hidden input (jsdom
+    // accepts a defined File through the files property).
+    const fileInput = screen.getByLabelText("Choose a JSON file");
+    Object.defineProperty(fileInput, "files", {
+      value: [new File([JSON.stringify([{ key: "a", name: "A", desc: "x" }])], "dataset.json", { type: "application/json" })],
+    });
+    fireEvent.change(fileInput);
+    await vi.waitFor(() => expect(screen.getByText("dataset.json")).toBeDefined());
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     await vi.waitFor(() =>
       expect(screen.getByText("New thing")).toBeDefined(),

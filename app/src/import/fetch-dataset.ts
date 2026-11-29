@@ -1,19 +1,43 @@
+import { open5eEnvelopeSchema } from "@dm/schemas";
+import { EndpointUnreachableError } from "./import-errors.js";
+
+/**
+ * Dataset payload handling for the FILE origin. The ENDPOINT-URL
+ * origin (server-side fetch with the SSRF guard: HTTPS enforced,
+ * DNS resolved and verified against private ranges, the connection
+ * pinned to the validated address, pagination under a page cap) is
+ * DORMANT since 2026-11-29 — CodeQL's taint analysis flags the guarded
+ * fetch (js/request-forgery) and the DM deferred the origin to a later
+ * roadmap phase. The complete implementation is preserved commented at
+ * the bottom of this file (commit history: "Pin the dataset fetch to
+ * the validated address"); the revival change restores it together
+ * with its spec and the web origin picker.
+ */
+
+/** A payload is either a bare array of elements or the Open5e
+ * paginated envelope (`results[]` + `next`). */
+export function extractElements(payload: unknown): unknown[] {
+  const envelope = open5eEnvelopeSchema.safeParse(payload);
+  if (envelope.success) {
+    return envelope.data.results;
+  }
+  if (Array.isArray(payload)) {
+    return payload;
+  }
+  throw new EndpointUnreachableError(
+    "the payload is neither a bare array nor an Open5e envelope",
+  );
+}
+
+/*
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { request as httpsRequest } from "node:https";
 import type { IncomingMessage } from "node:http";
-import { open5eEnvelopeSchema } from "@dm/schemas";
 import { EndpointUnreachableError, UrlRefusedError } from "./import-errors.js";
 
-/** Page cap on pagination following: a runaway dataset cannot walk the
- * whole remote site (srd-catalog-import decision 6). */
 export const MAX_DATASET_PAGES = 20;
 
-/**
- * The private/internal address ranges an SSRF guard refuses: IPv4
- * loopback, private, link-local, CGNAT and unspecified; IPv6 loopback,
- * ULA (fc00::/7) and link-local (fe80::/10).
- */
 export function isPrivateAddress(address: string): boolean {
   const version = isIP(address);
   if (version === 4) {
@@ -42,12 +66,6 @@ export function isPrivateAddress(address: string): boolean {
   return false;
 }
 
-/**
- * Refuses non-HTTPS origins and private/internal addresses: the fetch
- * is server-side on a self-hosted single-door instance — basic SSRF
- * hygiene for an admin-only endpoint. The host must resolve to public
- * addresses only (a literal private IP host is refused directly).
- */
 export async function assertPublicHttpsUrl(
   raw: string,
 ): Promise<{ url: URL; address: string; family: 4 | 6 }> {
@@ -80,10 +98,6 @@ export async function assertPublicHttpsUrl(
 
 export type DatasetResponse = { status: number | undefined; text: string };
 
-/** One HTTPS GET through the address the guard validated: the custom
- * lookup pins that address, closing the rebinding window — the second
- * DNS resolution a plain fetch would perform cannot reroute the
- * connection to a private address. */
 function pinnedGet(url: URL, address: string, family: 4 | 6): Promise<DatasetResponse> {
   return new Promise((resolve, reject) => {
     const request = httpsRequest(
@@ -115,20 +129,12 @@ function pinnedGet(url: URL, address: string, family: 4 | 6): Promise<DatasetRes
   });
 }
 
-/**
- * Fetches a dataset endpoint: reads the Open5e envelope (or a bare
- * array) and follows its `next` links — re-validated through the same
- * HTTPS/public guard — under the page cap.
- */
 export type DatasetTransport = (
   url: URL,
   address: string,
   family: 4 | 6,
 ) => Promise<DatasetResponse>;
 
-/** Fetches a dataset endpoint: every page runs through the HTTPS/public
- * guard and the pinned-address transport (the followed `next` links are
- * re-validated the same way) under the page cap. */
 export async function fetchDataset(
   rawUrl: string,
   transport: DatasetTransport = pinnedGet,
@@ -160,18 +166,4 @@ export async function fetchDataset(
   }
   return elements;
 }
-
-/** A payload is either a bare array of elements or the Open5e
- * paginated envelope (`results[]` + `next`). */
-export function extractElements(payload: unknown): unknown[] {
-  const envelope = open5eEnvelopeSchema.safeParse(payload);
-  if (envelope.success) {
-    return envelope.data.results;
-  }
-  if (Array.isArray(payload)) {
-    return payload;
-  }
-  throw new EndpointUnreachableError(
-    "the payload is neither a bare array nor an Open5e envelope",
-  );
-}
+*/

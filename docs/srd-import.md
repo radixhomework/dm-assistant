@@ -41,10 +41,13 @@ A payload is either a **bare array** of such objects or the **Open5e
 paginated envelope** (`results[]` + `next`); in endpoint mode the
 application follows the `next` links server-side, up to 20 pages.
 
-## 2. Endpoint mode
+## 2. Endpoint mode — dormant (2026-11-29)
 
-Paste an HTTPS endpoint URL; the application fetches it server-side
-(private addresses are refused). Useful Open5e v2 endpoints:
+The endpoint-URL origin is **disabled for now** (DM decision): the
+guarded server-side fetch is kept in the repository for a later
+roadmap phase. Until then, export the dataset to a JSON file and use
+the **file origin** — the flow below documents the URL mode for that
+revival. Reference endpoints:
 
 | Catalog | Endpoint (SRD 2024 / 5.2) |
 |---|---|

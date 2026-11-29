@@ -3,20 +3,6 @@ import { AdminGuard } from "../auth/admin.guard.js";
 import { ImportController, PurgeController } from "./import.controller.js";
 import type { ImportService } from "./import.service.js";
 
-// The transport hits the network through node:https: the URL-mode tests
-// mock the module, keeping the real guard for the refusal paths.
-vi.mock("./fetch-dataset.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./fetch-dataset.js")>();
-  return {
-    ...actual,
-    fetchDataset: vi.fn(async (rawUrl: string) => {
-      // Reuses the real guard: a refused URL still refuses.
-      await actual.assertPublicHttpsUrl(rawUrl);
-      return [{ key: "blinded", name: "Blinded", desc: "text" }];
-    }),
-  };
-});
-
 const SOURCE_ID = "00000000-0000-4000-8000-00000000000a";
 
 describe("ImportController", () => {
@@ -65,34 +51,16 @@ describe("ImportController", () => {
     );
   });
 
-  it("previews an endpoint URL fetched server-side", async () => {
-    const dataset = [{ key: "blinded", name: "Blinded", desc: "text" }];
-    await controller.preview(undefined, {
-      catalog: "conditions",
-      sourceId: SOURCE_ID,
-      url: "https://api.open5e.com/v2/conditions/",
-    });
-    expect(service.preview).toHaveBeenCalledWith(
-      { catalog: "conditions", sourceId: SOURCE_ID },
-      dataset,
-    );
-  });
-
-  it("refuses a non-HTTPS or private endpoint URL", async () => {
+  it("answers the stable disabled code to an origin-less request", async () => {
+    // The endpoint-URL origin is dormant (2026-11-29): nothing is
+    // fetched, nothing is written.
     await expect(
       controller.preview(undefined, {
         catalog: "conditions",
         sourceId: SOURCE_ID,
-        url: "http://api.open5e.com/v2/conditions/",
+        url: "https://api.open5e.com/v2/conditions/",
       }),
-    ).rejects.toMatchObject({ response: { code: "import_url_refused" } });
-    await expect(
-      controller.preview(undefined, {
-        catalog: "conditions",
-        sourceId: SOURCE_ID,
-        url: "https://127.0.0.1/secret.json",
-      }),
-    ).rejects.toMatchObject({ response: { code: "import_url_refused" } });
+    ).rejects.toMatchObject({ response: { code: "import_url_disabled" } });
     expect(service.preview).not.toHaveBeenCalled();
   });
 

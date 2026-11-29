@@ -32,3 +32,13 @@ export class EndpointUnreachableError extends BadRequestException {
     this.message = message;
   }
 }
+
+/** The endpoint-URL origin is dormant (2026-11-29, DM decision): a
+ * request without a file answers this stable code until the revival
+ * change restores the guarded fetch. */
+export class UrlDisabledError extends BadRequestException {
+  constructor(message: string) {
+    super({ code: "import_url_disabled", message: "import_url_disabled" });
+    this.message = message;
+  }
+}

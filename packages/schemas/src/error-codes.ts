@@ -15,8 +15,11 @@ export const errorCodes = [
   "source_name_taken",
   "source_not_allowed",
   "source_readonly",
-  // Catalog import: origin handling (file/URL) and dataset validation.
+  // Catalog import: origin handling and dataset validation. The
+  // endpoint-URL origin is dormant (2026-11-29) — its two origin codes
+  // stay in the contract for the revival change.
   "import_invalid_payload",
+  "import_url_disabled",
   "import_url_refused",
   "import_endpoint_unreachable",
 ] as const;
