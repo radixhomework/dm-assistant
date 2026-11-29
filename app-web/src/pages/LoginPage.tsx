@@ -38,7 +38,7 @@ export function LoginPage() {
       <img
         src="/logo-256.png"
         alt={t("login.logoAlt")}
-        className="mb-6 size-24"
+        className="mb-6 size-32 self-center"
       />
       <h1 className="font-display text-4xl font-semibold text-ink">
         {t("login.title")}

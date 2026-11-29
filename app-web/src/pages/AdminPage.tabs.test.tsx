@@ -79,9 +79,9 @@ describe("AdminPage tabs (accounts-and-admin spec)", () => {
     );
     const tabNames = [
       "Users",
-      "Sources",
       "Instance",
       "Calendar",
+      "Sources",
       "Catalogs",
       "External references",
       "Tags",
@@ -89,6 +89,12 @@ describe("AdminPage tabs (accounts-and-admin spec)", () => {
     for (const name of tabNames) {
       expect(screen.getByRole("tab", { name })).toBeDefined();
     }
+    // Sources sits between Calendar and Catalogs.
+    const labels = [...document.querySelectorAll('[role="tab"]')].map(
+      (tab) => tab.textContent,
+    );
+    expect(labels.indexOf("Sources")).toBe(labels.indexOf("Calendar") + 1);
+    expect(labels.indexOf("Catalogs")).toBe(labels.indexOf("Sources") + 1);
     // Content preservation: the users list renders on the default tab
     // (the email is split across text nodes — assert the display name).
     await vi.waitFor(() => expect(screen.getByText("DM")).toBeDefined());

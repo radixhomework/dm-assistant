@@ -14,9 +14,9 @@ import { ExternalReferencesTab } from "../components/admin/external-references-t
  * client-side navigation on the admin route, admin gating unchanged. */
 const TABS = [
   "users",
-  "sources",
   "instance",
   "calendar",
+  "sources",
   "import",
   "externalRefs",
   "tags",
