@@ -16,7 +16,7 @@ The application SHALL maintain a registry of external reference sources, managed
 - **THEN** its entries disappear from the catalogue, the Reference channel and the badges, and reappear when the source is re-enabled
 
 ### Requirement: External references catalogue
-The application SHALL maintain a catalogue of external reference entries, each carrying a source, a kind (free value normalized like tags — monster, spell, item, …), a name and the deep-link URL; entries SHALL be grouped by source and kind in every listing. Administrators SHALL manage entries from the admin panel (create with URL-template prefill, edit, delete) and SHALL import entries in bulk from a JSON file (documented format, targeted at one chosen source; existing same-kind same-name entries are updated, others created, nothing deleted — the run reports what it did). The import is a human action launched from the admin panel, never triggered by the AI, never scheduled. The catalogue SHALL store links only — no content is copied from external sites.
+The application SHALL maintain a catalogue of external reference entries, each carrying a source, a kind (free value normalized like tags — monster, spell, item, …), a name and the deep-link URL; entries SHALL be grouped by source and kind in every listing. Administrators SHALL manage entries from the admin panel (create with URL-template prefill, edit, delete) and SHALL import entries in bulk from a JSON file (documented format, targeted at one chosen source; existing same-kind same-name entries are updated, others created, nothing deleted — the run reports what it did). Administrators SHALL also remove entries in bulk through a purge flow per source, mirroring the imported-catalog purge: a preview listing the entries the chosen source carries, per-entry checkboxes with a select-all control, and a confirmed one-transaction deletion reporting the removed entries. Sources themselves stay non-deletable, like the catalog provenance registry — disabling remains the way to retire a source. The import is a human action launched from the admin panel, never triggered by the AI, never scheduled. The catalogue SHALL store links only — no content is copied from external sites.
 
 #### Scenario: Manual entry with template prefill
 - **WHEN** an administrator adds an entry named "Goblin" under a source whose URL template is `https://aidedd.org/dnd/monstres.php?cle={name}`
@@ -29,6 +29,10 @@ The application SHALL maintain a catalogue of external reference entries, each c
 #### Scenario: Catalogue grouped by source and kind
 - **WHEN** the catalogue is listed (admin view or Reference channel)
 - **THEN** entries are grouped by source, then by kind, alphabetically
+
+#### Scenario: Purge removes a source's entries after confirmation
+- **WHEN** an administrator opens the purge for the source "AideDD Sorts", previews its entries, selects all and confirms
+- **THEN** every selected entry is deleted in one transaction and the report states the removed entries
 
 ### Requirement: Render-time reference badges
 A record's reading view SHALL display the external reference entries whose name matches the record's title (case-insensitive, accent-insensitive exact match) as badges labeled by source, each opening the deep link in a new tab (noopener). Entries of disabled sources SHALL NOT produce badges; records without matching entries SHALL display no badge section.
@@ -46,12 +50,31 @@ A record's reading view SHALL display the external reference entries whose name 
 - **THEN** no badge section appears on the sheet
 
 ### Requirement: Reference channel
-The editor SHALL offer a distinct Reference channel — a button in the editor toolbar — opening a searchable view of the catalogue with source, kind and name filters, each entry opening its deep link in a new tab (noopener). The channel SHALL be lookup-only: activating an entry SHALL never insert anything into the record's content. The channel is available to every authenticated DM account (it is a writing aid, not an administration surface).
+The editor SHALL offer a distinct Reference channel — a button in the editor toolbar — opening a searchable view of the catalogue with source, kind and name filters, each entry opening its deep link in a new tab (noopener). The channel SHALL also insert: activating an entry SHALL offer inserting a reference token at the caret (Inserted reference tokens), and prose fields SHALL autocomplete the catalogue on the `$` trigger — accent-insensitive name fragments, mirroring the `@` trigger for record links. The channel remains a links-only surface: no external content is ever copied into the record (GOVERNANCE §4). The channel is available to every authenticated DM account (it is a writing aid, not an administration surface).
 
 #### Scenario: Lookup from the editor
 - **WHEN** the DM activates the Reference button while editing a record
-- **THEN** a panel opens listing the catalogue with its filters, and activating an entry opens the deep link without altering the content
+- **THEN** a panel opens listing the catalogue with its filters, and each entry offers opening the deep link and inserting its token into the prose
 
 #### Scenario: Filtered lookup
 - **WHEN** the DM filters the panel by kind `monster` and a name fragment
 - **THEN** only matching entries of that kind are listed
+
+#### Scenario: Dollar-trigger autocomplete in prose
+- **WHEN** the DM types `$gob` in a prose field and the catalogue holds the entry "Goblin"
+- **THEN** the autocompletion suggests it (accent-insensitive on the name fragment) and selecting it inserts the reference token at the caret
+
+### Requirement: Inserted reference tokens
+A prose field SHALL accept reference tokens written `$name`, each carrying the entry's name. The token SHALL resolve its deep-link URL at render time from the catalogue — accent/case-insensitive exact match on the name, entries of disabled sources excluded — and render every matching enabled entry as an inline, source-labeled link (mirroring the badges' ambiguity-visible trade-off). A token whose name matches nothing (entry deleted, renamed, or under a disabled source) SHALL render as plain marked text — never invented content, never a dead URL. Tokens SHALL survive the markdown round-trip unchanged.
+
+#### Scenario: Inserted token renders as a link
+- **WHEN** a record's prose carries a token for the entry "Goblin" under "aidedd.org" and the catalogue holds it
+- **THEN** the reading view renders an inline link to the deep URL, labeled by the entry name
+
+#### Scenario: Unavailable entry renders marked, not dead
+- **WHEN** the entry behind a token is deleted, renamed, or its source is disabled
+- **THEN** the token renders as plain marked text, not as a link to a removed entry
+
+#### Scenario: Round-trip stability
+- **WHEN** a record whose prose carries a reference token is saved and reloaded
+- **THEN** the markdown diff on a real template is empty
