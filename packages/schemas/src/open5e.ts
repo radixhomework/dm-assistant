@@ -118,7 +118,11 @@ export function mapOpen5eObject(
 ): Open5eMapped {
   return {
     title: object.name,
-    slug: object.key ?? object.slug!,
+    // Open5e keys use underscores; the record slug charset is
+    // [a-z0-9-] — normalizing keeps mentions, autocompletion and the
+    // manual-creation rules coherent (matches re-import on the
+    // normalized slug).
+    slug: (object.key ?? object.slug!).replaceAll("_", "-"),
     publicDescription: chooseOpen5eDescription(object, document),
   };
 }

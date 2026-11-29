@@ -137,11 +137,14 @@ describe("ImportService (database)", () => {
     ], []);
     expect(report).toMatchObject({ created: 1 });
     expect(report.skipped).toEqual([
-      { slug: "a5e_gambling-general", title: "Gambling General", reason: "no_text_for_document" },
+      // The preview slug follows the normalized charset even for
+      // skipped rows.
+      { slug: "a5e-gambling-general", title: "Gambling General", reason: "no_text_for_document" },
     ]);
-    const record = await testDb.execute<{ fields: Record<string, string> }>(
-      sql`SELECT fields FROM entities WHERE slug = 'srd-2024_fighter'`,
+    const record = await testDb.execute<{ fields: Record<string, string>; slug: string }>(
+      sql`SELECT slug, fields FROM entities WHERE title = 'Fighter'`,
     );
+    expect(record[0].slug).toBe("srd-2024-fighter");
     expect(record[0].fields).toEqual({});
   });
 
@@ -298,6 +301,22 @@ describe("ImportService (database)", () => {
         sql`SELECT slug FROM entities WHERE slug IN ('blocked-one', 'removed-one')`,
       );
       expect(rows.map((row) => row.slug)).toEqual(["blocked-one"]);
+    });
+
+    it("purges legacy rows whose slug carries underscores", async () => {
+      // Early imports stored Open5e keys verbatim — the purge accepts
+      // the stored slug text so the DM can clean them out and re-import
+      // under the normalized charset.
+      await testDb.execute(sql`
+        INSERT INTO entities (slug, type, perimeter, title, source_id)
+        VALUES ('srd-2024_blinded', 'conditions', 'world', 'Blinded', ${externalId})
+      `);
+      const report = await importService.purgeConfirm(
+        "conditions",
+        externalId,
+        ["srd-2024_blinded"],
+      );
+      expect(report).toEqual({ deleted: 1, blocked: [] });
     });
 
     it("refuses to run under the Internal source", async () => {

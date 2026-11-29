@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { slugSchema } from "./entities.js";
 import { catalogTypes } from "./templates/index.js";
 
 /** Catalog provenance sources (srd-catalog-import capability): the
@@ -35,7 +34,9 @@ export const purgeQuerySchema = z.object({
   sourceId: z.uuid(),
 });
 export const purgeConfirmSchema = purgeQuerySchema.extend({
-  slugs: z.array(slugSchema).min(1),
+  // The stored slug text, not the manual-creation charset: Open5e keys
+  // carry underscores that earlier imports stored verbatim.
+  slugs: z.array(z.string().min(1).max(200)).min(1),
 });
 export type PurgeQueryInput = z.infer<typeof purgeQuerySchema>;
 export type PurgeConfirmInput = z.infer<typeof purgeConfirmSchema>;

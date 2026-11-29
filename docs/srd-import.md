@@ -23,9 +23,13 @@ verified against `https://api.open5e.com/v2`:
 ```
 
 - `name` — the displayed title.
-- `key` — the stable slug (`[a-z0-9-]`); the **match key** for
-  re-imports, stable across title changes. Flattened exports may name it
-  `slug` instead.
+- `key` — the stable slug; the **match key** for re-imports, stable
+  across title changes. Flattened exports may name it `slug` instead.
+  Open5e keys use underscores (`srd-2024_blinded`) — the import
+  normalizes them to the record slug charset
+  (`srd-2024-blinded`), the charset titles, mentions and manual
+  creation already follow. Rows imported before this normalization
+  carry underscore slugs: purge them once and re-import to migrate.
 - `descriptions[]` — per-document text entries (`desc` + `document`).
   Flattened exports may carry a bare `desc` string instead.
 - Any other field is ignored: mechanical extras are **not imported** in

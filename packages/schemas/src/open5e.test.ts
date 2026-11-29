@@ -169,6 +169,13 @@ describe("mapOpen5eObject", () => {
     );
     expect(mapped.slug).toBe("a-condition");
   });
+
+  it("normalizes Open5e keys to the record slug charset", () => {
+    const mapped = mapOpen5eObject(
+      open5eObjectSchema.parse({ key: "srd-2024_blinded", name: "Blinded", desc: "t" }),
+    );
+    expect(mapped.slug).toBe("srd-2024-blinded");
+  });
 });
 
 describe("documented example (docs/srd-import.md)", () => {
