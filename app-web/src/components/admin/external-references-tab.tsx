@@ -1,20 +1,767 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ApiError } from "../../api/client.js";
+import {
+  confirmRefPurge,
+  createExternalRef,
+  createExternalSource,
+  deleteExternalRef,
+  fetchExternalRefs,
+  fetchExternalSources,
+  fetchRefPurgePreview,
+  importExternalRefs,
+  updateExternalRef,
+  updateExternalSource,
+  type ExternalRefView,
+  type ExternalSourceView,
+  type RefImportReport,
+  type RefPurgeItem,
+} from "../../api/external-refs.js";
+import { resolveUrlTemplate } from "@dm/schemas";
+import { Dialog } from "../dialog.js";
+import { Field, inputClass } from "../form.js";
+import { groupRefEntries } from "../ref-grouping.js";
 
 /**
- * The External references tab lands with the round-4 change of the same
- * OpenSpec work (external-references capability): the tab exists from
- * the accounts-and-admin spec (six tabs) with an honest unavailable
- * state until then.
+ * The External references tab (external-references spec): the
+ * management surface of the deep-link catalogue — sources (create,
+ * edit, disable, optional `{name}` URL template) and entries (create
+ * with template prefill, edit, delete, bulk JSON import with report).
+ * Links only, never content (GOVERNANCE §4).
  */
+
 export function ExternalReferencesTab() {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
+
+  const sources = useQuery({
+    queryKey: ["external-sources"],
+    queryFn: fetchExternalSources,
+  });
+  const entries = useQuery({
+    queryKey: ["external-refs"],
+    queryFn: () => fetchExternalRefs(),
+  });
+
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [report, setReport] = useState<string | null>(null);
+  const [importReport, setImportReport] = useState<RefImportReport | null>(null);
+
+  // Source dialogs.
+  const [creatingSource, setCreatingSource] = useState(false);
+  const [editingSource, setEditingSource] = useState<ExternalSourceView | null>(null);
+  const [sourceName, setSourceName] = useState("");
+  const [sourceTemplate, setSourceTemplate] = useState("");
+
+  // Entry dialogs — the URL prefills from the chosen source's template.
+  const [creatingEntry, setCreatingEntry] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<ExternalRefView | null>(null);
+  const [entrySourceId, setEntrySourceId] = useState("");
+  const [entryKind, setEntryKind] = useState("");
+  const [entryName, setEntryName] = useState("");
+  const [entryUrl, setEntryUrl] = useState("");
+  const [entryUrlTouched, setEntryUrlTouched] = useState(false);
+  const [deletingEntry, setDeletingEntry] = useState<ExternalRefView | null>(null);
+
+  // Bulk import.
+  const [importSourceId, setImportSourceId] = useState("");
+  const [importFile, setImportFile] = useState<File | null>(null);
+
+  // Source-scoped purge (mirrors the catalog purge).
+  const [purgeSourceId, setPurgeSourceId] = useState("");
+  const [purgeItems, setPurgeItems] = useState<RefPurgeItem[] | null>(null);
+  const [purgeAccepted, setPurgeAccepted] = useState<Set<string>>(new Set());
+  const [purgeReport, setPurgeReport] = useState<string | null>(null);
+
+  function translateError(code: string | undefined, fallback: string): string {
+    if (code) return t(`errors.${code}`, { defaultValue: fallback });
+    return fallback;
+  }
+
+  function invalidate(): Promise<void> {
+    return queryClient
+      .invalidateQueries({ queryKey: ["external-sources"] })
+      .then(() => queryClient.invalidateQueries({ queryKey: ["external-refs"] }))
+      .then(() => undefined);
+  }
+
+  async function runAction(
+    action: () => Promise<unknown>,
+    successMessage?: string,
+  ): Promise<boolean> {
+    setBusy(true);
+    setError(null);
+    setReport(null);
+    try {
+      await action();
+      if (successMessage) setReport(successMessage);
+      await invalidate();
+      return true;
+    } catch (actionError) {
+      const code = actionError instanceof ApiError ? actionError.code : undefined;
+      setError(
+        translateError(
+          code,
+          actionError instanceof Error ? actionError.message : String(actionError),
+        ),
+      );
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openCreateSource(): void {
+    setSourceName("");
+    setSourceTemplate("");
+    setEditingSource(null);
+    setCreatingSource(true);
+  }
+
+  function openEditSource(source: ExternalSourceView): void {
+    setSourceName(source.name);
+    setSourceTemplate(source.urlTemplate ?? "");
+    setCreatingSource(false);
+    setEditingSource(source);
+  }
+
+  function closeSourceDialogs(): void {
+    setCreatingSource(false);
+    setEditingSource(null);
+    setError(null);
+  }
+
+  function openCreateEntry(): void {
+    setEntrySourceId((sources.data ?? [])[0]?.id ?? "");
+    setEntryKind("");
+    setEntryName("");
+    setEntryUrl("");
+    setEntryUrlTouched(false);
+    setEditingEntry(null);
+    setCreatingEntry(true);
+  }
+
+  function openEditEntry(entry: ExternalRefView): void {
+    setEntrySourceId(entry.sourceId);
+    setEntryKind(entry.kind);
+    setEntryName(entry.name);
+    setEntryUrl(entry.url);
+    setEntryUrlTouched(true);
+    setCreatingEntry(false);
+    setEditingEntry(entry);
+  }
+
+  function closeEntryDialogs(): void {
+    setCreatingEntry(false);
+    setEditingEntry(null);
+    setError(null);
+  }
+
+  /** The template prefill: verbatim `{name}` substitution, kept only
+   * while the URL field is untouched (the DM adjusts the result to the
+   * site's exact slug). */
+  function prefillUrl(sourceId: string, name: string): void {
+    const template = (sources.data ?? []).find((source) => source.id === sourceId)
+      ?.urlTemplate;
+    if (!template || !name.trim()) return;
+    setEntryUrl(resolveUrlTemplate(template, name));
+  }
+
+  const sourceDialogOpen = creatingSource || editingSource !== null;
+  const entryDialogOpen = creatingEntry || editingEntry !== null;
+  const dialogOpen = sourceDialogOpen || entryDialogOpen || deletingEntry !== null;
+
+  const groups = useMemo(
+    () => groupRefEntries(entries.data ?? []),
+    [entries.data],
+  );
+  const enabledSources = (sources.data ?? []).filter((source) => source.enabled);
+
   return (
     <section>
       <h2 className="font-display text-2xl font-semibold text-ink">
         {t("admin.externalRefs.title")}
       </h2>
-      <p className="mt-2 text-muted">{t("admin.externalRefs.later")}</p>
-      <p className="mt-1 text-sm text-muted">{t("admin.externalRefs.hint")}</p>
+      <p className="mt-1 max-w-2xl text-sm text-muted">{t("admin.externalRefs.hint")}</p>
+      {report && <p className="mt-3 text-sm text-primary">{report}</p>}
+      {error && !dialogOpen && <p className="mt-3 text-sm text-radish">{error}</p>}
+
+      {/* Sources registry. */}
+      <div className="mt-5 flex items-baseline justify-between">
+        <h3 className="font-display text-lg text-ink">
+          {t("admin.externalRefs.sourcesTitle")}
+        </h3>
+        <button
+          type="button"
+          onClick={openCreateSource}
+          className="rounded-md bg-primary px-4 py-2 text-sm text-background hover:bg-accent"
+        >
+          {t("admin.externalRefs.createSource")}
+        </button>
+      </div>
+      <ul className="mt-2 flex flex-col gap-1">
+        {(sources.data ?? []).map((source) => (
+          <li
+            key={source.id}
+            className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border border-border bg-surface px-4 py-2"
+          >
+            <span>
+              <span className="text-ink">{source.name}</span>
+              {!source.enabled && (
+                <span className="text-sm text-radish">
+                  {" · "}
+                  {t("admin.externalRefs.disabled")}
+                </span>
+              )}
+              {source.urlTemplate && (
+                <span className="block text-sm text-muted">{source.urlTemplate}</span>
+              )}
+            </span>
+            <span className="flex items-center gap-1">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => openEditSource(source)}
+                className="rounded-md border border-border px-3 py-1 text-sm text-ink hover:bg-background disabled:opacity-50"
+              >
+                {t("admin.externalRefs.editSource")}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void runAction(
+                    () =>
+                      updateExternalSource(source.id, { enabled: !source.enabled }),
+                    source.enabled
+                      ? t("admin.externalRefs.enabledReport", { name: source.name })
+                      : t("admin.externalRefs.disabledReport", { name: source.name }),
+                  )
+                }
+                className="rounded-md border border-border px-3 py-1 text-sm text-muted hover:bg-background disabled:opacity-50"
+              >
+                {source.enabled
+                  ? t("admin.externalRefs.disable")
+                  : t("admin.externalRefs.enable")}
+              </button>
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      {/* Entries catalogue, grouped by source then kind. */}
+      <div className="mt-8 flex items-baseline justify-between">
+        <h3 className="font-display text-lg text-ink">
+          {t("admin.externalRefs.entriesTitle")}
+        </h3>
+        <button
+          type="button"
+          onClick={openCreateEntry}
+          className="rounded-md bg-primary px-4 py-2 text-sm text-background hover:bg-accent"
+        >
+          {t("admin.externalRefs.createEntry")}
+        </button>
+      </div>
+      {groups.length === 0 ? (
+        <p className="mt-3 text-muted">{t("admin.externalRefs.emptyEntries")}</p>
+      ) : (
+        groups.map((group) => (
+          // Collapsible per source (DM feedback 2026-11-29): a big
+          // import renders as one closed row per source, not a wall of
+          // entries. Closed by default.
+          <details
+            key={group.sourceName}
+            className="mt-4 rounded-md border border-border bg-surface"
+          >
+            <summary className="cursor-pointer px-4 py-2 font-display text-base text-ink">
+              {group.sourceName}
+              <span className="ml-2 text-sm font-normal text-muted">
+                {group.kinds.reduce((count, kind) => count + kind.entries.length, 0)}
+              </span>
+            </summary>
+            <div className="border-t border-border px-4 py-2">
+              {group.kinds.map((kind) => (
+                <div key={kind.kind} className="mt-2">
+                  <p className="text-sm text-muted">{kind.kind}</p>
+                  <ul className="mt-1 flex flex-col gap-1">
+                    {kind.entries.map((entry) => (
+                      <li
+                        key={entry.id}
+                        className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border border-border bg-surface px-4 py-2"
+                      >
+                        <span>
+                          <a
+                            href={entry.url}
+                            target="_blank"
+                            rel="noopener"
+                            className="text-accent hover:underline"
+                          >
+                            {entry.name}
+                          </a>
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => openEditEntry(entry)}
+                            className="rounded-md border border-border px-3 py-1 text-sm text-ink hover:bg-background disabled:opacity-50"
+                          >
+                            {t("admin.externalRefs.editEntry")}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setDeletingEntry(entry)}
+                            className="rounded-md border border-border px-3 py-1 text-sm text-radish hover:bg-background disabled:opacity-50"
+                          >
+                            {t("admin.externalRefs.deleteEntry")}
+                          </button>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </details>
+        ))
+      )}
+
+      {/* Bulk import (human action, charter rule 6). */}
+      <h3 className="mt-8 font-display text-lg text-ink">
+        {t("admin.externalRefs.importTitle")}
+      </h3>
+      <p className="mt-1 max-w-2xl text-sm text-muted">
+        {t("admin.externalRefs.importHint")}
+      </p>
+      <form
+        className="mt-3 flex flex-wrap items-end gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!importSourceId || !importFile) return;
+          setBusy(true);
+          setError(null);
+          setImportReport(null);
+          void importExternalRefs(importSourceId, importFile)
+            .then((result) => {
+              setImportReport(result);
+              return invalidate();
+            })
+            .catch((importError: unknown) => {
+              const code =
+                importError instanceof ApiError ? importError.code : undefined;
+              setError(
+                translateError(
+                  code,
+                  importError instanceof Error
+                    ? importError.message
+                    : String(importError),
+                ),
+              );
+            })
+            .finally(() => setBusy(false));
+        }}
+      >
+        <Field label={t("admin.externalRefs.importSource")}>
+          <select
+            value={importSourceId}
+            onChange={(event) => setImportSourceId(event.target.value)}
+            className={inputClass}
+          >
+            <option value="">—</option>
+            {(sources.data ?? []).map((source) => (
+              <option key={source.id} value={source.id}>
+                {source.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <label className="inline-flex cursor-pointer items-center rounded-md border border-border px-3 py-1.5 text-sm text-ink transition-colors duration-200 hover:bg-background focus-within:outline focus-within:outline-2 focus-within:outline-accent">
+          <input
+            type="file"
+            accept="application/json,.json"
+            onChange={(event) => {
+              setImportFile(event.target.files?.[0] ?? null);
+              setImportReport(null);
+            }}
+            className="sr-only"
+            aria-label={t("admin.import.chooseFile")}
+          />
+          {importFile
+            ? t("admin.import.chooseAnotherFile")
+            : t("admin.import.chooseFile")}
+        </label>
+        <button
+          type="submit"
+          disabled={busy || importSourceId === "" || importFile === null}
+          className="rounded-md bg-primary px-4 py-2 text-sm text-background hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {t("admin.externalRefs.importRun")}
+        </button>
+      </form>
+      {importReport && (
+        <div className="mt-3 rounded-md border border-border bg-surface p-3 text-sm">
+          <p className="text-primary">
+            {t("admin.externalRefs.importReportCreated", {
+              count: importReport.created.length,
+            })}
+            {importReport.created.length > 0 &&
+              ` — ${importReport.created.map((entry) => entry.name).join(", ")}`}
+          </p>
+          <p>
+            {t("admin.externalRefs.importReportUpdated", {
+              count: importReport.updated.length,
+            })}
+            {importReport.updated.length > 0 &&
+              ` — ${importReport.updated.map((entry) => entry.name).join(", ")}`}
+          </p>
+          <p className={importReport.skipped.length > 0 ? "text-radish" : undefined}>
+            {t("admin.externalRefs.importReportSkipped", {
+              count: importReport.skipped.length,
+            })}
+            {importReport.skipped.length > 0 &&
+              ` — ${importReport.skipped
+                .map((skip) => `${skip.name} (${t("admin.externalRefs.skipInvalid")})`)
+                .join(", ")}`}
+          </p>
+        </div>
+      )}
+
+      {/* Source-scoped purge (mirrors the catalog purge): preview the
+       * source's entries, select, confirm — one transaction, a report. */}
+      <h3 className="mt-8 font-display text-lg text-ink">
+        {t("admin.externalRefs.purgeTitle")}
+      </h3>
+      <p className="mt-1 max-w-2xl text-sm text-muted">
+        {t("admin.externalRefs.purgeHint")}
+      </p>
+      <form
+        className="mt-3 flex flex-wrap items-end gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setBusy(true);
+          setError(null);
+          setPurgeReport(null);
+          void fetchRefPurgePreview(purgeSourceId)
+            .then((items) => {
+              setPurgeItems(items);
+              setPurgeAccepted(new Set(items.map((item) => item.id)));
+            })
+            .catch((purgeError: unknown) => {
+              const code = purgeError instanceof ApiError ? purgeError.code : undefined;
+              setError(translateError(code, purgeError instanceof Error ? purgeError.message : String(purgeError)));
+            })
+            .finally(() => setBusy(false));
+        }}
+      >
+        <Field label={t("admin.externalRefs.purgeSource")}>
+          <select
+            value={purgeSourceId}
+            onChange={(event) => {
+              setPurgeSourceId(event.target.value);
+              setPurgeItems(null);
+              setPurgeAccepted(new Set());
+            }}
+            className={inputClass}
+          >
+            <option value="">—</option>
+            {(sources.data ?? []).map((source) => (
+              <option key={source.id} value={source.id}>
+                {source.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <button
+          type="submit"
+          disabled={busy || purgeSourceId === ""}
+          className="rounded-md border border-border px-4 py-2 text-sm text-ink hover:bg-background disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {t("admin.externalRefs.purgeList")}
+        </button>
+      </form>
+      {purgeItems !== null && (
+        purgeItems.length === 0 ? (
+          <p className="mt-3 text-sm text-muted">{t("admin.externalRefs.purgeEmpty")}</p>
+        ) : (
+          <div className="mt-3 rounded-md border border-border bg-surface p-3">
+            <label className="flex items-center gap-2 text-sm text-ink">
+              <input
+                type="checkbox"
+                checked={purgeItems.every((item) => purgeAccepted.has(item.id))}
+                onChange={() =>
+                  setPurgeAccepted((current) => {
+                    const all = purgeItems.map((item) => item.id);
+                    const everythingSelected = all.every((id) => current.has(id));
+                    return everythingSelected ? new Set<string>() : new Set(all);
+                  })
+                }
+              />
+              {t("admin.externalRefs.purgeSelectAll")}
+            </label>
+            <ul className="mt-2 max-h-72 overflow-y-auto">
+              {purgeItems.map((item) => (
+                <li key={item.id} className="flex items-center gap-2 py-0.5 text-sm">
+                  <input
+                    type="checkbox"
+                    aria-label={item.name}
+                    checked={purgeAccepted.has(item.id)}
+                    onChange={() =>
+                      setPurgeAccepted((current) => {
+                        const next = new Set(current);
+                        if (next.has(item.id)) next.delete(item.id);
+                        else next.add(item.id);
+                        return next;
+                      })
+                    }
+                  />
+                  <span className="text-muted">{item.kind}</span>
+                  <span className="text-ink">{item.name}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-3 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={busy || purgeAccepted.size === 0}
+                onClick={() => {
+                  if (!confirm(t("admin.externalRefs.purgeDeleteConfirm", {
+                    count: purgeAccepted.size,
+                    source: (sources.data ?? []).find((source) => source.id === purgeSourceId)?.name ?? "",
+                  }))) {
+                    return;
+                  }
+                  setBusy(true);
+                  setError(null);
+                  void confirmRefPurge(purgeSourceId, [...purgeAccepted])
+                    .then((result) => {
+                      setPurgeReport(t("admin.externalRefs.purgeReport", { deleted: result.deleted }));
+                      setPurgeItems(null);
+                      setPurgeAccepted(new Set());
+                      return invalidate();
+                    })
+                    .catch((purgeConfirmError: unknown) => {
+                      const code = purgeConfirmError instanceof ApiError ? purgeConfirmError.code : undefined;
+                      setError(translateError(code, purgeConfirmError instanceof Error ? purgeConfirmError.message : String(purgeConfirmError)));
+                    })
+                    .finally(() => setBusy(false));
+                }}
+                className="rounded-md bg-radish px-4 py-2 text-sm text-background hover:opacity-90 disabled:opacity-50"
+              >
+                {t("admin.externalRefs.purgeConfirm")}
+              </button>
+            </div>
+          </div>
+        )
+      )}
+      {purgeReport && <p className="mt-3 text-sm text-primary">{purgeReport}</p>}
+
+      {/* Source dialog. */}
+      {sourceDialogOpen && (
+        <Dialog
+          title={
+            creatingSource
+              ? t("admin.externalRefs.createSource")
+              : t("admin.externalRefs.editSource")
+          }
+          onClose={closeSourceDialogs}
+        >
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              const template = sourceTemplate.trim();
+              const action = creatingSource
+                ? () =>
+                    createExternalSource({
+                      name: sourceName.trim(),
+                      ...(template !== "" ? { urlTemplate: template } : {}),
+                    })
+                : () =>
+                    updateExternalSource(editingSource!.id, {
+                      name: sourceName.trim(),
+                      urlTemplate: template === "" ? null : template,
+                    });
+              void runAction(action, t("admin.externalRefs.savedReport")).then(
+                (saved) => {
+                  if (saved) closeSourceDialogs();
+                },
+              );
+            }}
+            className="flex flex-col gap-3"
+          >
+            <Field label={t("admin.externalRefs.sourceName")}>
+              <input
+                value={sourceName}
+                onChange={(event) => setSourceName(event.target.value)}
+                required
+                minLength={1}
+                maxLength={120}
+                className={inputClass}
+              />
+            </Field>
+            <Field label={t("admin.externalRefs.urlTemplate")}>
+              <input
+                value={sourceTemplate}
+                onChange={(event) => setSourceTemplate(event.target.value)}
+                placeholder="https://aidedd.org/dnd/monstres.php?cle={name}"
+                className={inputClass}
+              />
+              <p className="text-xs text-muted">
+                {t("admin.externalRefs.urlTemplateHint")}
+              </p>
+            </Field>
+            {error && <p className="text-sm text-radish">{error}</p>}
+            <button
+              type="submit"
+              disabled={busy}
+              className="self-start rounded-md bg-primary px-4 py-2 text-sm text-background hover:bg-accent disabled:opacity-50"
+            >
+              {t("admin.sources.save")}
+            </button>
+          </form>
+        </Dialog>
+      )}
+
+      {/* Entry dialog — the URL prefills from the chosen source's
+       * template while the field is untouched. */}
+      {entryDialogOpen && (
+        <Dialog
+          title={
+            creatingEntry
+              ? t("admin.externalRefs.createEntry")
+              : t("admin.externalRefs.editEntry")
+          }
+          onClose={closeEntryDialogs}
+        >
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              const action = creatingEntry
+                ? () =>
+                    createExternalRef({
+                      sourceId: entrySourceId,
+                      kind: entryKind,
+                      name: entryName,
+                      url: entryUrl.trim(),
+                    })
+                : () =>
+                    updateExternalRef(editingEntry!.id, {
+                      kind: entryKind,
+                      name: entryName,
+                      url: entryUrl.trim(),
+                    });
+              void runAction(action, t("admin.externalRefs.savedReport")).then(
+                (saved) => {
+                  if (saved) closeEntryDialogs();
+                },
+              );
+            }}
+            className="flex flex-col gap-3"
+          >
+            <Field label={t("admin.externalRefs.entrySource")}>
+              <select
+                value={entrySourceId}
+                disabled={editingEntry !== null}
+                onChange={(event) => {
+                  setEntrySourceId(event.target.value);
+                  if (!entryUrlTouched) prefillUrl(event.target.value, entryName);
+                }}
+                className={inputClass}
+              >
+                <option value="">—</option>
+                {enabledSources.map((source) => (
+                  <option key={source.id} value={source.id}>
+                    {source.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label={t("admin.externalRefs.entryKind")}>
+              <input
+                value={entryKind}
+                onChange={(event) => setEntryKind(event.target.value)}
+                required
+                maxLength={80}
+                className={inputClass}
+              />
+            </Field>
+            <Field label={t("admin.externalRefs.entryName")}>
+              <input
+                value={entryName}
+                onChange={(event) => {
+                  setEntryName(event.target.value);
+                  if (!entryUrlTouched) prefillUrl(entrySourceId, event.target.value);
+                }}
+                required
+                maxLength={200}
+                className={inputClass}
+              />
+            </Field>
+            <Field label={t("admin.externalRefs.entryUrl")}>
+              <input
+                value={entryUrl}
+                onChange={(event) => {
+                  setEntryUrl(event.target.value);
+                  setEntryUrlTouched(true);
+                }}
+                required
+                maxLength={1000}
+                className={inputClass}
+              />
+              <p className="text-xs text-muted">{t("admin.externalRefs.urlPrefillHint")}</p>
+            </Field>
+            {error && <p className="text-sm text-radish">{error}</p>}
+            <button
+              type="submit"
+              disabled={busy}
+              className="self-start rounded-md bg-primary px-4 py-2 text-sm text-background hover:bg-accent disabled:opacity-50"
+            >
+              {t("admin.sources.save")}
+            </button>
+          </form>
+        </Dialog>
+      )}
+
+      {/* Delete confirmation. */}
+      {deletingEntry && (
+        <Dialog
+          title={t("admin.externalRefs.deleteEntry")}
+          onClose={() => setDeletingEntry(null)}
+        >
+          <p className="text-sm text-ink">
+            {t("admin.externalRefs.deleteConfirm", {
+              name: deletingEntry.name,
+              kind: deletingEntry.kind,
+            })}
+          </p>
+          <div className="mt-4 flex gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                void runAction(
+                  () => deleteExternalRef(deletingEntry.id),
+                  t("admin.externalRefs.deletedReport"),
+                ).then((deleted) => {
+                  if (deleted) setDeletingEntry(null);
+                });
+              }}
+              className="rounded-md bg-radish px-4 py-2 text-sm text-background hover:opacity-90 disabled:opacity-50"
+            >
+              {t("admin.externalRefs.deleteEntry")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDeletingEntry(null)}
+              className="rounded-md border border-border px-4 py-2 text-sm text-muted hover:bg-background"
+            >
+              {t("common.cancel")}
+            </button>
+          </div>
+        </Dialog>
+      )}
     </section>
   );
 }
