@@ -65,15 +65,23 @@ The editor SHALL offer a distinct Reference channel — a button in the editor t
 - **THEN** the autocompletion suggests it (accent-insensitive on the name fragment) and selecting it inserts the reference token at the caret
 
 ### Requirement: Inserted reference tokens
-A prose field SHALL accept reference tokens written `$name`, each carrying the entry's name. The token SHALL resolve its deep-link URL at render time from the catalogue — accent/case-insensitive exact match on the name, entries of disabled sources excluded — and render every matching enabled entry as an inline, source-labeled link (mirroring the badges' ambiguity-visible trade-off). A token whose name matches nothing (entry deleted, renamed, or under a disabled source) SHALL render as plain marked text — never invented content, never a dead URL. Tokens SHALL survive the markdown round-trip unchanged.
+A prose field SHALL accept reference tokens written `$name`, each carrying the entry's name. The token SHALL resolve its deep-link URL at render time from the catalogue — accent/case-insensitive exact match on the name, entries of disabled sources excluded — and render every matching enabled entry as an inline, source-labeled link (mirroring the badges' ambiguity-visible trade-off). A token whose name matches no enabled entry (deleted, renamed, or only under disabled sources) SHALL render as plain marked text — never invented content, never a dead URL. Tokens SHALL serialize bare (`$name`) only when the name is a letter followed by letters, digits and dashes, and in the quoted form (`$"name"`, backslash escaping the next character) otherwise, so that sentence punctuation stays outside the token and every catalogue name reads back unchanged. Tokens SHALL survive the markdown round-trip unchanged. Pressing Backspace on a token SHALL turn it back into its `$` trigger, never into the record-mention `@`.
 
 #### Scenario: Inserted token renders as a link
 - **WHEN** a record's prose carries a token for the entry "Goblin" under "aidedd.org" and the catalogue holds it
 - **THEN** the reading view renders an inline link to the deep URL, labeled by the entry name
 
 #### Scenario: Unavailable entry renders marked, not dead
-- **WHEN** the entry behind a token is deleted, renamed, or its source is disabled
+- **WHEN** the entries behind a token no longer match its name — deleted or renamed — or belong to disabled sources only, leaving no enabled match
 - **THEN** the token renders as plain marked text, not as a link to a removed entry
+
+#### Scenario: Sentence punctuation stays outside the token
+- **WHEN** a prose field carries `$Goblin.`
+- **THEN** the token's name is `Goblin`, the period stays prose, and the saved markdown reopens identically
+
+#### Scenario: Deleting a token reopens its own trigger
+- **WHEN** the DM presses Backspace on a reference token
+- **THEN** the token becomes a `$` trigger reopening the reference autocompletion, never the record-mention popup
 
 #### Scenario: Round-trip stability
 - **WHEN** a record whose prose carries a reference token is saved and reloaded

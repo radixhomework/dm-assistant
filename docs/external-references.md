@@ -96,6 +96,14 @@ name fragments), or use the *Insert* action of the editor's Reference
 panel. The token carries the entry's name and resolves the deep URL at
 render time from the catalogue — entries of disabled sources never
 resolve, and an unmatched token (deleted or renamed entry) renders as
-plain marked text, never a dead URL. Serialization: `$Goblin`, and the
-quoted form `$"Épée courte"` when the name carries whitespace. The
-application links, it never copies external content (GOVERNANCE §4).
+plain marked text, never a dead URL. The application links, it never
+copies external content (GOVERNANCE §4).
+
+Serialization keeps two forms. A name goes bare — `$Goblin` — only when
+it is a letter followed by letters, digits and dashes; every other name
+takes the quoted form: `$"Épée courte"`, `$"3d6"`, `$"Sac +1 (réserve)"`.
+Sentence punctuation never enters a token (`$Goblin.` keeps the name
+`Goblin`), and inside the quoted form a backslash escapes the next
+character (`\"`, `\\`), so every catalogue name reads back unchanged
+after saving. Pressing Backspace on a token turns it back into a `$`
+trigger, reopening the reference autocompletion.
