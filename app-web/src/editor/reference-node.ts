@@ -2,6 +2,7 @@ import Mention from "@tiptap/extension-mention";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import type { MarkdownToken } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { ReferenceTokenView } from "./reference-view.js";
 
 /**
@@ -46,6 +47,16 @@ const QUOTED_BODY = /^"((?:[^"\\]|\\.)*)"/;
 const MERGES_ON_THE_RIGHT = /^[\p{L}\p{N}-]/u;
 /** Text that would swallow the trigger when it precedes a token. */
 const MERGES_ON_THE_LEFT = /[\p{L}\p{N}]$/u;
+
+/**
+ * The text of a bare neighbour: unmarked text only, since a marked one
+ * is closed by its own delimiter before it reaches the token — and a
+ * separator inserted there would inherit the mark.
+ */
+function bareText(neighbour: ProseMirrorNode | null): string | null {
+  if (!neighbour?.isText || neighbour.marks.length > 0) return null;
+  return neighbour.text ?? "";
+}
 
 /** Escapes the two characters the quoted body cannot carry raw. */
 export function escapeReferenceName(name: string): string {
@@ -97,12 +108,18 @@ export const ReferenceToken = Mention.extend({
           newState.doc.descendants((node, pos, block, index) => {
             // An inline token always sits in a text block.
             if (node.type !== this.type || block === null) return;
-            const before = block.maybeChild(index - 1);
-            const after = block.maybeChild(index + 1);
-            if (before?.isText && MERGES_ON_THE_LEFT.test(before.text ?? "")) {
+            const left = bareText(block.maybeChild(index - 1));
+            const right = bareText(block.maybeChild(index + 1));
+            if (left !== null && MERGES_ON_THE_LEFT.test(left)) {
               separators.push(pos);
             }
-            if (after?.isText && MERGES_ON_THE_RIGHT.test(after.text ?? "")) {
+            // On the right, a quoted name already ends with its quote.
+            const name = String(node.attrs.id ?? "");
+            if (
+              right !== null &&
+              PLAIN_NAME.test(name) &&
+              MERGES_ON_THE_RIGHT.test(right)
+            ) {
               separators.push(pos + node.nodeSize);
             }
           });

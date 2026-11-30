@@ -92,8 +92,12 @@ A prose field SHALL accept reference tokens written `$name`, each carrying the e
 - **THEN** the token becomes a `$` trigger reopening the reference autocompletion, never the record-mention popup
 
 #### Scenario: A token never merges with the text beside it
-- **WHEN** a token ends up directly followed by text starting with a letter, digit or dash, or directly preceded by text ending with a letter or digit — by typing beside it, deleting the space or apostrophe between them, or inserting from the panel
+- **WHEN** a token ends up directly preceded by bare text ending with a letter or digit, or directly followed by bare text starting with a letter, digit or dash while its name is in the bare form — by typing beside it, deleting the space or apostrophe between them, or inserting from the panel
 - **THEN** the editor keeps a space between them, and the saved markdown reopens with the token's name unchanged
+
+#### Scenario: An already separated neighbour stays as written
+- **WHEN** the text beside a token carries a mark (`**abc**$Goblin`), or the text after it follows a quoted name (`$"Magic Missile"-based`)
+- **THEN** the editor adds nothing: the delimiter already separates, and the markdown round-trips byte for byte
 
 #### Scenario: Round-trip stability
 - **WHEN** a record whose prose carries a reference token is saved and reloaded

@@ -9,3 +9,7 @@ $lonely-at-line-start
 Punctuation stays outside: $Goblin. Then a sentence, and $Goblin, or even $Goblin!
 
 Quoted names carry what the plain form cannot: $"3d6", $"Sac +1 (réserve)" and $"Épée \"flamboyante\" 5$ \\ réserve". They hold verbatim.
+
+Marked neighbours need no separator: **abc**$Goblin and $Goblin**s** stay glued.
+
+A quoted name ends on its quote: $"Magic Missile"-based.

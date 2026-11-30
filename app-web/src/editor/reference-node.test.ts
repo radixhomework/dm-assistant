@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Editor } from "@tiptap/core";
 import { escapeReferenceName, unescapeReferenceName } from "./reference-node.js";
-import { createRoundTripEditor } from "./round-trip/round-trip.js";
+import { canonicalizeMarkdown } from "./round-trip/canonicalize.js";
+import { createRoundTripEditor, roundTrip } from "./round-trip/round-trip.js";
 
 /**
  * The `$name` tokenizer and serializer (external-references spec): the
@@ -176,5 +177,37 @@ describe("reference token separation", () => {
     expect(savedBy((editor) => editor.commands.insertContentAt(2, token), "$Goblin")).toBe(
       "$Goblin$Goblin",
     );
+  });
+
+  it("leaves a marked neighbour alone: its delimiter already separates", () => {
+    // A space there would change the markdown — and inherit the bold.
+    const markdown = canonicalizeMarkdown(roundTrip("**abc**$Goblin and $Goblin**s**."));
+    expect(markdown).toBe("**abc**$Goblin and $Goblin**s**.\n");
+    expect(parse(markdown).names).toEqual(["Goblin", "Goblin"]);
+  });
+
+  it("leaves a quoted name alone on its right: its quote already ends it", () => {
+    const markdown = canonicalizeMarkdown(roundTrip('$"Magic Missile"-based, $"Épée courte"5.'));
+    expect(markdown).toBe('$"Magic Missile"-based, $"Épée courte"5.\n');
+    expect(parse(markdown).names).toEqual(["Magic Missile", "Épée courte"]);
+  });
+
+  it("still separates a plain name from a dash-word that would merge", () => {
+    const markdown = savedBy(
+      (editor) => editor.commands.insertContentAt(2, text("-based")),
+      "$Goblin",
+    );
+    expect(markdown).toBe("$Goblin -based");
+    expect(parse(markdown).names).toEqual(["Goblin"]);
+  });
+
+  it("still separates a quoted name from the word before it", () => {
+    // The trigger is what a preceding word swallows, whatever the form.
+    const markdown = savedBy(
+      (editor) => editor.commands.insertContentAt(1, text("abc")),
+      '$"Magic Missile"',
+    );
+    expect(markdown).toBe('abc $"Magic Missile"');
+    expect(parse(markdown).names).toEqual(["Magic Missile"]);
   });
 });
