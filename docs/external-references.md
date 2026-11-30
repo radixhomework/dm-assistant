@@ -84,9 +84,11 @@ existing (source, kind, name) row and updates its URL.
 The *External references* tab removes a source's entries in bulk,
 mirroring the imported-catalog purge: pick the source, **preview** its
 entries (checked by default, uncheck individually or use select-all),
-**confirm** — one transaction deletes the accepted entries and the
-report states the removed count. Sources themselves are not deletable
-(disabling a source already hides its entries everywhere); the purge is
+**confirm** — one statement deletes the accepted entries, and the
+report lists what was actually removed (kind and name). Sources
+themselves are not deletable. Disabling a source hides its entries
+from the catalogue, the Reference channel and the record badges, but
+keeps them: they stay listed here and remain purgeable — the purge is
 the sanctioned way to clear an import's data.
 
 ## 5. Inserted references (`$name`)

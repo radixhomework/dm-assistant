@@ -1,7 +1,16 @@
+import { QueryClient } from "@tanstack/react-query";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, within } from "@testing-library/react";
 import { ExternalReferencesTab } from "./external-references-tab.js";
 import { renderWithProviders } from "../../testing/render.js";
+
+/**
+ * The External references tab (external-references spec): the sources
+ * registry, the entries grouped behind collapsed per-source sections,
+ * the entry dialog with its template prefill, deletion, the bulk
+ * import, and the read states. The purge flows live in the companion
+ * purge spec.
+ */
 
 const AIDEDD = {
   id: "s1",
@@ -10,115 +19,96 @@ const AIDEDD = {
   enabled: true,
 };
 const TOOLS = { id: "s2", name: "5e.tools", urlTemplate: null, enabled: true };
-const DISABLED = {
-  id: "s3",
-  name: "retired.example",
-  urlTemplate: null,
-  enabled: false,
-};
+const DISABLED = { id: "s3", name: "retired.example", urlTemplate: null, enabled: false };
+const SOURCES = [AIDEDD, TOOLS, DISABLED];
 
 const ENTRIES = [
-  {
-    id: "r1",
-    sourceId: "s1",
-    sourceName: "aidedd.org",
-    kind: "monster",
-    name: "Goblin",
-    url: "https://aidedd.org/dnd/monstres.php?cle=goblin",
-  },
-  {
-    id: "r2",
-    sourceId: "s1",
-    sourceName: "aidedd.org",
-    kind: "monster",
-    name: "Orc",
-    url: "https://aidedd.org/dnd/monstres.php?cle=orc",
-  },
-  {
-    id: "r3",
-    sourceId: "s2",
-    sourceName: "5e.tools",
-    kind: "spell",
-    name: "Fireball",
-    url: "https://5e.tools/spells.html#fireball",
-  },
+  { id: "r1", sourceId: "s1", sourceName: "aidedd.org", kind: "monster", name: "Goblin", url: "https://aidedd.org/dnd/monstres.php?cle=goblin" },
+  { id: "r2", sourceId: "s1", sourceName: "aidedd.org", kind: "monster", name: "Orc", url: "https://aidedd.org/dnd/monstres.php?cle=orc" },
+  { id: "r3", sourceId: "s2", sourceName: "5e.tools", kind: "spell", name: "Fireball", url: "https://5e.tools/spells.html#fireball" },
 ];
 
-function mockApi() {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: string) => {
-      if (input === "/api/admin/external-sources") {
-        return { ok: true, json: async () => [AIDEDD, TOOLS, DISABLED] };
-      }
-      if (input === "/api/external-refs") {
-        return { ok: true, json: async () => ENTRIES };
-      }
-      return { ok: true, json: async () => ({}) };
-    }),
-  );
+type Captured = Array<[string, RequestInit]>;
+type Route = (init: RequestInit) => Promise<Response> | Response;
+
+const ok = (body: unknown): Response =>
+  ({ ok: true, status: 200, json: async () => body }) as Response;
+const fail = (message: string): Response =>
+  ({ ok: false, status: 500, json: async () => ({ message }) }) as Response;
+
+/** Routes write requests by "METHOD path"; the two list reads answer
+ * the fixtures unless a "GET path" route overrides them. */
+function stubApi(routes: Record<string, Route> = {}, sources = SOURCES): Captured {
+  const captured: Captured = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+    const request = init ?? {};
+    captured.push([input, request]);
+    const method = (request.method ?? "GET").toUpperCase();
+    const route = routes[`${method} ${input}`];
+    if (route) return route(request);
+    if (method === "GET" && input === "/api/admin/external-sources") return ok(sources);
+    if (method === "GET" && input === "/api/external-refs") return ok(ENTRIES);
+    return ok({});
+  }));
+  return captured;
 }
 
-describe("ExternalReferencesTab (external-references spec)", () => {
-  beforeEach(() => {
-    document.documentElement.lang = "en";
-    document.body.innerHTML = "";
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
   });
+  return { promise, resolve };
+}
 
-  it("lists the registry and the catalogue grouped by source then kind", async () => {
-    mockApi();
-    renderWithProviders(<ExternalReferencesTab />);
-    await vi.waitFor(() => expect(screen.getByText("Goblin")).toBeDefined());
-    // Sources list — including the disabled one, marked by its Enable
-    // toggle (the import select shows plain names only).
-    expect(screen.getAllByText("retired.example").length).toBeGreaterThanOrEqual(1);
+/** No retry delay: a failed read reaches its error state at once. */
+const noRetry = () =>
+  new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+async function renderTab(): Promise<void> {
+  renderWithProviders(<ExternalReferencesTab />, { client: noRetry() });
+  // The registry is up once its one disabled source shows an Enable button.
+  await vi.waitFor(() => expect(screen.getByRole("button", { name: "Enable" })).toBeDefined());
+}
+
+function entryRow(name: string): HTMLElement {
+  return screen.getByRole("link", { name }).closest("li") as HTMLElement;
+}
+
+beforeEach(() => {
+  document.documentElement.lang = "en";
+  document.body.innerHTML = "";
+});
+
+describe("ExternalReferencesTab — registry and catalogue", () => {
+  it("lists the registry and one collapsed group per source", async () => {
+    stubApi();
+    await renderTab();
+    // The disabled source is listed, marked by its Enable toggle.
     expect(screen.getByRole("button", { name: "Enable" })).toBeDefined();
-    // Grouped entries: one collapsible <details> per source, closed by
-    // default so a big import never renders as a wall of rows.
-    const groups = [...document.querySelectorAll("details")] as HTMLDetailsElement[];
-    expect(groups.length).toBe(2);
+    // Closed by default: a big import never renders as a wall of rows.
+    const groups = [...document.querySelectorAll("details")];
+    expect(groups).toHaveLength(2);
     expect(groups.every((element) => !element.open)).toBe(true);
     for (const element of groups) element.open = true;
-    const goblin = screen.getByRole("link", { name: "Goblin" });
-    expect(goblin.getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: "Goblin" }).getAttribute("href")).toBe(
       "https://aidedd.org/dnd/monstres.php?cle=goblin",
     );
-    expect(screen.getByRole("link", { name: "Orc" })).toBeDefined();
     expect(screen.getByRole("link", { name: "Fireball" })).toBeDefined();
-    expect(screen.getAllByText("monster").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText("spell").length).toBeGreaterThanOrEqual(1);
   });
 
   it("creates a source with its URL template through the dialog", async () => {
-    const captured: Array<[string, RequestInit]> = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        captured.push([input, init ?? {}]);
-        if (input === "/api/admin/external-sources") {
-          return { ok: true, json: async () => [AIDEDD, TOOLS, DISABLED] };
-        }
-        if (input === "/api/external-refs") {
-          return { ok: true, json: async () => ENTRIES };
-        }
-        return { ok: true, json: async () => ({}) };
-      }),
-    );
-    renderWithProviders(<ExternalReferencesTab />);
-    await vi.waitFor(() => expect(screen.getByText("Goblin")).toBeDefined());
+    const captured = stubApi();
+    await renderTab();
     fireEvent.click(screen.getByRole("button", { name: "New source" }));
-    expect(screen.getByRole("dialog")).toBeDefined();
-    fireEvent.change(screen.getByLabelText("Source name"), {
-      target: { value: "5e.tools" },
-    });
+    fireEvent.change(screen.getByLabelText("Source name"), { target: { value: "5e.tools" } });
     fireEvent.change(screen.getByLabelText(/URL template/), {
       target: { value: "https://5e.tools/search.html?q={name}" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const post = captured.find(
-      ([path, init]) =>
-        path === "/api/admin/external-sources" && init.method === "POST",
+      ([path, init]) => path === "/api/admin/external-sources" && init.method === "POST",
     );
     expect(JSON.parse(String(post?.[1].body))).toEqual({
       name: "5e.tools",
@@ -126,35 +116,55 @@ describe("ExternalReferencesTab (external-references spec)", () => {
     });
   });
 
-  it("creates an entry with the URL prefilled from the source's template", async () => {
-    const captured: Array<[string, RequestInit]> = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        captured.push([input, init ?? {}]);
-        if (input === "/api/admin/external-sources") {
-          return { ok: true, json: async () => [AIDEDD, TOOLS, DISABLED] };
-        }
-        if (input === "/api/external-refs") {
-          return { ok: true, json: async () => ENTRIES };
-        }
-        return { ok: true, json: async () => ({}) };
-      }),
+  it("reports the state a toggle brings, not the one it replaces", async () => {
+    const captured = stubApi();
+    await renderTab();
+    // Two enabled sources carry a Disable button, in registry order.
+    const disableTools = screen.getAllByRole("button", { name: "Disable" })[1]!;
+    fireEvent.click(disableTools);
+    await vi.waitFor(() =>
+      expect(
+        screen.getByText("5e.tools is disabled — its entries are hidden until it is re-enabled."),
+      ).toBeDefined(),
     );
-    renderWithProviders(<ExternalReferencesTab />);
-    await vi.waitFor(() => expect(screen.getByText("Goblin")).toBeDefined());
+    const patch = captured.find(
+      ([path, init]) => path === `/api/admin/external-sources/${TOOLS.id}` && init.method === "PATCH",
+    );
+    expect(JSON.parse(String(patch?.[1].body))).toEqual({ enabled: false });
+    fireEvent.click(screen.getByRole("button", { name: "Enable" }));
+    await vi.waitFor(() =>
+      expect(screen.getByText("retired.example is back — its entries show again.")).toBeDefined(),
+    );
+  });
+
+  it("tells a failed read apart from an empty catalogue, and retries", async () => {
+    let failing = true;
+    stubApi({
+      "GET /api/admin/external-sources": () => (failing ? fail("unavailable") : ok(SOURCES)),
+      "GET /api/external-refs": () => (failing ? fail("unavailable") : ok([])),
+    });
+    renderWithProviders(<ExternalReferencesTab />, { client: noRetry() });
+    await vi.waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(2));
+    expect(screen.getByText("The reference sources could not be loaded.")).toBeDefined();
+    expect(screen.getByText("The entries could not be loaded.")).toBeDefined();
+    // A failed read never reads as "nothing to show".
+    expect(screen.queryByText(/No entry yet/)).toBeNull();
+    failing = false;
+    for (const retry of screen.getAllByRole("button", { name: "Retry" })) {
+      fireEvent.click(retry);
+    }
+    await vi.waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(screen.getByText(/No entry yet/)).toBeDefined();
+  });
+});
+
+describe("ExternalReferencesTab — entry dialog", () => {
+  it("creates an entry with the URL prefilled from the source's template", async () => {
+    const captured = stubApi();
+    await renderTab();
     fireEvent.click(screen.getByRole("button", { name: "New entry" }));
-    expect(screen.getByRole("dialog")).toBeDefined();
-    // The first enabled source is preselected; typing the name resolves
-    // the template verbatim ("Gobelin" — the DM adjusts to the slug).
-    fireEvent.change(screen.getByLabelText("Name"), {
-      target: { value: "Gobelin" },
-    });
-    const url = screen.getByLabelText(/Prefilled from/) as HTMLInputElement;
-    expect(url.value).toBe("https://aidedd.org/dnd/monstres.php?cle=Gobelin");
-    fireEvent.change(screen.getByLabelText("Kind"), {
-      target: { value: "Monster" },
-    });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Gobelin" } });
+    fireEvent.change(screen.getByLabelText("Kind"), { target: { value: "Monster" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const post = captured.find(
@@ -168,36 +178,48 @@ describe("ExternalReferencesTab (external-references spec)", () => {
     });
   });
 
-  it("edits an entry without touching its source", async () => {
-    const captured: Array<[string, RequestInit]> = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        captured.push([input, init ?? {}]);
-        if (input === "/api/admin/external-sources") {
-          return { ok: true, json: async () => [AIDEDD, TOOLS, DISABLED] };
-        }
-        if (input === "/api/external-refs") {
-          return { ok: true, json: async () => ENTRIES };
-        }
-        return { ok: true, json: async () => ({}) };
-      }),
-    );
-    renderWithProviders(<ExternalReferencesTab />);
-    await vi.waitFor(() => expect(screen.getByText("Goblin")).toBeDefined());
-    // Scope to the Goblin row: source rows carry their own Edit buttons.
-    const goblinRow = screen.getByRole("link", { name: "Goblin" }).closest("li");
-    fireEvent.click(
-      within(goblinRow as HTMLElement).getByRole("button", { name: "Edit entry" }),
-    );
-    expect(screen.getByRole("dialog")).toBeDefined();
-    // The source select is disabled in edit mode: an entry never moves
-    // between sources.
-    const sourceSelect = screen.getByLabelText("Source") as HTMLSelectElement;
-    expect(sourceSelect.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("Name"), {
-      target: { value: "Gobelin gris" },
+  it("defaults a new entry to the first enabled source and requires one", async () => {
+    stubApi({}, [DISABLED, AIDEDD, TOOLS]);
+    await renderTab();
+    fireEvent.click(screen.getByRole("button", { name: "New entry" }));
+    const select = screen.getByLabelText("Source") as HTMLSelectElement;
+    // A disabled source is neither the default nor an option.
+    expect(select.value).toBe(AIDEDD.id);
+    expect(select.required).toBe(true);
+    expect([...select.options].map((option) => option.value)).toEqual(["", AIDEDD.id, TOOLS.id]);
+  });
+
+  it("clears the generated URL when nothing can prefill it, never a typed one", async () => {
+    stubApi();
+    await renderTab();
+    fireEvent.click(screen.getByRole("button", { name: "New entry" }));
+    const url = () => screen.getByLabelText(/Prefilled from/) as HTMLInputElement;
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Gobelin" } });
+    expect(url().value).toBe("https://aidedd.org/dnd/monstres.php?cle=Gobelin");
+    // A source without template: the generated link must not survive
+    // under another source's name.
+    fireEvent.change(screen.getByLabelText("Source"), { target: { value: TOOLS.id } });
+    expect(url().value).toBe("");
+    fireEvent.change(screen.getByLabelText("Source"), { target: { value: AIDEDD.id } });
+    expect(url().value).toBe("https://aidedd.org/dnd/monstres.php?cle=Gobelin");
+    // An emptied name leaves nothing to substitute.
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "" } });
+    expect(url().value).toBe("");
+    // A URL the administrator typed is theirs: switching keeps it.
+    fireEvent.change(screen.getByLabelText(/Prefilled from/), {
+      target: { value: "https://custom.example/orc" },
     });
+    fireEvent.change(screen.getByLabelText("Source"), { target: { value: TOOLS.id } });
+    expect(url().value).toBe("https://custom.example/orc");
+  });
+
+  it("edits an entry without touching its source", async () => {
+    const captured = stubApi();
+    await renderTab();
+    document.querySelector("details")!.open = true;
+    fireEvent.click(within(entryRow("Goblin")).getByRole("button", { name: "Edit entry" }));
+    expect((screen.getByLabelText("Source") as HTMLSelectElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Gobelin gris" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const patch = captured.find(
@@ -210,91 +232,78 @@ describe("ExternalReferencesTab (external-references spec)", () => {
     });
   });
 
-  it("deletes an entry through the confirmation dialog", async () => {
-    const captured: Array<[string, RequestInit]> = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        captured.push([input, init ?? {}]);
-        if (input === "/api/admin/external-sources") {
-          return { ok: true, json: async () => [AIDEDD, TOOLS, DISABLED] };
-        }
-        if (input === "/api/external-refs") {
-          return { ok: true, json: async () => ENTRIES };
-        }
-        return { ok: true, json: async () => ({}) };
-      }),
-    );
-    renderWithProviders(<ExternalReferencesTab />);
-    await vi.waitFor(() => expect(screen.getByText("Goblin")).toBeDefined());
-    const goblinRow = screen.getByRole("link", { name: "Goblin" }).closest("li");
-    fireEvent.click(
-      within(goblinRow as HTMLElement).getByRole("button", { name: "Delete" }),
-    );
-    expect(screen.getByRole("dialog")).toBeDefined();
-    expect(screen.getByText(/Delete the entry « Goblin »/)).toBeDefined();
-    // The dialog's confirm button carries the same label as the row
-    // buttons — scope to the dialog.
-    fireEvent.click(
-      within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }),
-    );
+  it("lets a late save close only the dialog that submitted it", async () => {
+    const pending = deferred<Response>();
+    stubApi({ "POST /api/admin/external-sources": () => pending.promise });
+    await renderTab();
+    fireEvent.click(screen.getByRole("button", { name: "New source" }));
+    fireEvent.change(screen.getByLabelText("Source name"), { target: { value: "Première" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    // The administrator dismisses the pending dialog and starts over.
+    fireEvent.keyDown(document, { key: "Escape" });
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    const del = captured.find(
-      ([path, init]) =>
-        path === "/api/admin/external-refs/r1" && init.method === "DELETE",
+    fireEvent.click(screen.getByRole("button", { name: "New source" }));
+    fireEvent.change(screen.getByLabelText("Source name"), { target: { value: "Deuxième" } });
+    // The earlier save completes now.
+    await act(async () => {
+      pending.resolve(ok({ id: "s9", name: "Première", urlTemplate: null, enabled: true }));
+    });
+    // The new draft survives, open and intact.
+    expect(screen.getByRole("dialog")).toBeDefined();
+    expect((screen.getByLabelText("Source name") as HTMLInputElement).value).toBe("Deuxième");
+  });
+});
+
+describe("ExternalReferencesTab — deletion and import", () => {
+  function openDelete(name: string): void {
+    document.querySelector("details")!.open = true;
+    fireEvent.click(within(entryRow(name)).getByRole("button", { name: "Delete" }));
+  }
+
+  it("deletes an entry through the confirmation dialog", async () => {
+    const captured = stubApi();
+    await renderTab();
+    openDelete("Goblin");
+    expect(screen.getByText(/Delete the entry « Goblin »/)).toBeDefined();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      captured.find(
+        ([path, init]) => path === "/api/admin/external-refs/r1" && init.method === "DELETE",
+      ),
+    ).toBeDefined();
+  });
+
+  it("states a failed deletion inside the dialog and clears it on cancel", async () => {
+    stubApi({ "DELETE /api/admin/external-refs/r1": () => fail("removal refused") });
+    await renderTab();
+    openDelete("Goblin");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    // The dialog stays open and says why the entry is still there.
+    await vi.waitFor(() =>
+      expect(within(screen.getByRole("dialog")).getByText("removal refused")).toBeDefined(),
     );
-    expect(del).toBeDefined();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("removal refused")).toBeNull();
   });
 
   it("imports a JSON file for the chosen source and shows the report", async () => {
-    const captured: Array<[string, RequestInit]> = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        captured.push([input, init ?? {}]);
-        if (input === "/api/admin/external-refs/import") {
-          return {
-            ok: true,
-            json: async () => ({
-              created: [],
-              updated: [
-                {
-                  kind: "monster",
-                  name: "Goblin",
-                  url: "https://5e.tools/bestiary.html#goblin",
-                },
-              ],
-              skipped: [{ name: "Worg", reason: "invalid_entry" }],
-            }),
-          };
-        }
-        if (input === "/api/admin/external-sources") {
-          return { ok: true, json: async () => [AIDEDD, TOOLS, DISABLED] };
-        }
-        if (input === "/api/external-refs") {
-          return { ok: true, json: async () => ENTRIES };
-        }
-        return { ok: true, json: async () => ({}) };
-      }),
-    );
-    renderWithProviders(<ExternalReferencesTab />);
-    await vi.waitFor(() => expect(screen.getByText("Goblin")).toBeDefined());
-    fireEvent.change(screen.getByLabelText("Target source"), {
-      target: { value: "s2" },
+    const captured = stubApi({
+      "POST /api/admin/external-refs/import": () =>
+        ok({
+          created: [],
+          updated: [{ kind: "monster", name: "Goblin", url: "https://5e.tools/bestiary.html#goblin" }],
+          skipped: [{ name: "Worg", reason: "invalid_entry" }],
+        }),
     });
+    await renderTab();
+    fireEvent.change(screen.getByLabelText("Target source"), { target: { value: TOOLS.id } });
     fireEvent.change(screen.getByLabelText("Choose a JSON file"), {
       target: {
         files: [
           new File(
-            [
-              JSON.stringify([
-                {
-                  kind: "monster",
-                  name: "Goblin",
-                  url: "https://5e.tools/bestiary.html#goblin",
-                },
-              ]),
-            ],
+            [JSON.stringify([{ kind: "monster", name: "Goblin", url: "https://5e.tools/b" }])],
             "refs.json",
             { type: "application/json" },
           ),
@@ -302,78 +311,11 @@ describe("ExternalReferencesTab (external-references spec)", () => {
       },
     });
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
-    await vi.waitFor(() =>
-      expect(screen.getByText(/Updated: 1 — Goblin/)).toBeDefined(),
-    );
+    await vi.waitFor(() => expect(screen.getByText(/Updated: 1 — Goblin/)).toBeDefined());
     expect(screen.getByText(/Skipped: 1 — Worg/)).toBeDefined();
-    const multipart = captured.find(
-      ([path]) => path === "/api/admin/external-refs/import",
-    );
-    expect(multipart).toBeDefined();
+    const multipart = captured.find(([path]) => path === "/api/admin/external-refs/import");
     const form = multipart?.[1].body as FormData;
-    expect(form).toBeInstanceOf(FormData);
-    const file = form.get("file") as File;
-    expect(file?.name).toBe("refs.json");
-    expect(form.get("sourceId")).toBe("s2");
-  });
-
-  it("purges a source's entries after preview, selection and confirm", async () => {
-    const captured: Array<[string, RequestInit]> = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        captured.push([input, init ?? {}]);
-        if (input === "/api/admin/external-refs/purge?sourceId=s2") {
-          return {
-            ok: true,
-            json: async () => [
-              {
-                id: "r3",
-                sourceId: "s2",
-                sourceName: "5e.tools",
-                kind: "spell",
-                name: "Fireball",
-                url: "https://5e.tools/spells.html#fireball",
-              },
-            ],
-          };
-        }
-        if (input === "/api/admin/external-refs/purge") {
-          return {
-            ok: true,
-            json: async () => ({ deleted: 1, removed: [{ kind: "spell", name: "Fireball" }] }),
-          };
-        }
-        if (input === "/api/admin/external-sources") {
-          return { ok: true, json: async () => [AIDEDD, TOOLS, DISABLED] };
-        }
-        if (input === "/api/external-refs") {
-          return { ok: true, json: async () => ENTRIES };
-        }
-        return { ok: true, json: async () => ({}) };
-      }),
-    );
-    renderWithProviders(<ExternalReferencesTab />);
-    await vi.waitFor(() => expect(screen.getByText("Goblin")).toBeDefined());
-    fireEvent.change(screen.getByLabelText("Purge source"), {
-      target: { value: "s2" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
-    await vi.waitFor(() =>
-      expect(screen.getByRole("checkbox", { name: "Select all" })).toBeDefined(),
-    );
-    // The preview lists the source's entries, pre-checked.
-    expect(screen.getByRole("checkbox", { name: "Fireball" })).toBeDefined();
-    // The confirm() dialog blocks until accepted.
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
-    fireEvent.click(screen.getByRole("button", { name: "Delete selected" }));
-    confirmSpy.mockRestore();
-    await vi.waitFor(() =>
-      expect(screen.getByText("1 deleted.")).toBeDefined(),
-    );
-    const post = captured.find(
-      ([path, init]) => path === "/api/admin/external-refs/purge" && init.method === "POST",
-    );
-    expect(JSON.parse(String(post?.[1].body))).toEqual({ sourceId: "s2", ids: ["r3"] });
+    expect((form.get("file") as File).name).toBe("refs.json");
+    expect(form.get("sourceId")).toBe(TOOLS.id);
   });
 });

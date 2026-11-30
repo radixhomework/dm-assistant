@@ -355,7 +355,10 @@
       "purgeSelectAll": "Tout sélectionner",
       "purgeConfirm": "Supprimer la sélection",
       "purgeDeleteConfirm": "Supprimer {{count}} entrée(s) de « {{source}} » ? Cette action est irréversible.",
-      "purgeReport": "{{deleted}} supprimée(s)."
+      "purgeReport": "{{deleted}} supprimée(s).",
+      "purgeRemoved": "Supprimées : {{list}}",
+      "sourcesLoadError": "Impossible de charger les sources de références.",
+      "entriesLoadError": "Impossible de charger les entrées."
     },
     "sources": {
       "title": "Sources de données",

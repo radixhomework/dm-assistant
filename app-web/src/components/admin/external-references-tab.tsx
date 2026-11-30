@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/client.js";
 import {
@@ -16,7 +16,7 @@ import {
   type ExternalRefView,
   type ExternalSourceView,
   type RefImportReport,
-  type RefPurgeItem,
+  type RefPurgeReport,
 } from "../../api/external-refs.js";
 import { resolveUrlTemplate } from "@dm/schemas";
 import { Dialog } from "../dialog.js";
@@ -48,6 +48,9 @@ export function ExternalReferencesTab() {
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<string | null>(null);
   const [importReport, setImportReport] = useState<RefImportReport | null>(null);
+  // One number per dialog opening. A save that completes late must close
+  // the dialog that submitted it, never a draft opened meanwhile.
+  const dialogSession = useRef(0);
 
   // Source dialogs.
   const [creatingSource, setCreatingSource] = useState(false);
@@ -69,15 +72,31 @@ export function ExternalReferencesTab() {
   const [importSourceId, setImportSourceId] = useState("");
   const [importFile, setImportFile] = useState<File | null>(null);
 
-  // Source-scoped purge (mirrors the catalog purge).
+  // Source-scoped purge (mirrors the catalog purge). The preview keeps
+  // the id of the source that requested it: the picker may change while
+  // the request is in flight, and the confirmation must purge what the
+  // administrator was shown.
   const [purgeSourceId, setPurgeSourceId] = useState("");
-  const [purgeItems, setPurgeItems] = useState<RefPurgeItem[] | null>(null);
+  const [purgePreview, setPurgePreview] = useState<{
+    sourceId: string;
+    items: ExternalRefView[];
+  } | null>(null);
   const [purgeAccepted, setPurgeAccepted] = useState<Set<string>>(new Set());
-  const [purgeReport, setPurgeReport] = useState<string | null>(null);
+  const [purgeResult, setPurgeResult] = useState<RefPurgeReport | null>(null);
 
   function translateError(code: string | undefined, fallback: string): string {
     if (code) return t(`errors.${code}`, { defaultValue: fallback });
     return fallback;
+  }
+
+  /** The message of a failed action: its translated stable code when
+   * the API sent one, the raw message otherwise. */
+  function messageOf(failure: unknown): string {
+    const code = failure instanceof ApiError ? failure.code : undefined;
+    return translateError(
+      code,
+      failure instanceof Error ? failure.message : String(failure),
+    );
   }
 
   function invalidate(): Promise<void> {
@@ -100,13 +119,7 @@ export function ExternalReferencesTab() {
       await invalidate();
       return true;
     } catch (actionError) {
-      const code = actionError instanceof ApiError ? actionError.code : undefined;
-      setError(
-        translateError(
-          code,
-          actionError instanceof Error ? actionError.message : String(actionError),
-        ),
-      );
+      setError(messageOf(actionError));
       return false;
     } finally {
       setBusy(false);
@@ -118,6 +131,7 @@ export function ExternalReferencesTab() {
     setSourceTemplate("");
     setEditingSource(null);
     setCreatingSource(true);
+    dialogSession.current += 1;
   }
 
   function openEditSource(source: ExternalSourceView): void {
@@ -125,6 +139,7 @@ export function ExternalReferencesTab() {
     setSourceTemplate(source.urlTemplate ?? "");
     setCreatingSource(false);
     setEditingSource(source);
+    dialogSession.current += 1;
   }
 
   function closeSourceDialogs(): void {
@@ -134,13 +149,16 @@ export function ExternalReferencesTab() {
   }
 
   function openCreateEntry(): void {
-    setEntrySourceId((sources.data ?? [])[0]?.id ?? "");
+    // The default is the first enabled source: a disabled source is not
+    // among the picker's options and must never be submitted silently.
+    setEntrySourceId(enabledSources[0]?.id ?? "");
     setEntryKind("");
     setEntryName("");
     setEntryUrl("");
     setEntryUrlTouched(false);
     setEditingEntry(null);
     setCreatingEntry(true);
+    dialogSession.current += 1;
   }
 
   function openEditEntry(entry: ExternalRefView): void {
@@ -151,6 +169,7 @@ export function ExternalReferencesTab() {
     setEntryUrlTouched(true);
     setCreatingEntry(false);
     setEditingEntry(entry);
+    dialogSession.current += 1;
   }
 
   function closeEntryDialogs(): void {
@@ -161,12 +180,62 @@ export function ExternalReferencesTab() {
 
   /** The template prefill: verbatim `{name}` substitution, kept only
    * while the URL field is untouched (the DM adjusts the result to the
-   * site's exact slug). */
+   * site's exact slug). Without a template or a name there is nothing
+   * to prefill from: the generated URL clears, so it never carries
+   * another source's link. */
   function prefillUrl(sourceId: string, name: string): void {
     const template = (sources.data ?? []).find((source) => source.id === sourceId)
       ?.urlTemplate;
-    if (!template || !name.trim()) return;
+    if (!template || !name.trim()) {
+      setEntryUrl("");
+      return;
+    }
     setEntryUrl(resolveUrlTemplate(template, name));
+  }
+
+  /** True while the dialog that submitted is still the open one. */
+  function isCurrentDialog(session: number): boolean {
+    return dialogSession.current === session;
+  }
+
+  function closeDeleteDialog(): void {
+    setDeletingEntry(null);
+    setError(null);
+  }
+
+  /** Drops the purge preview and its selection. */
+  function resetPurgePreview(): void {
+    setPurgePreview(null);
+    setPurgeAccepted(new Set());
+  }
+
+  /** Deletes the accepted entries. The prompt and the request both
+   * name the source the preview belongs to, never whatever the picker
+   * shows by the time the administrator confirms. */
+  async function onPurgeConfirm(): Promise<void> {
+    if (!purgePreview || purgeAccepted.size === 0) return;
+    const { sourceId } = purgePreview;
+    const source = (sources.data ?? []).find((candidate) => candidate.id === sourceId);
+    const accepted = purgeAccepted.size;
+    if (!confirm(t("admin.externalRefs.purgeDeleteConfirm", {
+      count: accepted,
+      source: source?.name ?? "",
+    }))) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      // The report lists what the server removed, not what was ticked.
+      const result = await confirmRefPurge(sourceId, [...purgeAccepted]);
+      setPurgeResult(result);
+      resetPurgePreview();
+      await invalidate();
+    } catch (purgeError) {
+      setError(messageOf(purgeError));
+    } finally {
+      setBusy(false);
+    }
   }
 
   const sourceDialogOpen = creatingSource || editingSource !== null;
@@ -201,55 +270,67 @@ export function ExternalReferencesTab() {
           {t("admin.externalRefs.createSource")}
         </button>
       </div>
-      <ul className="mt-2 flex flex-col gap-1">
-        {(sources.data ?? []).map((source) => (
-          <li
-            key={source.id}
-            className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border border-border bg-surface px-4 py-2"
-          >
-            <span>
-              <span className="text-ink">{source.name}</span>
-              {!source.enabled && (
-                <span className="text-sm text-radish">
-                  {" · "}
-                  {t("admin.externalRefs.disabled")}
+      {sources.isPending && (
+        <p className="mt-3 text-sm text-muted">{t("common.loading")}</p>
+      )}
+      {sources.isError && !sources.data && (
+        <ReadError message={t("admin.externalRefs.sourcesLoadError")} onRetry={() => void sources.refetch()} />
+      )}
+      {sources.data && (
+        <ul className="mt-2 flex flex-col gap-1">
+          {(sources.data ?? []).map((source) => {
+            // The report describes the state the patch brings, not the
+            // one it replaces.
+            const enabling = !source.enabled;
+            return (
+              <li
+                key={source.id}
+                className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border border-border bg-surface px-4 py-2"
+              >
+                <span>
+                  <span className="text-ink">{source.name}</span>
+                  {!source.enabled && (
+                    <span className="text-sm text-radish">
+                      {" · "}
+                      {t("admin.externalRefs.disabled")}
+                    </span>
+                  )}
+                  {source.urlTemplate && (
+                    <span className="block text-sm text-muted">{source.urlTemplate}</span>
+                  )}
                 </span>
-              )}
-              {source.urlTemplate && (
-                <span className="block text-sm text-muted">{source.urlTemplate}</span>
-              )}
-            </span>
-            <span className="flex items-center gap-1">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => openEditSource(source)}
-                className="rounded-md border border-border px-3 py-1 text-sm text-ink hover:bg-background disabled:opacity-50"
-              >
-                {t("admin.externalRefs.editSource")}
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  void runAction(
-                    () =>
-                      updateExternalSource(source.id, { enabled: !source.enabled }),
-                    source.enabled
-                      ? t("admin.externalRefs.enabledReport", { name: source.name })
-                      : t("admin.externalRefs.disabledReport", { name: source.name }),
-                  )
-                }
-                className="rounded-md border border-border px-3 py-1 text-sm text-muted hover:bg-background disabled:opacity-50"
-              >
-                {source.enabled
-                  ? t("admin.externalRefs.disable")
-                  : t("admin.externalRefs.enable")}
-              </button>
-            </span>
-          </li>
-        ))}
-      </ul>
+                <span className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => openEditSource(source)}
+                    className="rounded-md border border-border px-3 py-1 text-sm text-ink hover:bg-background disabled:opacity-50"
+                  >
+                    {t("admin.externalRefs.editSource")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void runAction(
+                        () => updateExternalSource(source.id, { enabled: enabling }),
+                        enabling
+                          ? t("admin.externalRefs.enabledReport", { name: source.name })
+                          : t("admin.externalRefs.disabledReport", { name: source.name }),
+                      )
+                    }
+                    className="rounded-md border border-border px-3 py-1 text-sm text-muted hover:bg-background disabled:opacity-50"
+                  >
+                    {enabling
+                      ? t("admin.externalRefs.enable")
+                      : t("admin.externalRefs.disable")}
+                  </button>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
       {/* Entries catalogue, grouped by source then kind. */}
       <div className="mt-8 flex items-baseline justify-between">
@@ -264,9 +345,16 @@ export function ExternalReferencesTab() {
           {t("admin.externalRefs.createEntry")}
         </button>
       </div>
-      {groups.length === 0 ? (
+      {entries.isPending && (
+        <p className="mt-3 text-sm text-muted">{t("common.loading")}</p>
+      )}
+      {entries.isError && !entries.data && (
+        <ReadError message={t("admin.externalRefs.entriesLoadError")} onRetry={() => void entries.refetch()} />
+      )}
+      {entries.data && groups.length === 0 && (
         <p className="mt-3 text-muted">{t("admin.externalRefs.emptyEntries")}</p>
-      ) : (
+      )}
+      {entries.data &&
         groups.map((group) => (
           // Collapsible per source (DM feedback 2026-11-29): a big
           // import renders as one closed row per source, not a wall of
@@ -326,8 +414,7 @@ export function ExternalReferencesTab() {
               ))}
             </div>
           </details>
-        ))
-      )}
+        ))}
 
       {/* Bulk import (human action, charter rule 6). */}
       <h3 className="mt-8 font-display text-lg text-ink">
@@ -350,16 +437,7 @@ export function ExternalReferencesTab() {
               return invalidate();
             })
             .catch((importError: unknown) => {
-              const code =
-                importError instanceof ApiError ? importError.code : undefined;
-              setError(
-                translateError(
-                  code,
-                  importError instanceof Error
-                    ? importError.message
-                    : String(importError),
-                ),
-              );
+              setError(messageOf(importError));
             })
             .finally(() => setBusy(false));
         }}
@@ -430,7 +508,9 @@ export function ExternalReferencesTab() {
       )}
 
       {/* Source-scoped purge (mirrors the catalog purge): preview the
-       * source's entries, select, confirm — one transaction, a report. */}
+       * source's entries, select, confirm — one statement, a report
+       * built from what the server removed. Disabled sources stay
+       * pickable here: retiring their entries is the point. */}
       <h3 className="mt-8 font-display text-lg text-ink">
         {t("admin.externalRefs.purgeTitle")}
       </h3>
@@ -441,17 +521,18 @@ export function ExternalReferencesTab() {
         className="mt-3 flex flex-wrap items-end gap-3"
         onSubmit={(event) => {
           event.preventDefault();
+          if (purgeSourceId === "") return;
+          const requested = purgeSourceId;
           setBusy(true);
           setError(null);
-          setPurgeReport(null);
-          void fetchRefPurgePreview(purgeSourceId)
+          setPurgeResult(null);
+          void fetchRefPurgePreview(requested)
             .then((items) => {
-              setPurgeItems(items);
+              setPurgePreview({ sourceId: requested, items });
               setPurgeAccepted(new Set(items.map((item) => item.id)));
             })
             .catch((purgeError: unknown) => {
-              const code = purgeError instanceof ApiError ? purgeError.code : undefined;
-              setError(translateError(code, purgeError instanceof Error ? purgeError.message : String(purgeError)));
+              setError(messageOf(purgeError));
             })
             .finally(() => setBusy(false));
         }}
@@ -461,8 +542,7 @@ export function ExternalReferencesTab() {
             value={purgeSourceId}
             onChange={(event) => {
               setPurgeSourceId(event.target.value);
-              setPurgeItems(null);
-              setPurgeAccepted(new Set());
+              resetPurgePreview();
             }}
             className={inputClass}
           >
@@ -482,81 +562,74 @@ export function ExternalReferencesTab() {
           {t("admin.externalRefs.purgeList")}
         </button>
       </form>
-      {purgeItems !== null && (
-        purgeItems.length === 0 ? (
-          <p className="mt-3 text-sm text-muted">{t("admin.externalRefs.purgeEmpty")}</p>
-        ) : (
-          <div className="mt-3 rounded-md border border-border bg-surface p-3">
-            <label className="flex items-center gap-2 text-sm text-ink">
-              <input
-                type="checkbox"
-                checked={purgeItems.every((item) => purgeAccepted.has(item.id))}
-                onChange={() =>
-                  setPurgeAccepted((current) => {
-                    const all = purgeItems.map((item) => item.id);
-                    const everythingSelected = all.every((id) => current.has(id));
-                    return everythingSelected ? new Set<string>() : new Set(all);
-                  })
-                }
-              />
-              {t("admin.externalRefs.purgeSelectAll")}
-            </label>
-            <ul className="mt-2 max-h-72 overflow-y-auto">
-              {purgeItems.map((item) => (
-                <li key={item.id} className="flex items-center gap-2 py-0.5 text-sm">
-                  <input
-                    type="checkbox"
-                    aria-label={item.name}
-                    checked={purgeAccepted.has(item.id)}
-                    onChange={() =>
-                      setPurgeAccepted((current) => {
-                        const next = new Set(current);
-                        if (next.has(item.id)) next.delete(item.id);
-                        else next.add(item.id);
-                        return next;
-                      })
-                    }
-                  />
-                  <span className="text-muted">{item.kind}</span>
-                  <span className="text-ink">{item.name}</span>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-3 flex items-center gap-3">
-              <button
-                type="button"
-                disabled={busy || purgeAccepted.size === 0}
-                onClick={() => {
-                  if (!confirm(t("admin.externalRefs.purgeDeleteConfirm", {
-                    count: purgeAccepted.size,
-                    source: (sources.data ?? []).find((source) => source.id === purgeSourceId)?.name ?? "",
-                  }))) {
-                    return;
-                  }
-                  setBusy(true);
-                  setError(null);
-                  void confirmRefPurge(purgeSourceId, [...purgeAccepted])
-                    .then((result) => {
-                      setPurgeReport(t("admin.externalRefs.purgeReport", { deleted: result.deleted }));
-                      setPurgeItems(null);
-                      setPurgeAccepted(new Set());
-                      return invalidate();
-                    })
-                    .catch((purgeConfirmError: unknown) => {
-                      const code = purgeConfirmError instanceof ApiError ? purgeConfirmError.code : undefined;
-                      setError(translateError(code, purgeConfirmError instanceof Error ? purgeConfirmError.message : String(purgeConfirmError)));
-                    })
-                    .finally(() => setBusy(false));
-                }}
-                className="rounded-md bg-radish px-4 py-2 text-sm text-background hover:opacity-90 disabled:opacity-50"
-              >
-                {t("admin.externalRefs.purgeConfirm")}
-              </button>
-            </div>
-          </div>
-        )
+      {purgePreview && purgePreview.items.length === 0 && (
+        <p className="mt-3 text-sm text-muted">{t("admin.externalRefs.purgeEmpty")}</p>
       )}
-      {purgeReport && <p className="mt-3 text-sm text-primary">{purgeReport}</p>}
+      {purgePreview && purgePreview.items.length > 0 && (
+        <div className="mt-3 rounded-md border border-border bg-surface p-3">
+          <label className="flex items-center gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={purgePreview.items.every((item) => purgeAccepted.has(item.id))}
+              onChange={() =>
+                setPurgeAccepted((current) => {
+                  const all = purgePreview.items.map((item) => item.id);
+                  return all.every((id) => current.has(id))
+                    ? new Set<string>()
+                    : new Set(all);
+                })
+              }
+            />
+            {t("admin.externalRefs.purgeSelectAll")}
+          </label>
+          <ul className="mt-2 max-h-72 overflow-y-auto">
+            {purgePreview.items.map((item) => (
+              <li key={item.id} className="flex items-center gap-2 py-0.5 text-sm">
+                <input
+                  type="checkbox"
+                  aria-label={item.name}
+                  checked={purgeAccepted.has(item.id)}
+                  onChange={() =>
+                    setPurgeAccepted((current) => {
+                      const next = new Set(current);
+                      if (next.has(item.id)) next.delete(item.id);
+                      else next.add(item.id);
+                      return next;
+                    })
+                  }
+                />
+                <span className="text-muted">{item.kind}</span>
+                <span className="text-ink">{item.name}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-3 flex items-center gap-3">
+            <button
+              type="button"
+              disabled={busy || purgeAccepted.size === 0}
+              onClick={() => void onPurgeConfirm()}
+              className="rounded-md bg-radish px-4 py-2 text-sm text-background hover:opacity-90 disabled:opacity-50"
+            >
+              {t("admin.externalRefs.purgeConfirm")}
+            </button>
+          </div>
+        </div>
+      )}
+      {purgeResult && (
+        <p className="mt-3 text-sm text-primary">
+          {t("admin.externalRefs.purgeReport", { deleted: purgeResult.deleted })}
+          {purgeResult.removed.length > 0 && (
+            <>
+              {" "}
+              {t("admin.externalRefs.purgeRemoved", {
+                list: purgeResult.removed
+                  .map((entry) => `${entry.kind} / ${entry.name}`)
+                  .join(", "),
+              })}
+            </>
+          )}
+        </p>
+      )}
 
       {/* Source dialog. */}
       {sourceDialogOpen && (
@@ -572,6 +645,7 @@ export function ExternalReferencesTab() {
             onSubmit={(event) => {
               event.preventDefault();
               const template = sourceTemplate.trim();
+              const session = dialogSession.current;
               const action = creatingSource
                 ? () =>
                     createExternalSource({
@@ -585,7 +659,9 @@ export function ExternalReferencesTab() {
                     });
               void runAction(action, t("admin.externalRefs.savedReport")).then(
                 (saved) => {
-                  if (saved) closeSourceDialogs();
+                  // Closes the dialog that submitted only: a draft
+                  // opened meanwhile keeps its own session.
+                  if (saved && isCurrentDialog(session)) closeSourceDialogs();
                 },
               );
             }}
@@ -638,6 +714,7 @@ export function ExternalReferencesTab() {
           <form
             onSubmit={(event) => {
               event.preventDefault();
+              const session = dialogSession.current;
               const action = creatingEntry
                 ? () =>
                     createExternalRef({
@@ -654,7 +731,7 @@ export function ExternalReferencesTab() {
                     });
               void runAction(action, t("admin.externalRefs.savedReport")).then(
                 (saved) => {
-                  if (saved) closeEntryDialogs();
+                  if (saved && isCurrentDialog(session)) closeEntryDialogs();
                 },
               );
             }}
@@ -664,6 +741,7 @@ export function ExternalReferencesTab() {
               <select
                 value={entrySourceId}
                 disabled={editingEntry !== null}
+                required={creatingEntry}
                 onChange={(event) => {
                   setEntrySourceId(event.target.value);
                   if (!entryUrlTouched) prefillUrl(event.target.value, entryName);
@@ -724,11 +802,13 @@ export function ExternalReferencesTab() {
         </Dialog>
       )}
 
-      {/* Delete confirmation. */}
+      {/* Delete confirmation. A failed deletion keeps the dialog open
+       * and states the reason inside it: the page hides errors while a
+       * dialog is open. */}
       {deletingEntry && (
         <Dialog
           title={t("admin.externalRefs.deleteEntry")}
-          onClose={() => setDeletingEntry(null)}
+          onClose={closeDeleteDialog}
         >
           <p className="text-sm text-ink">
             {t("admin.externalRefs.deleteConfirm", {
@@ -736,6 +816,7 @@ export function ExternalReferencesTab() {
               kind: deletingEntry.kind,
             })}
           </p>
+          {error && <p className="mt-2 text-sm text-radish">{error}</p>}
           <div className="mt-4 flex gap-2">
             <button
               type="button"
@@ -745,7 +826,7 @@ export function ExternalReferencesTab() {
                   () => deleteExternalRef(deletingEntry.id),
                   t("admin.externalRefs.deletedReport"),
                 ).then((deleted) => {
-                  if (deleted) setDeletingEntry(null);
+                  if (deleted) closeDeleteDialog();
                 });
               }}
               className="rounded-md bg-radish px-4 py-2 text-sm text-background hover:opacity-90 disabled:opacity-50"
@@ -754,7 +835,7 @@ export function ExternalReferencesTab() {
             </button>
             <button
               type="button"
-              onClick={() => setDeletingEntry(null)}
+              onClick={closeDeleteDialog}
               className="rounded-md border border-border px-4 py-2 text-sm text-muted hover:bg-background"
             >
               {t("common.cancel")}
@@ -763,5 +844,18 @@ export function ExternalReferencesTab() {
         </Dialog>
       )}
     </section>
+  );
+}
+
+/** A read that failed is not an empty list: say so, and offer a retry. */
+function ReadError(props: { readonly message: string; readonly onRetry: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <p role="alert" className="mt-3 text-sm text-radish">
+      {props.message}{" "}
+      <button type="button" onClick={props.onRetry} className="text-accent underline">
+        {t("common.retry")}
+      </button>
+    </p>
   );
 }

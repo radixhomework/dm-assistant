@@ -348,14 +348,17 @@
       "skipInvalid": "invalid entry",
       "savedReport": "Saved.",
       "purgeTitle": "Purge (per source)",
-      "purgeHint": "Preview a source's entries, select what leaves, confirm - one transaction, a report states what was removed. Sources themselves are not deletable.",
+      "purgeHint": "Preview a source's entries, select what leaves, confirm — one statement, a report states what was removed. Sources themselves are not deletable.",
       "purgeSource": "Purge source",
       "purgeList": "Preview",
       "purgeEmpty": "No entry carries this source.",
       "purgeSelectAll": "Select all",
       "purgeConfirm": "Delete selected",
       "purgeDeleteConfirm": "Delete {{count}} entry(ies) of « {{source}} »? This cannot be undone.",
-      "purgeReport": "{{deleted}} deleted."
+      "purgeReport": "{{deleted}} deleted.",
+      "purgeRemoved": "Removed: {{list}}",
+      "sourcesLoadError": "The reference sources could not be loaded.",
+      "entriesLoadError": "The entries could not be loaded."
     },
     "sources": {
       "title": "Data sources",
