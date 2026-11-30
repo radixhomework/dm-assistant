@@ -46,12 +46,20 @@ function record(slug: string, title: string, type = "places"): Entity {
   return { id: "r1", slug, type, perimeter: "world", title, tags: [], fields: {} };
 }
 
-/** Waits until every request issued so far has answered and been read. */
-async function settle(): Promise<void> {
+/**
+ * Renders the sheet and waits until its catalogue read has answered and
+ * the sheet has been told: a resolved cache alone is not enough — the
+ * query notifies its observers through a scheduled callback, and until
+ * that runs the sheet still shows its loading state.
+ */
+async function renderAnswered(rec: Entity): Promise<void> {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  renderWithProviders(<RecordSheet record={rec} />, { client });
+  await vi.waitFor(() =>
+    expect(client.getQueryState(["external-refs", rec.slug])?.status).toBe("success"),
+  );
   await act(async () => {
-    await Promise.all(
-      fetchMock.mock.results.map((result) => result.value.then((response: Response) => response.json())),
-    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
 
@@ -101,16 +109,13 @@ describe("Reference badges on record sheets (external-references spec)", () => {
     );
   });
 
-  it("shows no badge section once an empty match has been read", async () => {
-    renderWithProviders(<RecordSheet record={record("north-realm", "North realm")} />, {
-      client: new QueryClient(),
-    });
-    await settle();
-    // The sheet's own read answered [] for this record: the absence is
-    // a resolved answer, not a request still in flight.
-    expect(fetchMock).toHaveBeenCalledWith(
+  it("shows no badge section once an empty match has been read and rendered", async () => {
+    await renderAnswered(record("north-realm", "North realm"));
+    // The sheet's read answered [] for this record and the answer has
+    // been rendered: the absence below is a resolved state, not a
+    // request still in flight.
+    expect(fetchMock.mock.calls.map(([input]) => input)).toContain(
       "/api/records/north-realm/external-refs",
-      expect.anything(),
     );
     expect(screen.queryByRole("link", { name: "aidedd.org" })).toBeNull();
     expect(screen.queryByRole("link", { name: "5e.tools" })).toBeNull();

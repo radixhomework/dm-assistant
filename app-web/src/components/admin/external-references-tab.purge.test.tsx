@@ -130,13 +130,15 @@ describe("ExternalReferencesTab — purge", () => {
     expect(deleteButton().hasAttribute("disabled")).toBe(false);
   });
 
-  it("purges the source the preview belongs to, whatever the picker shows later", async () => {
+  it("drops a preview that arrives after the picker moved on", async () => {
     const pending = deferred<Response>();
     const captured = stubApi({
       [PURGE_PREVIEW_AIDEDD]: () => pending.promise,
-      [PURGE_CONFIRM]: () => ok({ deleted: 1, removed: [{ kind: "monster", name: "Goblin" }] }),
+      [PURGE_PREVIEW_TOOLS]: () => ok(PREVIEW_TOOLS),
+      [PURGE_CONFIRM]: () =>
+        ok({ deleted: 1, removed: [{ kind: "spell", name: "Fireball" }] }),
     });
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
     await renderPurge();
     pick(AIDEDD.id);
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
@@ -145,20 +147,20 @@ describe("ExternalReferencesTab — purge", () => {
     await act(async () => {
       pending.resolve(ok(PREVIEW_AIDEDD));
     });
-    await vi.waitFor(() => expect(screen.getByRole("checkbox", { name: "Goblin" })).toBeDefined());
-    fireEvent.click(deleteButton());
-    // The prompt and the request name the previewed source, never the
-    // one the picker happens to show.
-    expect(confirm).toHaveBeenCalledWith(
-      "Delete 2 entry(ies) of « aidedd.org »? This cannot be undone.",
+    // The late answer never shows one source's entries under the other.
+    expect(screen.queryByRole("checkbox", { name: "Goblin" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete selected" })).toBeNull();
+    // The freshly picked source previews and purges normally.
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    await vi.waitFor(() =>
+      expect(screen.getByRole("checkbox", { name: "Fireball" })).toBeDefined(),
     );
+    fireEvent.click(deleteButton());
     await vi.waitFor(() => expect(screen.getByText(/1 deleted\./)).toBeDefined());
-    const post = purgePost(captured);
-    expect(JSON.parse(String(post?.[1].body))).toEqual({
-      sourceId: AIDEDD.id,
-      ids: ["r1", "r2"],
+    expect(JSON.parse(String(purgePost(captured)?.[1].body))).toEqual({
+      sourceId: TOOLS.id,
+      ids: ["r3"],
     });
-    confirm.mockRestore();
   });
 
   it("states an empty source and keeps the confirmation away", async () => {

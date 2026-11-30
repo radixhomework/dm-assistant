@@ -73,10 +73,12 @@ export function ExternalReferencesTab() {
   const [importFile, setImportFile] = useState<File | null>(null);
 
   // Source-scoped purge (mirrors the catalog purge). The preview keeps
-  // the id of the source that requested it: the picker may change while
-  // the request is in flight, and the confirmation must purge what the
-  // administrator was shown.
+  // the id of the source that requested it, and a response only lands
+  // while that source is still the picked one: the picker may change
+  // while the request is in flight, and one source's entries must never
+  // show under another source's name.
   const [purgeSourceId, setPurgeSourceId] = useState("");
+  const purgePicker = useRef("");
   const [purgePreview, setPurgePreview] = useState<{
     sourceId: string;
     items: ExternalRefView[];
@@ -528,6 +530,8 @@ export function ExternalReferencesTab() {
           setPurgeResult(null);
           void fetchRefPurgePreview(requested)
             .then((items) => {
+              // A late answer for a source left meanwhile is dropped.
+              if (purgePicker.current !== requested) return;
               setPurgePreview({ sourceId: requested, items });
               setPurgeAccepted(new Set(items.map((item) => item.id)));
             })
@@ -541,6 +545,7 @@ export function ExternalReferencesTab() {
           <select
             value={purgeSourceId}
             onChange={(event) => {
+              purgePicker.current = event.target.value;
               setPurgeSourceId(event.target.value);
               resetPurgePreview();
             }}
@@ -562,7 +567,7 @@ export function ExternalReferencesTab() {
           {t("admin.externalRefs.purgeList")}
         </button>
       </form>
-      {purgePreview && purgePreview.items.length === 0 && (
+      {purgePreview?.items.length === 0 && (
         <p className="mt-3 text-sm text-muted">{t("admin.externalRefs.purgeEmpty")}</p>
       )}
       {purgePreview && purgePreview.items.length > 0 && (
