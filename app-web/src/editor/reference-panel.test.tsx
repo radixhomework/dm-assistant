@@ -135,6 +135,27 @@ describe("Reference channel (external-references spec)", () => {
     expect(emitted.every((markdown) => !markdown.includes("Zombie"))).toBe(true);
   });
 
+  it("keeps a token inserted mid-word apart from its letters", async () => {
+    const onChange = vi.fn();
+    renderWithProviders(<ProseEditor markdown="ab cd" onChange={onChange} />);
+    const pm = document.querySelector(".ProseMirror") as HTMLElement & {
+      editor: { commands: { setTextSelection: (position: number) => void } };
+    };
+    // The caret sits between "ab" and the space.
+    pm.editor.commands.setTextSelection(3);
+    openPanel();
+    await untilListed();
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Insert $Goblin into the text" })[0]!,
+    );
+    // Saved bare between letters, the token would reload as "Goblin cd"
+    // or vanish into "ab": the editor keeps a space on both sides.
+    await vi.waitFor(() => {
+      const emitted = onChange.mock.calls.map((call) => String(call[0]));
+      expect(emitted.at(-1)).toBe("ab $Goblin cd");
+    });
+  });
+
   it("keeps the link action insertion-free: opening an entry inserts nothing", async () => {
     const onChange = vi.fn();
     renderWithProviders(<ProseEditor markdown="" onChange={onChange} />);

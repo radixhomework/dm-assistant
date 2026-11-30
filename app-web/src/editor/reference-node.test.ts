@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { Editor } from "@tiptap/core";
 import { escapeReferenceName, unescapeReferenceName } from "./reference-node.js";
 import { createRoundTripEditor } from "./round-trip/round-trip.js";
 
@@ -115,5 +116,65 @@ describe("reference token trigger", () => {
     } finally {
       editor.destroy();
     }
+  });
+});
+
+describe("reference token separation", () => {
+  const token = { type: "reference", attrs: { id: "Goblin", label: "Goblin" } };
+  const text = (value: string) => ({ type: "text", text: value });
+
+  /** Builds a document in the editor, as the DM would, and returns the
+   * markdown it saves. */
+  function savedBy(build: (editor: Editor) => void, from: string): string {
+    const editor = createRoundTripEditor();
+    try {
+      editor.commands.setContent(from, { contentType: "markdown" });
+      build(editor);
+      return editor.getMarkdown();
+    } finally {
+      editor.destroy();
+    }
+  }
+
+  it("separates a token inserted right before a word", () => {
+    const markdown = savedBy((editor) => editor.commands.insertContentAt(1, token), "lair");
+    expect(markdown).toBe("$Goblin lair");
+    expect(parse(markdown).names).toEqual(["Goblin"]);
+  });
+
+  it("separates a token inserted right after a word", () => {
+    const markdown = savedBy((editor) => editor.commands.insertContentAt(4, token), "abc");
+    expect(markdown).toBe("abc $Goblin");
+    expect(parse(markdown).names).toEqual(["Goblin"]);
+  });
+
+  it("separates a token from the letters of a deleted apostrophe", () => {
+    // `$Goblin's` without its apostrophe is the token followed by "s":
+    // saved bare, it would reload as a token named "Goblins".
+    const markdown = savedBy(
+      (editor) => editor.commands.deleteRange({ from: 2, to: 3 }),
+      "$Goblin's",
+    );
+    expect(markdown).toBe("$Goblin s");
+    expect(parse(markdown).names).toEqual(["Goblin"]);
+  });
+
+  it("separates letters typed against a token, on either side", () => {
+    expect(savedBy((editor) => editor.commands.insertContentAt(2, text("5")), "$Goblin")).toBe(
+      "$Goblin 5",
+    );
+    expect(savedBy((editor) => editor.commands.insertContentAt(1, text("abc")), "$Goblin")).toBe(
+      "abc $Goblin",
+    );
+  });
+
+  it("adds nothing where no merge is possible", () => {
+    expect(savedBy((editor) => editor.commands.insertContentAt(2, text(".")), "$Goblin")).toBe(
+      "$Goblin.",
+    );
+    // Two tokens side by side never merge: `$` ends the plain form.
+    expect(savedBy((editor) => editor.commands.insertContentAt(2, token), "$Goblin")).toBe(
+      "$Goblin$Goblin",
+    );
   });
 });

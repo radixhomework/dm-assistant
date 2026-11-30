@@ -1,6 +1,7 @@
 import Mention from "@tiptap/extension-mention";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import type { MarkdownToken } from "@tiptap/core";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { ReferenceTokenView } from "./reference-view.js";
 
 /**
@@ -26,6 +27,12 @@ import { ReferenceTokenView } from "./reference-view.js";
  * Word-start rule: `$` glued to a letter or a digit (`coût$x`,
  * `10$environ`) stays text — the trigger must start its own word — and a
  * digit right after `$` is an amount (`$5`), never a token.
+ *
+ * Separation invariant: the plain form has no terminator, so the parser
+ * absorbs the letters, digits and dashes that follow a token, and the
+ * word-start rule cancels a token glued to a word on its left. The
+ * editor never lets either happen: a plugin keeps a space between a
+ * token and such text, whatever path brought them together.
  */
 
 /** The plain form's grammar: the single rule deciding bare vs quoted. */
@@ -35,9 +42,14 @@ const PLAIN_TOKEN = /^\$(\p{L}[\p{L}\p{N}-]*)/u;
 /** Quoted body: anything but a raw quote or a lone backslash. */
 const QUOTED_BODY = /^"((?:[^"\\]|\\.)*)"/;
 
+/** Text the plain form would absorb when it follows a token. */
+const MERGES_ON_THE_RIGHT = /^[\p{L}\p{N}-]/u;
+/** Text that would swallow the trigger when it precedes a token. */
+const MERGES_ON_THE_LEFT = /[\p{L}\p{N}]$/u;
+
 /** Escapes the two characters the quoted body cannot carry raw. */
 export function escapeReferenceName(name: string): string {
-  return name.replace(/["\\]/g, "\\$&");
+  return name.replace(/["\\]/g, String.raw`\$&`);
 }
 
 export function unescapeReferenceName(body: string): string {
@@ -68,6 +80,42 @@ export const ReferenceToken = Mention.extend({
 
   addNodeView() {
     return ReactNodeViewRenderer(ReferenceTokenView);
+  },
+
+  addProseMirrorPlugins() {
+    const parent = this.parent?.() ?? [];
+    return [
+      ...parent,
+      // Keeps a token apart from text that would merge with it on
+      // reload — typing next to it, deleting the space or the
+      // apostrophe between them, inserting from the Reference panel.
+      new Plugin({
+        key: new PluginKey("referenceSeparator"),
+        appendTransaction: (transactions, _oldState, newState) => {
+          if (!transactions.some((transaction) => transaction.docChanged)) return null;
+          const separators: number[] = [];
+          newState.doc.descendants((node, pos, block, index) => {
+            // An inline token always sits in a text block.
+            if (node.type !== this.type || block === null) return;
+            const before = block.maybeChild(index - 1);
+            const after = block.maybeChild(index + 1);
+            if (before?.isText && MERGES_ON_THE_LEFT.test(before.text ?? "")) {
+              separators.push(pos);
+            }
+            if (after?.isText && MERGES_ON_THE_RIGHT.test(after.text ?? "")) {
+              separators.push(pos + node.nodeSize);
+            }
+          });
+          if (separators.length === 0) return null;
+          const separator = newState.tr;
+          // Deepest position first, so the earlier ones stay valid.
+          for (const at of separators.sort((a, b) => b - a)) {
+            separator.insertText(" ", at);
+          }
+          return separator;
+        },
+      }),
+    ];
   },
 
   markdownTokenizer: {

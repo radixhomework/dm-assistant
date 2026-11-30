@@ -113,3 +113,6 @@ Sentence punctuation never enters a token (`$Goblin.` keeps the name
 character (`\"`, `\\`), so every catalogue name reads back unchanged
 after saving. Pressing Backspace on a token turns it back into a `$`
 trigger, reopening the reference autocompletion.
+A token is also kept apart from a word written against it — the
+editor inserts the space itself — so a name never absorbs its
+neighbours across a save.
