@@ -224,7 +224,8 @@ export function RecordSheet(props: {
       )}
       {/* Reference badges (external-references spec): source-labeled,
        * each opening the deep link in a new tab (noopener). None when
-       * the title matches no catalogue entry. */}
+       * the title matches no catalogue entry, and nothing on hover —
+       * the badge text is the whole information (DM decision). */}
       {(referenceMatches.data?.length ?? 0) > 0 && (
         <div className="mb-3 flex flex-wrap gap-1.5">
           {referenceMatches.data!.map((entry) => (
@@ -233,10 +234,6 @@ export function RecordSheet(props: {
               href={entry.url}
               target="_blank"
               rel="noopener"
-              title={t("record.referenceBadgeHint", {
-                source: entry.sourceName,
-                kind: entry.kind,
-              })}
               className="inline-block rounded-sm border border-border bg-surface px-1.5 py-0.5 text-xs text-muted transition-colors duration-200 hover:text-accent"
             >
               {entry.sourceName}

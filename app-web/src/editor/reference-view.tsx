@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
-import { useTranslation } from "react-i18next";
+import { Fragment } from "react";
 import { fetchExternalRefs } from "../api/external-refs.js";
 import { fold } from "../components/ref-grouping.js";
 
@@ -8,14 +8,20 @@ import { fold } from "../components/ref-grouping.js";
  * Reading view of a `$name` reference token: resolves every enabled
  * entry matching the name (accent/case-insensitive exact match — the
  * catalogue is the single source of truth, GOVERNANCE §4 links-only)
- * and renders them as source-labeled inline links, mirroring the sheet
- * badges. No match — deleted, renamed, or disabled source — renders
- * plain marked text (dead-mention philosophy): visible, never a dead
- * URL, never invented content. In the editable editor the token shows
- * its `$name` form; the reading view shows the links.
+ * and renders the links WITHOUT the `$` marker, as mentions drop `@`.
+ * One match reads as the bare name; several matches each carry their
+ * source label and are separated, so identical names stay tellable
+ * apart. Nothing happens on hover (DM decision): no tooltip — the
+ * visible text carries everything.
+ *
+ * No match marks the token with its `$name` and the dead-link style
+ * (the dead-mention philosophy: visible, never a dead URL, never
+ * invented content) — but only once the catalogue has answered. While
+ * it loads, or if it fails, the token reads as its bare name: an
+ * unanswered question is not a dead reference. The editable editor
+ * shows the `$name` chip.
  */
 export function ReferenceTokenView(props: Readonly<NodeViewProps>) {
-  const { t } = useTranslation();
   const name = String(props.node.attrs.id ?? "");
   const catalogue = useQuery({
     queryKey: ["external-refs"],
@@ -35,37 +41,39 @@ export function ReferenceTokenView(props: Readonly<NodeViewProps>) {
   }
 
   if (matches.length === 0) {
+    const answered = catalogue.data !== undefined;
     return (
       <NodeViewWrapper
         as="span"
         data-type="reference"
         data-name={name}
-        className="reference-token dead-link"
-        title={t("record.referenceUnavailable")}
+        className={answered ? "reference-token dead-link" : "reference-token"}
       >
-        ${name}
+        {answered ? `$${name}` : name}
       </NodeViewWrapper>
     );
   }
 
   return (
     <NodeViewWrapper as="span" data-type="reference" data-name={name} className="reference-token">
-      {/* Reading mode drops the $ marker (like mentions drop @): the
-       * resolved name reads as prose; each match is a real anchor —
-       * the browser opens it in a new tab (noopener). The hover tooltip
-       * carries our own catalogue metadata (source · kind), never the
-       * linked site's content (GOVERNANCE §4: we link, we don't copy). */}
-      {matches.map((entry) => (
-        <a
-          key={entry.id}
-          href={entry.url}
-          target="_blank"
-          rel="noopener"
-          title={`${entry.sourceName} · ${entry.kind}`}
-          className="reference-token-link"
-        >
-          {entry.name}
-        </a>
+      {matches.map((entry, index) => (
+        <Fragment key={entry.id}>
+          {index > 0 && <span className="reference-token-separator text-muted"> · </span>}
+          <a
+            href={entry.url}
+            target="_blank"
+            rel="noopener"
+            className="reference-token-link"
+          >
+            {entry.name}
+          </a>
+          {matches.length > 1 && (
+            <span className="reference-token-source text-xs text-muted">
+              {" "}
+              ({entry.sourceName})
+            </span>
+          )}
+        </Fragment>
       ))}
     </NodeViewWrapper>
   );

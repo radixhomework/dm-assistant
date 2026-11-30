@@ -382,8 +382,6 @@
     "error": "Offline — check that the app server is running"
   },
   "record": {
-    "referenceBadgeHint": "Reference — {{source}}, {{kind}}",
-    "referenceUnavailable": "Reference not found in the catalogue",
     "retryLink": "Retry loading link to {{title}}",
     "saving": "Saving…",
     "edit": "Edit",

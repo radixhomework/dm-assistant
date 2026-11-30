@@ -98,8 +98,10 @@ name fragments), or use the *Insert* action of the editor's Reference
 panel. The token carries the entry's name and resolves the deep URL at
 render time from the catalogue — entries of disabled sources never
 resolve, and an unmatched token (deleted or renamed entry) renders as
-plain marked text, never a dead URL. The application links, it never
-copies external content (GOVERNANCE §4).
+plain marked text, never a dead URL. In reading view the token shows
+the bare entry name, as mentions drop `@`; when several sources share a
+name, each link carries its source label. Nothing happens on hover.
+The application links, it never copies external content (GOVERNANCE §4).
 
 Serialization keeps two forms. A name goes bare — `$Goblin` — only when
 it is a letter followed by letters, digits and dashes; every other name
