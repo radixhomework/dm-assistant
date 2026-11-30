@@ -368,5 +368,64 @@ describe("ExternalRefsService (database)", () => {
       expect(report.updated).toHaveLength(1);
       expect(report.created).toEqual([]);
     });
+
+    it("lets the last occurrence of a repeated key win, like a sequential write", async () => {
+      const tools = await seedSource("5e.tools");
+      await refs.createEntry({
+        sourceId: tools.id,
+        kind: "spell",
+        name: "Fireball",
+        url: "https://old.example/fireball",
+      });
+      const report = await refs.importEntries(
+        tools.id,
+        file([
+          { kind: "monster", name: "Goblin", url: "https://5e.tools/goblin-v1" },
+          { kind: "monster", name: "Goblin", url: "https://5e.tools/goblin-v2" },
+          { kind: "spell", name: "Fireball", url: "https://5e.tools/fireball-v1" },
+          // A kind differing only by case lands on the same key.
+          { kind: "Spell", name: "Fireball", url: "https://5e.tools/fireball-v2" },
+        ]),
+      );
+      expect(report.created).toHaveLength(1);
+      expect(report.updated.map((entry) => entry.url)).toEqual([
+        "https://5e.tools/goblin-v2",
+        "https://5e.tools/fireball-v1",
+        "https://5e.tools/fireball-v2",
+      ]);
+      const listed = await refs.listEntries({ sourceId: tools.id });
+      expect(listed.find((entry) => entry.name === "Goblin")?.url).toBe(
+        "https://5e.tools/goblin-v2",
+      );
+      expect(listed.find((entry) => entry.name === "Fireball")?.url).toBe(
+        "https://5e.tools/fireball-v2",
+      );
+    });
+
+    it("carries names with quotes, backslashes and commas verbatim", async () => {
+      const tools = await seedSource("5e.tools");
+      const names = ['Sac "x" \\ y', "Épée, courte", "{accolade}", "a%_b"];
+      const first = names.map((name, index) => ({
+        kind: "item",
+        name,
+        url: `https://5e.tools/v1/${index}`,
+      }));
+      expect((await refs.importEntries(tools.id, file(first))).created).toHaveLength(names.length);
+      const created = await refs.listEntries({ sourceId: tools.id });
+      expect(created.map((entry) => entry.name).sort()).toEqual([...names].sort());
+      // Re-importing the same file updates every row through the same
+      // array parameters.
+      const second = names.map((name, index) => ({
+        kind: "item",
+        name,
+        url: `https://5e.tools/v2/${index}`,
+      }));
+      const again = await refs.importEntries(tools.id, file(second));
+      expect(again.created).toEqual([]);
+      expect(again.updated).toHaveLength(names.length);
+      const updated = await refs.listEntries({ sourceId: tools.id });
+      expect(updated.map((entry) => entry.name).sort()).toEqual([...names].sort());
+      expect(updated.every((entry) => entry.url.includes("/v2/"))).toBe(true);
+    });
   });
 });

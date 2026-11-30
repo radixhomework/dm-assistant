@@ -9,6 +9,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type {
   CreateExternalRefInput,
   CreateExternalSourceInput,
+  RefImportEntry,
   UpdateExternalRefInput,
   UpdateExternalSourceInput,
 } from "@dm/schemas";
@@ -28,6 +29,12 @@ export type ExternalSourceView = {
   urlTemplate: string | null;
   enabled: boolean;
 };
+
+/** The import's match key: (kind, name) under one source. JSON keeps
+ * the pair unambiguous whatever characters a name carries. */
+function entryKey(kind: string, name: string): string {
+  return JSON.stringify([kind, name]);
+}
 
 /** One catalogue entry with its source embedded — the Reference
  * channel and the badges read the source name straight off it. */
@@ -281,13 +288,15 @@ export class ExternalRefsService {
    * the (source, kind, name) entry when it exists, is created
    * otherwise, and nothing is deleted. All valid writes execute in one
    * transaction (all-or-nothing, like the catalog import's accepted
-   * set).
+   * set) as three set-based statements — one read of the source's
+   * keys, then one UPDATE and one INSERT over a JSON recordset — so a
+   * large file costs a constant number of round trips.
    */
   async importEntries(sourceId: string, file: Buffer): Promise<RefImportReport> {
     await this.requireSource(sourceId);
     const elements = this.parseImportFile(file);
     const report: RefImportReport = { created: [], updated: [], skipped: [] };
-    const parsed: Array<{ kind: string; name: string; url: string }> = [];
+    const parsed: RefImportEntry[] = [];
     for (const element of elements) {
       const result = refImportEntrySchema.safeParse(element);
       if (!result.success) {
@@ -299,37 +308,59 @@ export class ExternalRefsService {
       }
       parsed.push(result.data);
     }
-    await this.db.transaction(async (tx) => {
+    return this.db.transaction(async (tx) => {
+      const rows = await tx
+        .select({
+          id: externalRefs.id,
+          kind: externalRefs.kind,
+          name: externalRefs.name,
+        })
+        .from(externalRefs)
+        .where(eq(externalRefs.sourceId, sourceId));
+      // One in-memory pass sorts every element into an update of a
+      // stored row or an insert. A file may carry the same key twice:
+      // the first occurrence creates or updates, a later one updates
+      // again, and the last URL wins — what a sequential write did.
+      const stored = new Map(rows.map((row) => [entryKey(row.kind, row.name), row]));
+      const fresh = new Map<string, RefImportEntry>();
+      const urls = new Map<string, string>();
       for (const entry of parsed) {
-        const [existing] = await tx
-          .select({ id: externalRefs.id })
-          .from(externalRefs)
-          .where(
-            and(
-              eq(externalRefs.sourceId, sourceId),
-              eq(externalRefs.kind, entry.kind),
-              eq(externalRefs.name, entry.name),
-            ),
-          )
-          .limit(1);
-        if (existing) {
-          await tx
-            .update(externalRefs)
-            .set({ url: entry.url })
-            .where(eq(externalRefs.id, existing.id));
+        const key = entryKey(entry.kind, entry.name);
+        const row = stored.get(key);
+        if (row) {
+          urls.set(row.id, entry.url);
+          report.updated.push(entry);
+          continue;
+        }
+        if (fresh.has(key)) {
           report.updated.push(entry);
         } else {
-          await tx.insert(externalRefs).values({
-            sourceId,
-            kind: entry.kind,
-            name: entry.name,
-            url: entry.url,
-          });
           report.created.push(entry);
         }
+        fresh.set(key, entry);
       }
+      // The rows travel as one JSON parameter: jsonb_to_recordset reads
+      // them back as typed columns, and JSON.stringify has already
+      // escaped every quote and backslash a name may carry.
+      if (urls.size > 0) {
+        const rows = JSON.stringify(
+          [...urls].map(([id, url]) => ({ id, url })),
+        );
+        await tx.execute(sql`
+          UPDATE external_refs SET url = incoming.url
+          FROM jsonb_to_recordset(${rows}::jsonb) AS incoming(id uuid, url text)
+          WHERE external_refs.id = incoming.id`);
+      }
+      if (fresh.size > 0) {
+        const rows = JSON.stringify([...fresh.values()]);
+        await tx.execute(sql`
+          INSERT INTO external_refs (source_id, kind, name, url)
+          SELECT ${sourceId}::uuid, incoming.kind, incoming.name, incoming.url
+          FROM jsonb_to_recordset(${rows}::jsonb)
+            AS incoming(kind text, name text, url text)`);
+      }
+      return report;
     });
-    return report;
   }
 
   /**

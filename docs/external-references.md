@@ -72,7 +72,9 @@ Rules (same spirit as the catalog import):
   is **updated** (the imported URL replaces the stored one);
 - the other elements are **created**;
 - **nothing is deleted** — an entry absent from the file stays;
-- the run reports each creation, update and skip.
+- the run reports each creation, update and skip;
+- a file carrying the same (kind, name) twice keeps the **last** URL,
+  like a sequential write would.
 
 Re-running the same file is idempotent: every element lands on its
 existing (source, kind, name) row and updates its URL.
