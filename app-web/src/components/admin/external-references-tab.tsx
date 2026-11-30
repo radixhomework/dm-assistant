@@ -45,7 +45,10 @@ export function ExternalReferencesTab() {
   });
 
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Two error slots. A dialog states its own failures inside itself;
+  // the page states its own — and the failure of a dialog already left.
+  const [dialogError, setDialogError] = useState<string | null>(null);
+  const [pageError, setPageError] = useState<string | null>(null);
   const [report, setReport] = useState<string | null>(null);
   const [importReport, setImportReport] = useState<RefImportReport | null>(null);
   // One number per dialog opening. A save that completes late must close
@@ -108,12 +111,19 @@ export function ExternalReferencesTab() {
       .then(() => undefined);
   }
 
+  /**
+   * Runs one action. A dialog passes its session number: its failure
+   * is then stated inside it only while it is still the dialog that
+   * submitted — a draft opened meanwhile must not inherit the error.
+   */
   async function runAction(
     action: () => Promise<unknown>,
     successMessage?: string,
+    session?: number,
   ): Promise<boolean> {
     setBusy(true);
-    setError(null);
+    setPageError(null);
+    if (session !== undefined) setDialogError(null);
     setReport(null);
     try {
       await action();
@@ -121,7 +131,12 @@ export function ExternalReferencesTab() {
       await invalidate();
       return true;
     } catch (actionError) {
-      setError(messageOf(actionError));
+      const message = messageOf(actionError);
+      if (session !== undefined && isCurrentDialog(session)) {
+        setDialogError(message);
+      } else {
+        setPageError(message);
+      }
       return false;
     } finally {
       setBusy(false);
@@ -147,7 +162,7 @@ export function ExternalReferencesTab() {
   function closeSourceDialogs(): void {
     setCreatingSource(false);
     setEditingSource(null);
-    setError(null);
+    setDialogError(null);
   }
 
   function openCreateEntry(): void {
@@ -177,7 +192,7 @@ export function ExternalReferencesTab() {
   function closeEntryDialogs(): void {
     setCreatingEntry(false);
     setEditingEntry(null);
-    setError(null);
+    setDialogError(null);
   }
 
   /** The template prefill: verbatim `{name}` substitution, kept only
@@ -202,7 +217,14 @@ export function ExternalReferencesTab() {
 
   function closeDeleteDialog(): void {
     setDeletingEntry(null);
-    setError(null);
+    setDialogError(null);
+  }
+
+  /** Opens the deletion confirmation: a dialog of its own, with its
+   * own session. */
+  function openDeleteDialog(entry: ExternalRefView): void {
+    setDeletingEntry(entry);
+    dialogSession.current += 1;
   }
 
   /** Drops the purge preview and its selection. */
@@ -226,7 +248,7 @@ export function ExternalReferencesTab() {
       return;
     }
     setBusy(true);
-    setError(null);
+    setPageError(null);
     try {
       // The report lists what the server removed, not what was ticked.
       const result = await confirmRefPurge(sourceId, [...purgeAccepted]);
@@ -234,7 +256,7 @@ export function ExternalReferencesTab() {
       resetPurgePreview();
       await invalidate();
     } catch (purgeError) {
-      setError(messageOf(purgeError));
+      setPageError(messageOf(purgeError));
     } finally {
       setBusy(false);
     }
@@ -242,7 +264,6 @@ export function ExternalReferencesTab() {
 
   const sourceDialogOpen = creatingSource || editingSource !== null;
   const entryDialogOpen = creatingEntry || editingEntry !== null;
-  const dialogOpen = sourceDialogOpen || entryDialogOpen || deletingEntry !== null;
 
   const groups = useMemo(
     () => groupRefEntries(entries.data ?? []),
@@ -257,7 +278,7 @@ export function ExternalReferencesTab() {
       </h2>
       <p className="mt-1 max-w-2xl text-sm text-muted">{t("admin.externalRefs.hint")}</p>
       {report && <p className="mt-3 text-sm text-primary">{report}</p>}
-      {error && !dialogOpen && <p className="mt-3 text-sm text-radish">{error}</p>}
+      {pageError && <p className="mt-3 text-sm text-radish">{pageError}</p>}
 
       {/* Sources registry. */}
       <div className="mt-5 flex items-baseline justify-between">
@@ -403,7 +424,7 @@ export function ExternalReferencesTab() {
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() => setDeletingEntry(entry)}
+                            onClick={() => openDeleteDialog(entry)}
                             className="rounded-md border border-border px-3 py-1 text-sm text-radish hover:bg-background disabled:opacity-50"
                           >
                             {t("admin.externalRefs.deleteEntry")}
@@ -431,7 +452,7 @@ export function ExternalReferencesTab() {
           event.preventDefault();
           if (!importSourceId || !importFile) return;
           setBusy(true);
-          setError(null);
+          setPageError(null);
           setImportReport(null);
           void importExternalRefs(importSourceId, importFile)
             .then((result) => {
@@ -439,14 +460,17 @@ export function ExternalReferencesTab() {
               return invalidate();
             })
             .catch((importError: unknown) => {
-              setError(messageOf(importError));
+              setPageError(messageOf(importError));
             })
             .finally(() => setBusy(false));
         }}
       >
         <Field label={t("admin.externalRefs.importSource")}>
+          {/* Locked while a file is being sent: a report must land
+           * beside the file and the source that produced it. */}
           <select
             value={importSourceId}
+            disabled={busy}
             onChange={(event) => setImportSourceId(event.target.value)}
             className={inputClass}
           >
@@ -458,9 +482,16 @@ export function ExternalReferencesTab() {
             ))}
           </select>
         </Field>
-        <label className="inline-flex cursor-pointer items-center rounded-md border border-border px-3 py-1.5 text-sm text-ink transition-colors duration-200 hover:bg-background focus-within:outline focus-within:outline-2 focus-within:outline-accent">
+        <label
+          className={
+            busy
+              ? "inline-flex cursor-not-allowed items-center rounded-md border border-border px-3 py-1.5 text-sm text-ink opacity-50"
+              : "inline-flex cursor-pointer items-center rounded-md border border-border px-3 py-1.5 text-sm text-ink transition-colors duration-200 hover:bg-background focus-within:outline focus-within:outline-2 focus-within:outline-accent"
+          }
+        >
           <input
             type="file"
+            disabled={busy}
             accept="application/json,.json"
             onChange={(event) => {
               setImportFile(event.target.files?.[0] ?? null);
@@ -526,7 +557,7 @@ export function ExternalReferencesTab() {
           if (purgeSourceId === "") return;
           const requested = purgeSourceId;
           setBusy(true);
-          setError(null);
+          setPageError(null);
           setPurgeResult(null);
           void fetchRefPurgePreview(requested)
             .then((items) => {
@@ -536,7 +567,7 @@ export function ExternalReferencesTab() {
               setPurgeAccepted(new Set(items.map((item) => item.id)));
             })
             .catch((purgeError: unknown) => {
-              setError(messageOf(purgeError));
+              setPageError(messageOf(purgeError));
             })
             .finally(() => setBusy(false));
         }}
@@ -662,7 +693,7 @@ export function ExternalReferencesTab() {
                       name: sourceName.trim(),
                       urlTemplate: template === "" ? null : template,
                     });
-              void runAction(action, t("admin.externalRefs.savedReport")).then(
+              void runAction(action, t("admin.externalRefs.savedReport"), session).then(
                 (saved) => {
                   // Closes the dialog that submitted only: a draft
                   // opened meanwhile keeps its own session.
@@ -693,7 +724,7 @@ export function ExternalReferencesTab() {
                 {t("admin.externalRefs.urlTemplateHint")}
               </p>
             </Field>
-            {error && <p className="text-sm text-radish">{error}</p>}
+            {dialogError && <p className="text-sm text-radish">{dialogError}</p>}
             <button
               type="submit"
               disabled={busy}
@@ -734,7 +765,7 @@ export function ExternalReferencesTab() {
                       name: entryName,
                       url: entryUrl.trim(),
                     });
-              void runAction(action, t("admin.externalRefs.savedReport")).then(
+              void runAction(action, t("admin.externalRefs.savedReport"), session).then(
                 (saved) => {
                   if (saved && isCurrentDialog(session)) closeEntryDialogs();
                 },
@@ -795,7 +826,7 @@ export function ExternalReferencesTab() {
               />
               <p className="text-xs text-muted">{t("admin.externalRefs.urlPrefillHint")}</p>
             </Field>
-            {error && <p className="text-sm text-radish">{error}</p>}
+            {dialogError && <p className="text-sm text-radish">{dialogError}</p>}
             <button
               type="submit"
               disabled={busy}
@@ -821,7 +852,7 @@ export function ExternalReferencesTab() {
               kind: deletingEntry.kind,
             })}
           </p>
-          {error && <p className="mt-2 text-sm text-radish">{error}</p>}
+          {dialogError && <p className="mt-2 text-sm text-radish">{dialogError}</p>}
           <div className="mt-4 flex gap-2">
             <button
               type="button"
@@ -830,6 +861,7 @@ export function ExternalReferencesTab() {
                 void runAction(
                   () => deleteExternalRef(deletingEntry.id),
                   t("admin.externalRefs.deletedReport"),
+                  dialogSession.current,
                 ).then((deleted) => {
                   if (deleted) closeDeleteDialog();
                 });

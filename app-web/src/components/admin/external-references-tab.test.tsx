@@ -252,6 +252,41 @@ describe("ExternalReferencesTab — entry dialog", () => {
     expect(screen.getByRole("dialog")).toBeDefined();
     expect((screen.getByLabelText("Source name") as HTMLInputElement).value).toBe("Deuxième");
   });
+
+  it("states a late failure on the page, never inside the draft opened meanwhile", async () => {
+    const pending = deferred<Response>();
+    stubApi({ "POST /api/admin/external-sources": () => pending.promise });
+    await renderTab();
+    fireEvent.click(screen.getByRole("button", { name: "New source" }));
+    fireEvent.change(screen.getByLabelText("Source name"), { target: { value: "Première" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.keyDown(document, { key: "Escape" });
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "New source" }));
+    fireEvent.change(screen.getByLabelText("Source name"), { target: { value: "Deuxième" } });
+    // The earlier save fails now: the error is not this draft's.
+    await act(async () => {
+      pending.resolve(fail("name already taken"));
+    });
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.queryByText("name already taken")).toBeNull();
+    // It waits on the page until the draft is dismissed.
+    await vi.waitFor(() => expect(screen.getByText("name already taken")).toBeDefined());
+    fireEvent.keyDown(document, { key: "Escape" });
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByText("name already taken")).toBeDefined();
+  });
+
+  it("states a failure inside the dialog that submitted, while it stays open", async () => {
+    stubApi({ "POST /api/admin/external-sources": () => fail("name already taken") });
+    await renderTab();
+    fireEvent.click(screen.getByRole("button", { name: "New source" }));
+    fireEvent.change(screen.getByLabelText("Source name"), { target: { value: "Doublon" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() =>
+      expect(within(screen.getByRole("dialog")).getByText("name already taken")).toBeDefined(),
+    );
+  });
 });
 
 describe("ExternalReferencesTab — deletion and import", () => {
@@ -289,13 +324,9 @@ describe("ExternalReferencesTab — deletion and import", () => {
   });
 
   it("imports a JSON file for the chosen source and shows the report", async () => {
+    const pending = deferred<Response>();
     const captured = stubApi({
-      "POST /api/admin/external-refs/import": () =>
-        ok({
-          created: [],
-          updated: [{ kind: "monster", name: "Goblin", url: "https://5e.tools/bestiary.html#goblin" }],
-          skipped: [{ name: "Worg", reason: "invalid_entry" }],
-        }),
+      "POST /api/admin/external-refs/import": () => pending.promise,
     });
     await renderTab();
     fireEvent.change(screen.getByLabelText("Target source"), { target: { value: TOOLS.id } });
@@ -311,8 +342,24 @@ describe("ExternalReferencesTab — deletion and import", () => {
       },
     });
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    // While the file travels, its source and the file picker hold
+    // still: the report must land beside what produced it.
+    const target = screen.getByLabelText("Target source") as HTMLSelectElement;
+    const file = screen.getByLabelText("Choose a JSON file") as HTMLInputElement;
+    await vi.waitFor(() => expect(target.disabled && file.disabled).toBe(true));
+    await act(async () => {
+      pending.resolve(
+        ok({
+          created: [],
+          updated: [{ kind: "monster", name: "Goblin", url: "https://5e.tools/bestiary.html#goblin" }],
+          skipped: [{ name: "Worg", reason: "invalid_entry" }],
+        }),
+      );
+    });
     await vi.waitFor(() => expect(screen.getByText(/Updated: 1 — Goblin/)).toBeDefined());
     expect(screen.getByText(/Skipped: 1 — Worg/)).toBeDefined();
+    expect(target.disabled).toBe(false);
+    expect(file.disabled).toBe(false);
     const multipart = captured.find(([path]) => path === "/api/admin/external-refs/import");
     const form = multipart?.[1].body as FormData;
     expect((form.get("file") as File).name).toBe("refs.json");
