@@ -22,18 +22,20 @@ export function fold(value: string): string {
 }
 
 export function groupRefEntries(entries: ExternalRefView[]): RefEntryGroup[] {
+  // Entries arrive ordered source → kind → name (the backend's ORDER
+  // BY), so the open group is always the last one built.
   const groups: RefEntryGroup[] = [];
-  let current: RefEntryGroup | null = null;
   for (const entry of entries) {
-    if (!current || current.sourceName !== entry.sourceName) {
-      current = { sourceName: entry.sourceName, kinds: [] };
-      groups.push(current);
+    let group = groups.at(-1);
+    if (group?.sourceName !== entry.sourceName) {
+      group = { sourceName: entry.sourceName, kinds: [] };
+      groups.push(group);
     }
-    const kind = current.kinds.at(-1);
-    if (kind && kind.kind === entry.kind) {
+    const kind = group.kinds.at(-1);
+    if (kind?.kind === entry.kind) {
       kind.entries.push(entry);
     } else {
-      current.kinds.push({ kind: entry.kind, entries: [entry] });
+      group.kinds.push({ kind: entry.kind, entries: [entry] });
     }
   }
   return groups;

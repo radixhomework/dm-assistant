@@ -1,4 +1,4 @@
-import { api } from "./client.js";
+import { ApiError, api } from "./client.js";
 
 /**
  * The external-references capability (deep-link catalogue): the
@@ -66,7 +66,8 @@ export function fetchExternalRefs(filters?: {
   if (filters?.kind) params.set("kind", filters.kind);
   if (filters?.name) params.set("name", filters.name);
   const query = params.toString();
-  return api<ExternalRefView[]>(`/api/external-refs${query ? `?${query}` : ""}`);
+  const suffix = query === "" ? "" : `?${query}`;
+  return api<ExternalRefView[]>(`/api/external-refs${suffix}`);
 }
 
 export function createExternalRef(input: {
@@ -114,7 +115,6 @@ export async function importExternalRefs(
     const payload = (await response.json().catch(() => null)) as
       | { message?: string; code?: string }
       | null;
-    const { ApiError } = await import("./client.js");
     throw new ApiError(payload?.message ?? response.statusText, payload?.code);
   }
   return (await response.json()) as RefImportReport;
@@ -122,15 +122,13 @@ export async function importExternalRefs(
 
 /** The source-scoped purge (DM feedback 2026-11-29, mirrors the
  * catalog purge): preview one source's entries, confirm the removal. */
-export type RefPurgeItem = ExternalRefView;
-
 export type RefPurgeReport = {
   deleted: number;
   removed: Array<{ kind: string; name: string }>;
 };
 
-export function fetchRefPurgePreview(sourceId: string): Promise<RefPurgeItem[]> {
-  return api<RefPurgeItem[]>(
+export function fetchRefPurgePreview(sourceId: string): Promise<ExternalRefView[]> {
+  return api<ExternalRefView[]>(
     `/api/admin/external-refs/purge?sourceId=${encodeURIComponent(sourceId)}`,
   );
 }

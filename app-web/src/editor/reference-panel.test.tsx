@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { ProseEditor } from "./prose-editor.js";
@@ -5,52 +6,78 @@ import { renderWithProviders } from "../testing/render.js";
 
 /**
  * The Reference channel (external-references spec): the editor toolbar
- * button opens a lookup-only panel over the deep-link catalogue - search
- * plus source and kind filters, entries open in a new tab (noopener),
- * and activating an entry never inserts anything into the content.
+ * button opens a panel over the deep-link catalogue — search plus
+ * source and kind filters. Each entry opens its link in a new tab
+ * (noopener) without touching the content, or inserts its `$name`
+ * token at the caret. A failed read is stated and retried, never shown
+ * as an empty catalogue.
  */
 
+/**
+ * The catalogue in the server's order — source, then kind, then name —
+ * which the grouping relies on.
+ */
 const ENTRIES = [
-  { id: "r1", sourceId: "s1", sourceName: "aidedd.org", kind: "monster", name: "Goblin", url: "https://aidedd.org/dnd/monstres.php?cle=goblin" },
-  { id: "r2", sourceId: "s1", sourceName: "aidedd.org", kind: "item", name: "Épée courte", url: "https://aidedd.org/dnd/objets.php?cle=epee-courte" },
-  { id: "r3", sourceId: "s2", sourceName: "5e.tools", kind: "monster", name: "Zombie", url: "https://5e.tools/bestiary.html#zombie" },
   { id: "r4", sourceId: "s2", sourceName: "5e.tools", kind: "monster", name: "Goblin", url: "https://5e.tools/bestiary.html#goblin" },
+  { id: "r3", sourceId: "s2", sourceName: "5e.tools", kind: "monster", name: "Zombie", url: "https://5e.tools/bestiary.html#zombie" },
+  { id: "r2", sourceId: "s1", sourceName: "aidedd.org", kind: "item", name: "Épée courte", url: "https://aidedd.org/dnd/objets.php?cle=epee-courte" },
+  { id: "r1", sourceId: "s1", sourceName: "aidedd.org", kind: "monster", name: "Goblin", url: "https://aidedd.org/dnd/monstres.php?cle=goblin" },
 ];
 
-beforeEach(() => {
-  document.documentElement.lang = "en";
-  document.body.innerHTML = "";
+/** The catalogue read, failing on demand; every other read answers null. */
+function stubReads(failing: () => boolean = () => false): void {
   vi.stubGlobal("fetch", vi.fn(async (input: string) => {
     if (input === "/api/external-refs") {
-      return { ok: true, json: async () => ENTRIES };
+      return failing()
+        ? { ok: false, status: 500, json: async () => ({ message: "unavailable" }) }
+        : { ok: true, status: 200, json: async () => ENTRIES };
     }
-    return { ok: true, json: async () => null };
+    return { ok: true, status: 200, json: async () => null };
   }));
-});
+}
+
+const noRetry = () =>
+  new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 function openPanel(): void {
   fireEvent.click(screen.getByRole("button", { name: "Reference lookup" }));
 }
 
+/** Waits until the panel lists the catalogue (two sources carry "Goblin"). */
+async function untilListed(): Promise<HTMLElement> {
+  await vi.waitFor(() =>
+    expect(screen.getAllByRole("link", { name: "Goblin" })).toHaveLength(2),
+  );
+  return screen.getByRole("dialog");
+}
+
+beforeEach(() => {
+  document.documentElement.lang = "en";
+  document.body.innerHTML = "";
+  stubReads();
+});
+
 describe("Reference channel (external-references spec)", () => {
   it("opens from the editor toolbar and lists the catalogue", async () => {
-    const onChange = vi.fn();
-    renderWithProviders(<ProseEditor markdown="" onChange={onChange} />);
+    renderWithProviders(<ProseEditor markdown="" onChange={vi.fn()} />);
     openPanel();
-    await vi.waitFor(() => expect(screen.getByRole("dialog")).toBeDefined());
-    await vi.waitFor(() => expect(screen.getAllByRole("link", { name: "Goblin" }).length).toBe(2));
-    // Grouped by source then kind, alphabetically.
-    const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getAllByText("aidedd.org").length).toBeGreaterThanOrEqual(1);
-    expect(within(dialog).getAllByText("5e.tools").length).toBeGreaterThanOrEqual(1);
+    // Grouped by source then kind, alphabetically (digits sort first).
+    const dialog = await untilListed();
+    const groups = within(dialog)
+      .getAllByRole("heading", { level: 3 })
+      .map((heading) => heading.textContent);
+    expect(groups).toEqual(["5e.tools", "aidedd.org"]);
+    const kinds = within(dialog)
+      .getAllByText(/^(item|monster)$/)
+      .filter((node) => node.tagName === "P")
+      .map((kind) => kind.textContent);
+    expect(kinds).toEqual(["monster", "item", "monster"]);
   });
 
   it("filters by name fragment (accent-insensitive) and by kind", async () => {
-    const onChange = vi.fn();
-    renderWithProviders(<ProseEditor markdown="" onChange={onChange} />);
+    renderWithProviders(<ProseEditor markdown="" onChange={vi.fn()} />);
     openPanel();
-    await vi.waitFor(() => expect(screen.getAllByRole("link", { name: "Goblin" }).length).toBe(2));
-    const dialog = screen.getByRole("dialog");
+    const dialog = await untilListed();
     // Accent-insensitive fragment: "epee" finds the Épée courte entry.
     fireEvent.change(within(dialog).getByLabelText("Search by name"), {
       target: { value: "epee" },
@@ -68,7 +95,7 @@ describe("Reference channel (external-references spec)", () => {
     fireEvent.change(within(dialog).getByLabelText("Search by name"), {
       target: { value: "" },
     });
-    await vi.waitFor(() => expect(screen.getAllByRole("link", { name: "Goblin" }).length).toBe(2));
+    await untilListed();
     fireEvent.change(within(dialog).getByLabelText("Kind"), {
       target: { value: "monster" },
     });
@@ -78,38 +105,67 @@ describe("Reference channel (external-references spec)", () => {
     expect(within(dialog).getByRole("link", { name: "Zombie" })).toBeDefined();
   });
 
+  it("filters by source", async () => {
+    renderWithProviders(<ProseEditor markdown="" onChange={vi.fn()} />);
+    openPanel();
+    const dialog = await untilListed();
+    fireEvent.change(within(dialog).getByLabelText("Source"), {
+      target: { value: "5e.tools" },
+    });
+    expect(within(dialog).getAllByRole("link")).toHaveLength(2);
+    expect(within(dialog).queryByRole("link", { name: "Épée courte" })).toBeNull();
+  });
+
   it("inserts the token at the caret from the panel's insert action", async () => {
     const onChange = vi.fn();
     renderWithProviders(<ProseEditor markdown="" onChange={onChange} />);
     openPanel();
-    await vi.waitFor(() => expect(screen.getAllByRole("link", { name: "Goblin" }).length).toBe(2));
-    fireEvent.click(screen.getAllByRole("button", { name: "Insert $Goblin into the text" })[0]!);
+    await untilListed();
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Insert $Goblin into the text" })[0]!,
+    );
     // The token lands in the content (serialized $Goblin) and the
-    // panel closes; the catalogue URLs never enter the markdown.
+    // panel closes; the catalogue's links never enter the markdown.
     await vi.waitFor(() => {
       const emitted = onChange.mock.calls.map((call) => String(call[0]));
       expect(emitted.some((markdown) => markdown.includes("$Goblin"))).toBe(true);
     });
     expect(screen.queryByRole("dialog")).toBeNull();
     const emitted = onChange.mock.calls.map((call) => String(call[0]));
-    expect(emitted.every((markdown) => !markdown.includes("5e.tools"))).toBe(true);
+    expect(emitted.every((markdown) => !markdown.includes("Zombie"))).toBe(true);
   });
 
-  it("keeps the link action insertion-free: activating an entry link inserts nothing", async () => {
+  it("keeps the link action insertion-free: opening an entry inserts nothing", async () => {
     const onChange = vi.fn();
     renderWithProviders(<ProseEditor markdown="" onChange={onChange} />);
     openPanel();
-    await vi.waitFor(() => expect(screen.getAllByRole("link", { name: "Goblin" }).length).toBe(2));
+    await untilListed();
     fireEvent.click(screen.getAllByRole("link", { name: "Goblin" })[0]!);
-    // No insert: the markdown emitted through onChange never carries the
-    // catalogue strings (ProseEditor emits "" on mount - only those count).
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Nothing from the catalogue entered the content: check the entry
+    // names, never hostname substrings (CodeQL URL-sanitization rule).
     const emitted = onChange.mock.calls.map((call) => String(call[0]));
     const touched = emitted.some(
-      (markdown) => markdown.includes("aidedd.org") || markdown.includes("Goblin"),
+      (markdown) => markdown.includes("Goblin") || markdown.includes("Épée courte"),
     );
     expect(touched).toBe(false);
-    // The panel survives: no insert, no forced close, no navigation.
+    // The panel survives: no forced close.
     expect(screen.getByRole("dialog")).toBeDefined();
+  });
+
+  it("states a failed catalogue read apart from no match, and retries", async () => {
+    let failing = true;
+    stubReads(() => failing);
+    renderWithProviders(<ProseEditor markdown="" onChange={vi.fn()} />, {
+      client: noRetry(),
+    });
+    openPanel();
+    await vi.waitFor(() => expect(screen.getByRole("alert")).toBeDefined());
+    expect(screen.getByText("The reference catalogue could not be read.")).toBeDefined();
+    expect(screen.queryByText("No matching entry.")).toBeNull();
+    failing = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await untilListed();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

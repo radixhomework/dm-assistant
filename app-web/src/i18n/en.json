@@ -47,7 +47,8 @@
     "kindFilter": "Kind",
     "allSources": "All sources",
     "allKinds": "All kinds",
-    "lookupOnly": "Links open in a new tab — nothing is inserted into the content.",
+    "hint": "Opening a link leaves the text untouched; Insert adds a $name reference.",
+    "loadError": "The reference catalogue could not be read.",
     "empty": "No matching entry.",
     "insert": "Insert ${{name}} into the text",
     "insertShort": "Insert"

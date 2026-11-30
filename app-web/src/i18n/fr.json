@@ -47,7 +47,8 @@
     "kindFilter": "Type",
     "allSources": "Toutes les sources",
     "allKinds": "Tous les types",
-    "lookupOnly": "Les liens s'ouvrent dans un nouvel onglet — rien n'est inséré dans le contenu.",
+    "hint": "Ouvrir un lien laisse le texte intact ; Insérer ajoute une référence $name.",
+    "loadError": "Impossible de lire le catalogue de références.",
     "empty": "Aucune entrée correspondante.",
     "insert": "Insérer ${{name}} dans le texte",
     "insertShort": "Insérer"
