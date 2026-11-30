@@ -70,6 +70,14 @@ describe("ExternalRefsService (database)", () => {
       expect(updated).toMatchObject({ enabled: false, urlTemplate: "https://aidedd.org/dnd/sorts.php?cle={name}" });
     });
 
+    it("treats an empty source patch as a read, not a failed write", async () => {
+      const created = await seedSource("aidedd.org", "https://aidedd.org/dnd/{name}");
+      expect(await refs.updateSource(created.id, {})).toEqual(created);
+      await expect(
+        refs.updateSource("00000000-0000-4000-8000-0000000000ff", {}),
+      ).rejects.toMatchObject({ status: 404 });
+    });
+
     it("refuses an update on a missing source", async () => {
       await expect(
         refs.updateSource("00000000-0000-4000-8000-0000000000ff", { enabled: false }),
@@ -99,6 +107,33 @@ describe("ExternalRefsService (database)", () => {
       await expect(refs.updateEntry(created.id, { url: goblinUrl })).rejects.toMatchObject({
         status: 404,
       });
+    });
+
+    it("treats an empty entry patch as a read, not a failed write", async () => {
+      const aidedd = await seedSource("aidedd.org");
+      const created = await refs.createEntry({
+        sourceId: aidedd.id,
+        kind: "monster",
+        name: "Goblin",
+        url: goblinUrl,
+      });
+      expect(await refs.updateEntry(created.id, {})).toEqual(created);
+      await expect(
+        refs.updateEntry("00000000-0000-4000-8000-0000000000ff", {}),
+      ).rejects.toMatchObject({ status: 404 });
+    });
+
+    it("matches name fragments literally, never as ILIKE wildcards", async () => {
+      const tools = await seedSource("5e.tools");
+      await refs.createEntry({ sourceId: tools.id, kind: "monster", name: "Goblin", url: goblinUrl });
+      await refs.createEntry({ sourceId: tools.id, kind: "monster", name: "a_b", url: "https://5e.tools/x" });
+      // `_` and `%` are pattern operators: unescaped, either would
+      // match every entry (round-4 review). Escaped, `_` finds only the
+      // name carrying a literal underscore, and `%` finds nothing.
+      expect((await refs.listEntries({ name: "_" })).map((entry) => entry.name)).toEqual(["a_b"]);
+      expect(await refs.listEntries({ name: "%" })).toEqual([]);
+      expect((await refs.listEntries({ name: "a_b" })).map((entry) => entry.name)).toEqual(["a_b"]);
+      expect(await refs.listEntries({ name: "gob" })).toHaveLength(1);
     });
 
     it("refuses an entry under a missing source", async () => {
@@ -234,6 +269,11 @@ describe("ExternalRefsService (database)", () => {
       await expect(
         refs.purgeConfirm(tools.id, ["00000000-0000-4000-8000-0000000000ff"]),
       ).resolves.toEqual({ deleted: 0, removed: [] });
+      // Nothing accepted: nothing requested, nothing reported.
+      await expect(refs.purgeConfirm(tools.id, [])).resolves.toEqual({
+        deleted: 0,
+        removed: [],
+      });
     });
 
     it("refuses the purge for a missing source", async () => {

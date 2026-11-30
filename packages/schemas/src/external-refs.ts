@@ -125,5 +125,7 @@ export const refImportFileSchema = z.array(refImportEntrySchema);
  * render).
  */
 export function resolveUrlTemplate(template: string, name: string): string {
-  return template.replaceAll("{name}", name);
+  // A replacement callback: a string replacement would interpret `$$`,
+  // `$&` and friends in the name as directives (round-4 review).
+  return template.replaceAll("{name}", () => name);
 }

@@ -99,16 +99,23 @@ export class ExternalRefsService {
     id: string,
     input: UpdateExternalSourceInput,
   ): Promise<ExternalSourceView> {
+    const patch = {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.urlTemplate !== undefined
+        ? { urlTemplate: input.urlTemplate }
+        : {}),
+      ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+    };
+    // A schema-valid empty patch carries nothing to write: the row is
+    // returned unchanged rather than handed to the query builder, which
+    // refuses an empty UPDATE.
+    if (Object.keys(patch).length === 0) {
+      return this.sourceViewById(id);
+    }
     try {
       const [row] = await this.db
         .update(externalSources)
-        .set({
-          ...(input.name !== undefined ? { name: input.name } : {}),
-          ...(input.urlTemplate !== undefined
-            ? { urlTemplate: input.urlTemplate }
-            : {}),
-          ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
-        })
+        .set(patch)
         .where(eq(externalSources.id, id))
         .returning();
       if (!row) {
@@ -146,13 +153,20 @@ export class ExternalRefsService {
   }
 
   async updateEntry(id: string, input: UpdateExternalRefInput): Promise<ExternalRefView> {
+    const patch = {
+      ...(input.kind !== undefined ? { kind: normalizeKind(input.kind) } : {}),
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.url !== undefined ? { url: input.url } : {}),
+    };
+    // Same as the sources: an empty patch is a read, not a failed write.
+    if (Object.keys(patch).length === 0) {
+      const view = await this.refViewById(id);
+      if (!view) throw new NotFoundException(`External ref '${id}' not found`);
+      return view;
+    }
     const [row] = await this.db
       .update(externalRefs)
-      .set({
-        ...(input.kind !== undefined ? { kind: normalizeKind(input.kind) } : {}),
-        ...(input.name !== undefined ? { name: input.name } : {}),
-        ...(input.url !== undefined ? { url: input.url } : {}),
-      })
+      .set(patch)
       .where(eq(externalRefs.id, id))
       .returning();
     if (!row) {
@@ -192,7 +206,10 @@ export class ExternalRefsService {
       conditions.push(eq(externalRefs.kind, normalizeKind(filters.kind)));
     }
     if (filters.name) {
-      const pattern = `%${filters.name}%`;
+      // Escape ILIKE wildcards so the fragment matches literally — `_`
+      // and `%` are pattern operators, not name characters.
+      const literal = filters.name.replaceAll(/[%_\\]/g, String.raw`\$&`);
+      const pattern = `%${literal}%`;
       conditions.push(
         sql`unaccent(${externalRefs.name}) ILIKE unaccent(${pattern})`,
       );
@@ -318,10 +335,13 @@ export class ExternalRefsService {
   /**
    * The source-scoped purge (DM feedback 2026-11-29, mirrors the
    * catalog purge): the preview lists one source's entries; the
-   * confirm deletes the accepted ids in one transaction — only among
-   * that source's rows, never touching another source's entries.
-   * Entries have no hierarchy, so nothing is blocked; the confirm
-   * re-validates everything (stateless, like the catalog purge).
+   * confirm deletes the accepted ids in one statement — atomic by
+   * itself — and only among that source's rows, never touching another
+   * source's entries. The report is built from the rows the statement
+   * actually deleted: under READ COMMITTED, another administrator may
+   * have removed a selected row between the preview and the confirm,
+   * and the report must not claim a deletion it did not perform.
+   * Entries have no hierarchy, so nothing is blocked.
    */
   async purgePreview(sourceId: string): Promise<ExternalRefView[]> {
     await this.requireSource(sourceId);
@@ -346,24 +366,20 @@ export class ExternalRefsService {
     ids: string[],
   ): Promise<{ deleted: number; removed: Array<{ kind: string; name: string }> }> {
     await this.requireSource(sourceId);
-    const wanted = new Set(ids);
-    return this.db.transaction(async (tx) => {
-      const rows = await tx
-        .select({ id: externalRefs.id, kind: externalRefs.kind, name: externalRefs.name })
-        .from(externalRefs)
-        .where(eq(externalRefs.sourceId, sourceId));
-      const removable = rows.filter((row) => wanted.has(row.id));
-      const removedIds = removable.map((row) => row.id);
-      if (removedIds.length > 0) {
-        await tx
-          .delete(externalRefs)
-          .where(and(inArray(externalRefs.id, removedIds), eq(externalRefs.sourceId, sourceId)));
-      }
-      return {
-        deleted: removable.length,
-        removed: removable.map((row) => ({ kind: row.kind, name: row.name })),
-      };
-    });
+    if (ids.length === 0) {
+      return { deleted: 0, removed: [] };
+    }
+    const removed = await this.db
+      .delete(externalRefs)
+      .where(
+        and(inArray(externalRefs.id, ids), eq(externalRefs.sourceId, sourceId)),
+      )
+      .returning({ kind: externalRefs.kind, name: externalRefs.name });
+    // A deterministic report whatever the storage order returns.
+    removed.sort(
+      (a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name),
+    );
+    return { deleted: removed.length, removed };
   }
 
   /** The import file must be a bare JSON array (docs/external-references.md). */
@@ -406,6 +422,18 @@ export class ExternalRefsService {
       throw new NotFoundException(`External source '${sourceId}' not found`);
     }
     return row;
+  }
+
+  private async sourceViewById(id: string): Promise<ExternalSourceView> {
+    const [row] = await this.db
+      .select()
+      .from(externalSources)
+      .where(eq(externalSources.id, id))
+      .limit(1);
+    if (!row) {
+      throw new NotFoundException(`External source '${id}' not found`);
+    }
+    return this.toSourceView(row);
   }
 
   /** The joined single-row view — the source name rides along. */

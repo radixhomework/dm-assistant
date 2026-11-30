@@ -698,7 +698,8 @@
     "import_invalid_payload": "Le contenu n'est pas un jeu de données valide — aucun élément n'a pu être validé.",
     "import_url_refused": "Cette URL est refusée : seuls les endpoints HTTPS publics sont autorisés.",
     "import_endpoint_unreachable": "L'endpoint n'a pas répondu avec un jeu de données lisible.",
-    "import_url_disabled": "L'origine par URL d'endpoint est désactivée pour le moment — exportez le jeu de données dans un fichier JSON et importez-le."
+    "import_url_disabled": "L'origine par URL d'endpoint est désactivée pour le moment — exportez le jeu de données dans un fichier JSON et importez-le.",
+    "external_source_name_taken": "Une source de références porte déjà ce nom."
   },
   "attribution": {
     "title": "Attribution",

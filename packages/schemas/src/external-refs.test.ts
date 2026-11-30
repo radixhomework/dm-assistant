@@ -147,6 +147,10 @@ describe("resolveUrlTemplate", () => {
     expect(resolveUrlTemplate(aidedd, "Gobelin")).toBe(
       "https://aidedd.org/dnd/monstres.php?cle=Gobelin",
     );
+    // Replacement directives in the name stay literal (round-4 review).
+    expect(resolveUrlTemplate("https://example.com/{name}", "$$ $& $1")).toBe(
+      "https://example.com/$$ $& $1",
+    );
     expect(resolveUrlTemplate("https://5e.tools/search?q={name}", "Épée courte")).toBe(
       "https://5e.tools/search?q=Épée courte",
     );
