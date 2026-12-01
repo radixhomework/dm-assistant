@@ -277,6 +277,25 @@ describe("ExternalReferencesTab — entry dialog", () => {
     expect(screen.getByText("name already taken")).toBeDefined();
   });
 
+  it("states a failure that arrives after its dialog was dismissed on the page", async () => {
+    const pending = deferred<Response>();
+    stubApi({ "POST /api/admin/external-sources": () => pending.promise });
+    await renderTab();
+    fireEvent.click(screen.getByRole("button", { name: "New source" }));
+    fireEvent.change(screen.getByLabelText("Source name"), { target: { value: "Première" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.keyDown(document, { key: "Escape" });
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // The failure arrives while no dialog is open: the page states it.
+    await act(async () => {
+      pending.resolve(fail("name already taken"));
+    });
+    await vi.waitFor(() => expect(screen.getByText("name already taken")).toBeDefined());
+    // And the next dialog does not inherit it.
+    fireEvent.click(screen.getByRole("button", { name: "New source" }));
+    expect(within(screen.getByRole("dialog")).queryByText("name already taken")).toBeNull();
+  });
+
   it("states a failure inside the dialog that submitted, while it stays open", async () => {
     stubApi({ "POST /api/admin/external-sources": () => fail("name already taken") });
     await renderTab();

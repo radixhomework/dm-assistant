@@ -159,10 +159,13 @@ export function ExternalReferencesTab() {
     dialogSession.current += 1;
   }
 
+  /** Closing a dialog ends its session: a save still pending has no
+   * dialog left to state a failure in, so the failure is the page's. */
   function closeSourceDialogs(): void {
     setCreatingSource(false);
     setEditingSource(null);
     setDialogError(null);
+    dialogSession.current += 1;
   }
 
   function openCreateEntry(): void {
@@ -193,6 +196,7 @@ export function ExternalReferencesTab() {
     setCreatingEntry(false);
     setEditingEntry(null);
     setDialogError(null);
+    dialogSession.current += 1;
   }
 
   /** The template prefill: verbatim `{name}` substitution, kept only
@@ -218,6 +222,7 @@ export function ExternalReferencesTab() {
   function closeDeleteDialog(): void {
     setDeletingEntry(null);
     setDialogError(null);
+    dialogSession.current += 1;
   }
 
   /** Opens the deletion confirmation: a dialog of its own, with its

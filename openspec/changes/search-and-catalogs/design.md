@@ -84,6 +84,7 @@ Revised after DM review (2026-11-21), then after the DM answered the four open p
 - [Marker regex false negatives if the DM hand-writes variants] → the canonical marker is a structured convention; the inventory documents the exact matched forms rather than guessing variants.
 - [Query-time gap scan cost] → bounded by instance scale; revisit only if profiling says so (P5 audit restructure).
 - [Badge title-match false positives (two different records sharing a normalized name)] → exact normalized match only, source-labeled so ambiguity is visible; per-record manual override stays a parking-lot note if the DM hits a collision.
+- [Literal `$name` text reads as a reference on reopen] → known and parked (fourth review pass): the markdown serializer escapes a fixed character set through a private method of the pinned `@tiptap/markdown`, with no option to extend it, so a typed `$Goblin` (popup declined) or a backslash-escaped `\$Goblin` loses its escape, saves bare and tokenizes on reload — exactly as a literal `@slug` reads as a mention today. Amounts are safe (a digit never starts a token). Keeping a trigger literal needs an upstream escape hook or a serialization-only placeholder node; the DM decides whether the syntax owes a literal form at all, for both triggers.
 
 ## Migration Plan
 
