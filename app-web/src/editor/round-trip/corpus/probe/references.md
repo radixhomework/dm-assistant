@@ -13,3 +13,5 @@ Quoted names carry what the plain form cannot: $"3d6", $"Sac +1 (réserve)" and 
 Marked neighbours need no separator: **abc**$Goblin and $Goblin**s** stay glued.
 
 A quoted name ends on its quote: $"Magic Missile"-based.
+
+Literal \$Goblin and \$"Magic Missile" stay text alongside $Goblin and $"Magic Missile".

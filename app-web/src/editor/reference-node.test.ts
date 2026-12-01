@@ -62,6 +62,38 @@ describe("reference token plain form", () => {
   });
 });
 
+describe("literal dollar text", () => {
+  it("preserves escaped references alongside actual reference nodes", () => {
+    const markdown = String.raw`\$Goblin, \$"Épée courte", $Goblin and $"Épée courte".`;
+    const saved = parse(markdown);
+    expect(saved.markdown).toBe(markdown);
+    expect(parse(saved.markdown).names).toEqual(["Goblin", "Épée courte"]);
+  });
+
+  it("keeps an unaccepted typed reference as text after save and reopen", () => {
+    const editor = createRoundTripEditor();
+    try {
+      editor.commands.insertContentAt(1, { type: "text", text: "$Goblin" });
+      const saved = parse(editor.getMarkdown());
+      expect(saved.names).toEqual([]);
+      expect(saved.text).toBe("$Goblin");
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it("preserves Markdown formatting and dollar signs inside code and URLs", () => {
+    const markdown = '**\\$Goblin** and [\\$Goblin](https://example.com/$Goblin) and `$Goblin`.';
+    expect(parse(markdown).markdown).toBe(markdown);
+  });
+
+  it("keeps literal quoted text from consuming the next quoted reference", () => {
+    const markdown = String.raw`\$" followed by $"Épée courte".`;
+    expect(parse(markdown).markdown).toBe(markdown);
+    expect(parse(markdown).names).toEqual(["Épée courte"]);
+  });
+});
+
 describe("reference token quoted form", () => {
   it("reads the names the plain grammar cannot carry", () => {
     const parsed = parse('$"3d6" $"Sac +1 (réserve)" $"Épée courte".');

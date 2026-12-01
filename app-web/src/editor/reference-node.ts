@@ -1,6 +1,7 @@
 import Mention from "@tiptap/extension-mention";
 import { ReactNodeViewRenderer } from "@tiptap/react";
-import type { MarkdownToken } from "@tiptap/core";
+import type { JSONContent, MarkdownToken } from "@tiptap/core";
+import { Markdown } from "@tiptap/markdown";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { ReferenceTokenView } from "./reference-view.js";
@@ -42,6 +43,50 @@ const PLAIN_TOKEN = /^\$(\p{L}[\p{L}\p{N}-]*)/u;
 
 /** Quoted body: anything but a raw quote or a lone backslash. */
 const QUOTED_BODY = /^"((?:[^"\\]|\\.)*)"/;
+
+/** TipTap handles `\\$` on read but does not escape dollars in text on write. */
+export const ReferenceMarkdown = Markdown.extend({
+  onBeforeCreate(event) {
+    this.parent?.(event);
+    const manager = this.editor.markdown;
+    if (!manager) return;
+    const serialize = manager.serialize.bind(manager);
+
+    manager.serialize = (doc) => {
+      // Use a marker only in a copy of the text nodes. Passing backslashes
+      // directly to TipTap would escape those too. Keep reference nodes,
+      // code, and attributes (including link destinations) out of the pass.
+      const original = serialize(doc);
+      let marker = "\uE000\uE001";
+      for (let i = 0; original.includes(marker); i++) marker = `\uE000${i}\uE001`;
+      let hasMarkers = false;
+      function protect(node: JSONContent): JSONContent {
+        if (node.type === "codeBlock" || node.marks?.some((mark) => mark.type === "code")) {
+          return node;
+        }
+        if (node.type === "text" && node.text) {
+          const text = node.text.replace(/(?<![\p{L}\p{N}])\$(?="|\p{L})/gu, () => {
+            hasMarkers = true;
+            return marker;
+          });
+          return { ...node, text };
+        }
+        return node.content ? { ...node, content: node.content.map(protect) } : node;
+      }
+
+      const protectedDoc = protect(doc);
+      if (!hasMarkers) return original;
+      // Check quoted candidates after rendering: a closing quote can
+      // come from another text run or inline node in the same block.
+      return serialize(protectedDoc).split("\n\n").map((block) =>
+        block.replaceAll(marker, (_match, offset: number) => {
+          const end = offset + marker.length;
+          return block[end] === '"' && !QUOTED_BODY.test(block.slice(end)) ? "$" : String.raw`\$`;
+        }),
+      ).join("\n\n");
+    };
+  },
+});
 
 /** Text the plain form would absorb when it follows a token. */
 const MERGES_ON_THE_RIGHT = /^[\p{L}\p{N}-]/u;
