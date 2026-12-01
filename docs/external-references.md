@@ -116,3 +116,8 @@ trigger, reopening the reference autocompletion.
 A token is also kept apart from a word written against it — the
 editor inserts the space itself — so a name never absorbs its
 neighbours across a save.
+A dollar followed directly by a word is only ever a reference when it
+comes from the autocompletion or the panel. Typed as plain text — a
+price in dollars followed by a word, a variable name — and saved, it
+is kept literal (`\$Goblin` in the stored markdown) and
+reopens as the same text.

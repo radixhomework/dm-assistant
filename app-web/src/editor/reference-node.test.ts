@@ -243,3 +243,115 @@ describe("reference token separation", () => {
     expect(parse(markdown).names).toEqual(["Magic Missile"]);
   });
 });
+
+describe("literal dollar text in context", () => {
+  // Built by code: the tooling that writes this file halves backslashes.
+  const BS = String.fromCharCode(92);
+  const NL = String.fromCharCode(10);
+  const escaped = (name: string) => BS + "$" + name;
+  const text = (value: string) => ({ type: "text", text: value });
+  const bold = (value: string) => ({
+    type: "text",
+    marks: [{ type: "bold" }],
+    text: value,
+  });
+  const token = { type: "reference", attrs: { id: "Goblin", label: "Goblin" } };
+
+  /** Builds a document in the editor, as the DM would, and returns the
+   * markdown it saves. */
+  function savedBy(build: (editor: Editor) => void, from = ""): string {
+    const editor = createRoundTripEditor();
+    try {
+      editor.commands.setContent(from, { contentType: "markdown" });
+      build(editor);
+      return editor.getMarkdown();
+    } finally {
+      editor.destroy();
+    }
+  }
+
+  it("leaves amounts and glued triggers bare", () => {
+    const markdown = "$5, coût$x and abc$Goblin stay bare.";
+    const parsed = parse(markdown);
+    expect(parsed.markdown).toBe(markdown);
+    expect(parsed.names).toEqual([]);
+  });
+
+  it("escapes a typed trigger, which reopens as the same text", () => {
+    const markdown = savedBy((editor) =>
+      editor.commands.insertContentAt(1, text("Costs $Goblin today.")),
+    );
+    expect(markdown).toBe("Costs " + escaped("Goblin") + " today.");
+    const reopened = parse(markdown);
+    expect(reopened.names).toEqual([]);
+    expect(reopened.text).toBe("Costs $Goblin today.");
+    expect(reopened.markdown).toBe(markdown);
+  });
+
+  it("escapes inside a mark without breaking the mark", () => {
+    const markdown = savedBy((editor) =>
+      editor.commands.insertContentAt(1, bold("see $Goblin.")),
+    );
+    expect(markdown).toBe("**see " + escaped("Goblin") + ".**");
+    const reopened = parse(markdown);
+    expect(reopened.names).toEqual([]);
+    expect(reopened.markdown).toBe(markdown);
+  });
+
+  it("leaves code alone", () => {
+    const inline = "`$Goblin` stays code.";
+    expect(parse(inline).markdown).toBe(inline);
+    const block = ["```", "$Goblin stays code.", "```"].join(NL);
+    // A document ending in a block gains a closing blank line (the
+    // corpus harness normalizes it the same way).
+    expect(canonicalizeMarkdown(parse(block).markdown)).toBe(block + NL);
+  });
+
+  it("escapes a trigger right after a token, which stays a token", () => {
+    const markdown = savedBy((editor) =>
+      editor.commands.insertContentAt(1, [token, text("$Orc lair.")]),
+    );
+    expect(markdown).toBe("$Goblin" + escaped("Orc") + " lair.");
+    const reopened = parse(markdown);
+    expect(reopened.names).toEqual(["Goblin"]);
+    expect(reopened.markdown).toBe(markdown);
+  });
+
+  it("escapes a trigger right after a marked neighbour", () => {
+    const markdown = savedBy((editor) =>
+      editor.commands.insertContentAt(1, [bold("abc"), text("$Goblin lair.")]),
+    );
+    expect(markdown).toBe("**abc**" + escaped("Goblin") + " lair.");
+    const reopened = parse(markdown);
+    expect(reopened.names).toEqual([]);
+    expect(reopened.markdown).toBe(markdown);
+  });
+
+  it("keeps the escape in headings and list items", () => {
+    for (const markdown of ["## " + escaped("Goblin") + " lair", "- " + escaped("Goblin") + " lair"]) {
+      const parsed = parse(markdown);
+      expect(parsed.names).toEqual([]);
+      expect(canonicalizeMarkdown(parsed.markdown)).toBe(markdown + NL);
+    }
+  });
+
+  it("keeps a private-use character of the text, even the marker itself", () => {
+    // The two private-use characters the serializer uses as its marker.
+    const marker = String.fromCharCode(0xe000) + String.fromCharCode(0xe001);
+    const markdown = savedBy((editor) =>
+      editor.commands.insertContentAt(1, text(marker + " then $Goblin.")),
+    );
+    expect(markdown).toBe(marker + " then " + escaped("Goblin") + ".");
+    const reopened = parse(markdown);
+    expect(reopened.names).toEqual([]);
+    expect(reopened.text).toBe(marker + " then $Goblin.");
+  });
+
+  it("leaves an unterminated quoted trigger bare: it already reads as text", () => {
+    const markdown = savedBy((editor) =>
+      editor.commands.insertContentAt(1, text('$"unterminated stays.')),
+    );
+    expect(markdown).toBe('$"unterminated stays.');
+    expect(parse(markdown).names).toEqual([]);
+  });
+});
