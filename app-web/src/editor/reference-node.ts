@@ -57,8 +57,14 @@ export const ReferenceMarkdown = Markdown.extend({
       // directly to TipTap would escape those too. Keep reference nodes,
       // code, and attributes (including link destinations) out of the pass.
       const original = serialize(doc);
+      // The marker must not occur anywhere in the document: a marker
+      // already in the text moves the choice one step away.
       let marker = "\uE000\uE001";
-      for (let i = 0; original.includes(marker); i++) marker = `\uE000${i}\uE001`;
+      let step = 0;
+      while (original.includes(marker)) {
+        step += 1;
+        marker = `\uE000${step}\uE001`;
+      }
       let hasMarkers = false;
       function protect(node: JSONContent): JSONContent {
         if (node.type === "codeBlock" || node.marks?.some((mark) => mark.type === "code")) {
