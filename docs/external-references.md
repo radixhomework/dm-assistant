@@ -28,7 +28,10 @@ An administrator registers reference sources, each carrying:
   catalogue, the Reference channel and the record badges, without
   deleting them; re-enabling restores them.
 
-Sources are not deletable (entries reference them).
+Sources are not deletable (entries reference them). Importing into a
+disabled source is allowed — to stage an import — but its entries then
+stay out of every list, the admin list included; the picker and the
+import report say so.
 
 ## 2. Entries
 

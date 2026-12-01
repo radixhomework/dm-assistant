@@ -30,6 +30,10 @@ The application SHALL maintain a catalogue of external reference entries, each c
 - **WHEN** the catalogue is listed (admin view or Reference channel)
 - **THEN** entries are grouped by source, then by kind, alphabetically
 
+#### Scenario: Import into a disabled source says where the entries went
+- **WHEN** an administrator imports entries into a disabled source
+- **THEN** the entries are stored, the import report states that they stay hidden from every list until the source is enabled, the picker names the source as disabled, and the entries list says it leaves out such sources
+
 #### Scenario: Purge removes a source's entries after confirmation
 - **WHEN** an administrator opens the purge for the source "AideDD Sorts", previews its entries, selects all and confirms
 - **THEN** every selected entry is deleted in one transaction and the report states the removed entries

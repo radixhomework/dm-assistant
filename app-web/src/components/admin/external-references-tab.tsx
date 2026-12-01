@@ -51,6 +51,9 @@ export function ExternalReferencesTab() {
   const [pageError, setPageError] = useState<string | null>(null);
   const [report, setReport] = useState<string | null>(null);
   const [importReport, setImportReport] = useState<RefImportReport | null>(null);
+  // The report names the source the import landed in: a disabled one
+  // keeps its entries out of every list.
+  const [importReportOf, setImportReportOf] = useState<ExternalSourceView | null>(null);
   // One number per dialog opening. A save that completes late must close
   // the dialog that submitted it, never a draft opened meanwhile.
   const dialogSession = useRef(0);
@@ -214,6 +217,15 @@ export function ExternalReferencesTab() {
     setEntryUrl(resolveUrlTemplate(template, name));
   }
 
+  /** A source's label in a picker. Importing into or purging a disabled
+   * source is allowed — staging an import, retiring its entries — but
+   * its entries stay out of every list: the picker says so. */
+  function sourceLabel(source: ExternalSourceView): string {
+    return source.enabled
+      ? source.name
+      : t("admin.externalRefs.disabledOption", { name: source.name });
+  }
+
   /** True while the dialog that submitted is still the open one. */
   function isCurrentDialog(session: number): boolean {
     return dialogSession.current === session;
@@ -275,6 +287,7 @@ export function ExternalReferencesTab() {
     [entries.data],
   );
   const enabledSources = (sources.data ?? []).filter((source) => source.enabled);
+  const hasDisabledSource = (sources.data ?? []).some((source) => !source.enabled);
 
   return (
     <section>
@@ -373,6 +386,11 @@ export function ExternalReferencesTab() {
           {t("admin.externalRefs.createEntry")}
         </button>
       </div>
+      {hasDisabledSource && (
+        <p className="mt-2 text-sm text-muted">
+          {t("admin.externalRefs.hiddenDisabledEntries")}
+        </p>
+      )}
       {entries.isPending && (
         <p className="mt-3 text-sm text-muted">{t("common.loading")}</p>
       )}
@@ -456,12 +474,14 @@ export function ExternalReferencesTab() {
         onSubmit={(event) => {
           event.preventDefault();
           if (!importSourceId || !importFile) return;
+          const target = (sources.data ?? []).find((source) => source.id === importSourceId);
           setBusy(true);
           setPageError(null);
           setImportReport(null);
           void importExternalRefs(importSourceId, importFile)
             .then((result) => {
               setImportReport(result);
+              setImportReportOf(target ?? null);
               return invalidate();
             })
             .catch((importError: unknown) => {
@@ -482,7 +502,7 @@ export function ExternalReferencesTab() {
             <option value="">—</option>
             {(sources.data ?? []).map((source) => (
               <option key={source.id} value={source.id}>
-                {source.name}
+                {sourceLabel(source)}
               </option>
             ))}
           </select>
@@ -542,6 +562,11 @@ export function ExternalReferencesTab() {
                 .map((skip) => `${skip.name} (${t("admin.externalRefs.skipInvalid")})`)
                 .join(", ")}`}
           </p>
+          {importReportOf?.enabled === false && (
+            <p className="mt-2 text-radish">
+              {t("admin.externalRefs.importIntoDisabled", { name: importReportOf.name })}
+            </p>
+          )}
         </div>
       )}
 
@@ -590,7 +615,7 @@ export function ExternalReferencesTab() {
             <option value="">—</option>
             {(sources.data ?? []).map((source) => (
               <option key={source.id} value={source.id}>
-                {source.name}
+                {sourceLabel(source)}
               </option>
             ))}
           </select>

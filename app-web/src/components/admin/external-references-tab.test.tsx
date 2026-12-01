@@ -384,4 +384,48 @@ describe("ExternalReferencesTab — deletion and import", () => {
     expect((form.get("file") as File).name).toBe("refs.json");
     expect(form.get("sourceId")).toBe(TOOLS.id);
   });
+
+  it("says it when an import lands in a disabled source, whose entries stay hidden", async () => {
+    const aide = { kind: "spell", name: "Aide", url: "https://x.example/aide" };
+    stubApi({ "POST /api/admin/external-refs/import": () => ok({ created: [aide], updated: [], skipped: [] }) });
+    await renderTab();
+    // The picker names the disabled source as such, and the entries
+    // list says it leaves out the entries of such sources.
+    const picker = screen.getByLabelText("Target source") as HTMLSelectElement;
+    expect(
+      [...picker.options].find((option) => option.value === DISABLED.id)?.textContent,
+    ).toBe("retired.example — disabled");
+    expect(
+      screen.getByText(
+        "Entries of a disabled source are not listed here — enable their source to see them.",
+      ),
+    ).toBeDefined();
+    fireEvent.change(picker, { target: { value: DISABLED.id } });
+    fireEvent.change(screen.getByLabelText("Choose a JSON file"), {
+      target: { files: [new File([JSON.stringify([aide])], "refs.json", { type: "application/json" })] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await vi.waitFor(() => expect(screen.getByText(/Created: 1 — Aide/)).toBeDefined());
+    // The success report does not leave the empty list below a surprise.
+    expect(
+      screen.getByText(
+        "« retired.example » is disabled: its entries stay hidden from the lists, the reference panel and the badges until you enable it.",
+      ),
+    ).toBeDefined();
+  });
+
+  it("says nothing about disabled sources when every source is enabled", async () => {
+    stubApi({}, [AIDEDD, TOOLS]);
+    renderWithProviders(<ExternalReferencesTab />, { client: noRetry() });
+    await vi.waitFor(() =>
+      expect(screen.getAllByRole("button", { name: "Disable" })).toHaveLength(2),
+    );
+    expect(screen.queryByText(/not listed here/)).toBeNull();
+    const picker = screen.getByLabelText("Target source") as HTMLSelectElement;
+    expect([...picker.options].map((option) => option.textContent)).toEqual([
+      "—",
+      "aidedd.org",
+      "5e.tools",
+    ]);
+  });
 });

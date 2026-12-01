@@ -359,7 +359,10 @@
       "purgeReport": "{{deleted}} supprimée(s).",
       "purgeRemoved": "Supprimées : {{list}}",
       "sourcesLoadError": "Impossible de charger les sources de références.",
-      "entriesLoadError": "Impossible de charger les entrées."
+      "entriesLoadError": "Impossible de charger les entrées.",
+      "disabledOption": "{{name}} — désactivée",
+      "hiddenDisabledEntries": "Les entrées d'une source désactivée ne sont pas listées ici — réactivez leur source pour les voir.",
+      "importIntoDisabled": "« {{name}} » est désactivée : ses entrées restent absentes des listes, du panneau de référence et des badges tant que vous ne la réactivez pas."
     },
     "sources": {
       "title": "Sources de données",

@@ -359,7 +359,10 @@
       "purgeReport": "{{deleted}} deleted.",
       "purgeRemoved": "Removed: {{list}}",
       "sourcesLoadError": "The reference sources could not be loaded.",
-      "entriesLoadError": "The entries could not be loaded."
+      "entriesLoadError": "The entries could not be loaded.",
+      "disabledOption": "{{name}} — disabled",
+      "hiddenDisabledEntries": "Entries of a disabled source are not listed here — enable their source to see them.",
+      "importIntoDisabled": "« {{name}} » is disabled: its entries stay hidden from the lists, the reference panel and the badges until you enable it."
     },
     "sources": {
       "title": "Data sources",
