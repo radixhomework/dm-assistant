@@ -97,7 +97,7 @@ Three incremental migrations, one per consuming round (branches merge to main ro
 | R1 | `feat/search-foundations` | 1, 2, 9 | Accent-insensitive search works end to end |
 | R2 | `feat/record-tags` | 3, 10 | Tag lifecycle complete for DMs |
 | R3 | `feat/catalog-sources-import` | 4, 5, 8.1–8.2, 11 | Catalogs populated via the UI, provenance badges, attribution |
-| R4 | `feat/external-references` | 7, 8.3, 12 | Deep-link catalogue, badges, Reference channel |
+| R4 | `feat/external-references` | 7, 8.3–8.4, 12 | Deep-link catalogue, badges, Reference channel, `$name` tokens |
 | R5 | `feat/gap-inventory` | 6, 13, 14 | Phase exit-criteria walkthrough → change archived |
 
 The OpenSpec change stays open across rounds; tasks are checked off as rounds merge, and the archive (spec sync included) runs after R5.
