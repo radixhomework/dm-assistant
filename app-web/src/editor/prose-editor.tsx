@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  BookOpen,
   CalendarDays,
   Dices,
   Feather,
@@ -16,6 +17,7 @@ import type { Entity } from "../types.js";
 import { recordRoute } from "../urls.js";
 import { buildExtensions } from "./extensions.js";
 import { DatePickerPanel } from "./date-picker.js";
+import { ReferencePanel } from "./reference-panel.js";
 import { useCalendarDefinition } from "../calendar/use-calendar.js";
 
 const toolButton =
@@ -144,6 +146,9 @@ export function ProseEditor({
   const [renderTick, setRenderTick] = useState(0);
   // The prose date picker anchors on the toolbar button that opened it.
   const [datePicker, setDatePicker] = useState<{ x: number; y: number } | null>(null);
+  // The Reference channel: lookup-only panel over the deep-link
+  // catalogue — activating an entry never inserts into the content.
+  const [referencePanel, setReferencePanel] = useState(false);
   const editor = useEditor({
     extensions: buildExtensions(),
     content: markdown,
@@ -336,8 +341,30 @@ export function ProseEditor({
               title={t("editor.develop")}
               action={() => insertHighlightBlock(editor, "develop")}
             />
+            <IconToolButton
+              icon={BookOpen}
+              label={t("editor.reference")}
+              title={t("editor.reference")}
+              action={() => setReferencePanel((open) => !open)}
+            />
           </div>
         </>
+      )}
+      {referencePanel && (
+        <ReferencePanel
+          onClose={() => setReferencePanel(false)}
+          onInsert={(entry) => {
+            editor
+              ?.chain()
+              .focus()
+              .insertContent({
+                type: "reference",
+                attrs: { id: entry.name, label: entry.name },
+              })
+              .run();
+            setReferencePanel(false);
+          }}
+        />
       )}
       <EditorContent
         editor={editor}

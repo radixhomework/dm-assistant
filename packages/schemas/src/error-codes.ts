@@ -22,5 +22,8 @@ export const errorCodes = [
   "import_url_disabled",
   "import_url_refused",
   "import_endpoint_unreachable",
+  // External references (deep-link catalogue): registry invariants.
+  // The bulk import reuses import_invalid_payload for an unusable file.
+  "external_source_name_taken",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];

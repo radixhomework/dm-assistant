@@ -1,4 +1,4 @@
-Implementation rounds — one branch per round, merged to main at round end (branches live days, not the whole phase): **R1** `feat/search-foundations` = groups 1, 2, 9 · **R2** `feat/record-tags` = groups 3, 10 · **R3** `feat/catalog-sources-import` = groups 4, 5, 8.1–8.2, 11 · **R4** `feat/external-references` = groups 7, 8.3, 12 · **R5** `feat/gap-inventory` = groups 6, 13, 14. Each round ships its own migration and keeps main deployable; the change is archived after R5.
+Implementation rounds — one branch per round, merged to main at round end (branches live days, not the whole phase): **R1** `feat/search-foundations` = groups 1, 2, 9 · **R2** `feat/record-tags` = groups 3, 10 · **R3** `feat/catalog-sources-import` = groups 4, 5, 8.1–8.2, 11 · **R4** `feat/external-references` = groups 7, 8.3–8.4, 12 (7.4, 8.4, 12.3–12.4 added by the DM feedback of 2026-11-29) · **R5** `feat/gap-inventory` = groups 6, 13, 14. Each round ships its own migration and keeps main deployable; the change is archived after R5.
 
 ## 1. Database and shared foundation
 
@@ -48,15 +48,17 @@ Implementation rounds — one branch per round, merged to main at round end (bra
 
 ## 7. External references backend
 
-- [ ] 7.1 Drizzle migration (round 4): create `external_sources` and `external_refs` (ARCHITECTURE §5 shape) — verify with a migration test on a fresh database
-- [ ] 7.2 Sources + entries service and endpoints: source CRUD (admin), entry CRUD (admin) with URL-template prefill, bulk JSON import per source (update same-kind+name, create otherwise, never delete, report), DM-wide read endpoint (list/search with source, kind, name filters; disabled sources excluded) — controller and service tests for each rule
-- [ ] 7.3 Reference-entry JSON schema in `packages/schemas` + badge-matching service (accent/case-insensitive exact title match) — unit tests for matching, disabled-source exclusion and the import format; `docs/external-references.md` documents the format
+- [x] 7.1 Drizzle migration (round 4): create `external_sources` and `external_refs` (ARCHITECTURE §5 shape) — verify with a migration test on a fresh database
+- [x] 7.2 Sources + entries service and endpoints: source CRUD (admin), entry CRUD (admin) with URL-template prefill, bulk JSON import per source (update same-kind+name, create otherwise, never delete, report), DM-wide read endpoint (list/search with source, kind, name filters; disabled sources excluded) — controller and service tests for each rule
+- [x] 7.3 Reference-entry JSON schema in `packages/schemas` + badge-matching service (accent/case-insensitive exact title match) — unit tests for matching, disabled-source exclusion and the import format; `docs/external-references.md` documents the format
+- [x] 7.4 Purge flow per source (DM feedback 2026-11-29, mirrors the catalog purge): service preview/confirm (list the source's entries, one-transaction deletion of the accepted ids, report), admin endpoints — service and controller tests for the preview classes, the transactional confirm and the never-touch-other-sources guarantee
 
 ## 8. Admin panel tabs
 
 - [x] 8.1 Reorganize AdminPage into tabs — Users, Instance, Calendar, Import catalogs, External references, Tags — with client-side tab navigation on the admin route, admin gating unchanged — component tests for tab rendering, access denial for `dm` accounts and content preservation
 - [x] 8.2 Tags tab: inventory view (tag, count, records linking to their pages) + rename and merge actions with confirmation and touched-record report — component tests for the view, the actions and the admin-only gating
-- [ ] 8.3 External references tab: sources management (create/edit/disable with URL template) and entries management (create with template prefill, edit, delete, bulk JSON import with report) — component tests for the CRUD flows and the import report
+- [x] 8.3 External references tab: sources management (create/edit/disable with URL template) and entries management (create with template prefill, edit, delete, bulk JSON import with report) — component tests for the CRUD flows and the import report
+- [x] 8.4 Purge section in the External references tab: source picker, preview list with per-entry checkboxes and select-all, confirm + removed-entries report — component tests for the preview, the select-all behavior and the confirm flow
 
 ## 9. Search UI
 
@@ -84,8 +86,10 @@ Implementation rounds — one branch per round, merged to main at round end (bra
 
 ## 12. External references UI
 
-- [ ] 12.1 Reference badges on record sheets (source-labeled, accent-insensitive title match, new-tab links, none when no match) — component tests for the match, the accent case and the empty case
-- [ ] 12.2 Reference button in the editor toolbar opening the lookup panel (search + source/kind filters, links open in a new tab, nothing inserted into content) — component tests for opening, filtering and the lookup-only behavior
+- [x] 12.1 Reference badges and the per-sheet read they ride on: badges on record sheets (source-labeled, accent-insensitive title match served by the backend, new-tab links, none when no match) — component tests for the match, the accent case and the empty case
+- [x] 12.2 Reference button in the editor toolbar opening the lookup panel (search + source/kind filters, links open in a new tab) — component tests for opening, filtering and the lookup behavior
+- [x] 12.3 `$name` reference tokens (DM feedback 2026-11-29): TipTap `$`-trigger suggestion over the DM-wide read (accent-insensitive), token node carrying the entry name (sources may rename; every matching enabled entry renders as a source-labeled link, mirroring the badges), readonly render resolving the URL from the catalogue (marked plain text when unmatched), markdown round-trip corpus entry — component tests for insertion, render and the unavailable-entry case; round-trip test on the corpus
+- [x] 12.4 Reference panel insert action: each entry offers open-link and insert-at-caret — component test for the insert action writing the token and never external content
 
 ## 13. Gap inventory UI
 
@@ -95,4 +99,4 @@ Implementation rounds — one branch per round, merged to main at round end (bra
 ## 14. Integration verification
 
 - [ ] 14.1 Full suite green: backend tests, web tests, build checks — `pnpm test` and CI green
-- [ ] 14.2 Phase exit criteria walkthrough on a dev instance: accent-insensitive search (`ecole` → `École`), an Open5e endpoint import populates the catalogs with named-source badges and read-only sheets (preview identifies overwrites, select-all works), tag edit/filter/browse + admin rename/merge, a reference import produces badges on matching sheets and the Reference panel opens from the editor, inventory lists a marker and clears after the DM edits it
+- [ ] 14.2 Phase exit criteria walkthrough on a dev instance: accent-insensitive search (`ecole` → `École`), an Open5e file import populates the catalogs with named-source badges and read-only sheets (preview identifies overwrites, select-all works), tag edit/filter/browse + admin rename/merge, a reference import produces badges on matching sheets, the Reference panel opens from the editor, a `$name` token inserted from the `$` trigger renders as a link and survives a save and reload, inventory lists a marker and clears after the DM edits it

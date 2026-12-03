@@ -239,6 +239,29 @@ body {
   text-decoration: line-through wavy;
 }
 
+/* Reference tokens ($name, external-references): the editable editor
+ * shows the $name chip; the reading view renders source-labeled links
+ * resolved from the catalogue. Unmatched tokens keep the $ marker with
+ * the dead-link style (visible, never a dead URL). */
+.prose-editor .reference-token,
+.prose-render .reference-token {
+  color: #4d5947;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.reference-token a,
+.reference-token-link {
+  color: #4d5947;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.reference-token.dead-link {
+  color: #8a5e61;
+  text-decoration: line-through wavy;
+}
+
 /* Reading view: template fields + rendered body */
 .record-read-fields {
   display: flex;

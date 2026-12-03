@@ -78,6 +78,13 @@
       "when": 1795766400000,
       "tag": "0010_catalog_sources",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795960316134,
+      "tag": "0011_external_refs",
+      "breakpoints": true
     }
   ]
 }

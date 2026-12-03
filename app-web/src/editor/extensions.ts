@@ -1,13 +1,14 @@
 import { type AnyExtension } from "@tiptap/core";
 import Image from "@tiptap/extension-image";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
-import { Markdown } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
 import { AttentionPoint, DevelopBlock, ParaphraseBlock } from "./typed-blocks.js";
 import { CalendarDateNode } from "./date-node.js";
 import { DiceNode } from "./dice-node.js";
 import { RecordMention } from "./mention-node.js";
 import { mentionSuggestion } from "./mention-suggestion.js";
+import { ReferenceMarkdown, ReferenceToken } from "./reference-node.js";
+import { referenceSuggestion } from "./reference-suggestion.js";
 
 /**
  * The single source of truth for the editor's extension set: the mounted
@@ -16,7 +17,7 @@ import { mentionSuggestion } from "./mention-suggestion.js";
  */
 export function buildExtensions(): AnyExtension[] {
   return [
-    Markdown,
+    ReferenceMarkdown,
     StarterKit.configure({
       // No silent autolinking: emails stay plain text (the mention word-start
       // rule already keeps them out of mentions); markdown autolinks <url>
@@ -30,6 +31,7 @@ export function buildExtensions(): AnyExtension[] {
     Image,
     AttentionPoint,
     RecordMention.configure({ suggestion: mentionSuggestion }),
+    ReferenceToken.configure({ suggestion: referenceSuggestion }),
     ParaphraseBlock,
     DevelopBlock,
     DiceNode,

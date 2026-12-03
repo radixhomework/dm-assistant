@@ -78,6 +78,41 @@ export const catalogSources = pgTable("catalog_sources", {
   disabledAt: timestamp("disabled_at", { withTimezone: true }),
 });
 
+/**
+ * External reference sources (external-references capability): the
+ * deep-link sites (aidedd.org, 5e.tools…) an administrator registers,
+ * each with an optional URL template carrying a `{name}` placeholder
+ * used to prefill manual additions. Deliberately independent from
+ * `catalog_sources` — provenance and deep-link sites have different
+ * lifecycles. Disabling hides a source's entries from the catalogue,
+ * the Reference channel and the badges without deleting them;
+ * re-enabling restores them. Sources are not deletable (entries
+ * reference them).
+ */
+export const externalSources = pgTable("external_sources", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  name: text("name").notNull().unique(),
+  urlTemplate: text("url_template"),
+  enabled: boolean("enabled").notNull().default(true),
+});
+
+/**
+ * External reference entries: one deep link per (source, kind, name) —
+ * kind is a free value normalized like tags (monster, spell, item…),
+ * name is stored verbatim and matched accent/case-insensitively against
+ * record titles at render time. Links only — no content is copied from
+ * the external sites (GOVERNANCE §4).
+ */
+export const externalRefs = pgTable("external_refs", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  sourceId: uuid("source_id")
+    .notNull()
+    .references(() => externalSources.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),
+  name: text("name").notNull(),
+  url: text("url").notNull(),
+}, (t) => [uniqueIndex("external_refs_entry_uq").on(t.sourceId, t.kind, t.name)]);
+
 export const entities = pgTable("entities", {
   id: uuid("id").defaultRandom().primaryKey(),
   slug: text("slug").notNull().unique(),
