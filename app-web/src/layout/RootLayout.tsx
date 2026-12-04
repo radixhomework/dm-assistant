@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import {
   BookOpen,
   CalendarDays,
+  FileQuestion,
   LogOut,
   Menu,
   Search,
@@ -16,6 +17,7 @@ import {
 import { AppSidebar } from "../components/app-sidebar.js";
 import { CampaignSidebar } from "../components/campaign-sidebar.js";
 import { fetchBootstrapState, fetchMe, logout } from "../api/auth.js";
+import { fetchGaps } from "../api/gaps.js";
 
 const navItemClass = (active: boolean) =>
   `flex items-center gap-1.5 font-display text-xl px-3 py-1 rounded-md transition-colors duration-200 ${
@@ -52,6 +54,17 @@ export function RootLayout() {
     retry: false,
   });
   const worldName = bootstrap.data?.worldName ?? null;
+
+  // The pending gap count the header entry carries. The header stays
+  // mounted across pages, so the count follows record writes through
+  // explicit invalidation (see invalidateGapInventory), not remounts.
+  const gaps = useQuery({
+    queryKey: ["gaps"],
+    queryFn: () => fetchGaps(),
+    enabled: user !== undefined && !isSetupOrLogin,
+    retry: false,
+  });
+  const gapCount = gaps.data?.markerCount ?? 0;
 
   // Tab title: white-labeled with the world name; record pages override
   // with their own title (RecordEditPage). The record shapes mirror the
@@ -161,6 +174,27 @@ export function RootLayout() {
               </nav>
               {user && (
                 <div className="ml-auto flex items-center gap-1.5">
+                  {/* The gap inventory stays one click away from every page,
+                   * campaigns included; the count shows only when something
+                   * is pending, so a clean world keeps a quiet header. */}
+                  <Link
+                    to="/gaps"
+                    aria-label={
+                      gapCount > 0 ? t("gaps.count", { count: gapCount }) : t("gaps.title")
+                    }
+                    title={gapCount > 0 ? t("gaps.count", { count: gapCount }) : t("gaps.title")}
+                    className={iconNavClass(pathname === "/gaps")}
+                  >
+                    <FileQuestion className="size-5" aria-hidden />
+                    {gapCount > 0 && (
+                      <span
+                        aria-hidden
+                        className="rounded-full bg-accent px-1.5 text-xs font-semibold leading-4 text-background tabular-nums"
+                      >
+                        {gapCount}
+                      </span>
+                    )}
+                  </Link>
                   <Link
                     to="/search"
                     aria-label={t("nav.search")}

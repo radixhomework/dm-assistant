@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/client.js";
+import { invalidateGapInventory } from "../../api/gaps.js";
 import {
   confirmImport,
   confirmPurge,
@@ -120,6 +121,7 @@ export function ImportCatalogsTab() {
       setAccepted(new Set());
       setFile(null);
       await queryClient.invalidateQueries({ queryKey: ["records-all"] });
+      await invalidateGapInventory();
     } catch (confirmError) {
       const code = confirmError instanceof ApiError ? confirmError.code : undefined;
       setError(translateError(code, confirmError instanceof Error ? confirmError.message : String(confirmError)));
@@ -178,6 +180,7 @@ export function ImportCatalogsTab() {
       setPurgeItems(null);
       setPurgeAccepted(new Set());
       await queryClient.invalidateQueries({ queryKey: ["records-all"] });
+      await invalidateGapInventory();
     } catch (purgeConfirmError) {
       const code = purgeConfirmError instanceof ApiError ? purgeConfirmError.code : undefined;
       setPurgeError(translateError(code, purgeConfirmError instanceof Error ? purgeConfirmError.message : String(purgeConfirmError)));

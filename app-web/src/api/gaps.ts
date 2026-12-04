@@ -1,4 +1,5 @@
 import { api } from "./client.js";
+import { queryClient } from "../query-client.js";
 
 /** One pending marker: the field key (rendered through the `fields.*`
  * labels) and the note after the colon, empty for a bare marker. */
@@ -17,6 +18,16 @@ export type GapInventory = {
   recordCount: number;
   markerCount: number;
 };
+
+/**
+ * Marks the inventory cache stale: the client disables focus refetching,
+ * so every write that can add or remove a marker (record save, record
+ * deletion, catalog import and purge) calls this — the header's pending
+ * count must follow the DM's edits without a page reload.
+ */
+export function invalidateGapInventory() {
+  return queryClient.invalidateQueries({ queryKey: ["gaps"] });
+}
 
 /** The pending `[TO BE SPECIFIED]` inventory, grouped by record. */
 export async function fetchGaps(params: { type?: string } = {}): Promise<GapInventory> {

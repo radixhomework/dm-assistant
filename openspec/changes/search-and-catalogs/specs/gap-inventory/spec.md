@@ -35,11 +35,19 @@ The application SHALL expose an authenticated inventory endpoint returning the p
 - **THEN** the response is a successful empty inventory with zero counts
 
 ### Requirement: Gap inventory page
-The Lore page SHALL link to an inventory page showing the pending marker count; the page SHALL list the pending markers grouped by record, each entry linking to the record's reading view, and SHALL offer the type filter. Resolving a gap is the DM's edit — the page offers no resolution action and the application never completes a marked field. The inventory page SHALL NOT alter the sidebar contract of the shell.
+The Lore page SHALL link to an inventory page showing the pending marker count. The shell header SHALL also offer an entry to the inventory page, beside the search entry, so the inventory stays reachable from every page (campaigns included); this entry SHALL show the pending marker count, and the count shown by either entry SHALL follow the DM's saves and deletions without a page reload. The page SHALL list the pending markers grouped by record, each entry linking to the record's reading view, and SHALL offer the type filter. Resolving a gap is the DM's edit — the page offers no resolution action and the application never completes a marked field. The inventory page SHALL NOT alter the sidebar contract of the shell.
 
 #### Scenario: Inventory reachable from the Lore page
 - **WHEN** the DM activates the inventory link on the Lore page
 - **THEN** the inventory page opens listing the pending markers grouped by record
+
+#### Scenario: Inventory reachable from any page through the header
+- **WHEN** the DM is on a campaign page and activates the header's inventory entry
+- **THEN** the inventory page opens listing the pending markers grouped by record
+
+#### Scenario: The pending count follows saves
+- **WHEN** the DM removes a marker from a record and saves
+- **THEN** the pending count shown by the header entry updates without a page reload
 
 #### Scenario: Entries lead to records
 - **WHEN** the DM activates an inventory entry

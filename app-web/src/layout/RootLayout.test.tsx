@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient } from "@tanstack/react-query";
 import { fireEvent, screen } from "@testing-library/react";
 import { RootLayout } from "./RootLayout";
 import { renderWithProviders } from "../testing/render.js";
@@ -30,10 +31,22 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
   };
 });
 
-function mockSession(role: "admin" | "dm" | null) {
+/** `pendingGaps` drives the header entry's count; a function lets a
+ * test change it mid-flight to simulate a save. */
+function mockSession(
+  role: "admin" | "dm" | null,
+  pendingGaps: number | (() => number) = 0,
+) {
+  const gapCount = typeof pendingGaps === "function" ? pendingGaps : () => pendingGaps;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string) => {
+      if (input === "/api/gaps") {
+        return {
+          ok: true,
+          json: async () => ({ records: [], recordCount: 0, markerCount: gapCount() }),
+        };
+      }
       if (input === "/api/auth/me") {
         return {
           ok: true,
@@ -111,6 +124,36 @@ describe("RootLayout navigation", () => {
       expect(screen.getByRole("button", { name: "Log out" })).toBeDefined();
       expect(screen.queryByText("DM")).toBeNull();
     });
+  });
+
+  it("shows the gap inventory entry in the header with the pending count", async () => {
+    mockSession("admin", 3);
+    renderWithProviders(<RootLayout />);
+    const entry = await screen.findByRole("link", { name: "3 pending gaps" });
+    // The count reads as a badge beside the icon, not as a second name.
+    expect(entry.textContent).toBe("3");
+  });
+
+  it("keeps the header gap entry quiet when nothing is pending", async () => {
+    mockSession("admin", 0);
+    renderWithProviders(<RootLayout />);
+    const entry = await screen.findByRole("link", { name: "To be specified" });
+    expect(entry.textContent).toBe("");
+  });
+
+  it("updates the header gap count when the inventory cache is invalidated", async () => {
+    let pending = 2;
+    mockSession("admin", () => pending);
+    const client = new QueryClient();
+    renderWithProviders(<RootLayout />, { client });
+    await screen.findByRole("link", { name: "2 pending gaps" });
+    // The DM resolves a marker and saves: the save invalidates the
+    // inventory, the header refetches without a page reload.
+    pending = 1;
+    await client.invalidateQueries({ queryKey: ["gaps"] });
+    await vi.waitFor(() =>
+      expect(screen.getByRole("link", { name: "1 pending gap" })).toBeDefined(),
+    );
   });
 
   it("hides the Admin section for a dm", () => {

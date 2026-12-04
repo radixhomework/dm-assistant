@@ -434,6 +434,7 @@ function RecordPage(props: {
       // inventory must not show a stale list next session (staleTime
       // Infinity keeps it until invalidated).
       await queryClient.invalidateQueries({ queryKey: ["tags"] });
+      await queryClient.invalidateQueries({ queryKey: ["gaps"] });
       await invalidateCampaignTree();
       setMode("read");
     } catch (saveError) {
@@ -449,6 +450,7 @@ function RecordPage(props: {
     setError(null);
     try {
       await api(`/api/records/${props.id}`, { method: "DELETE" });
+      await queryClient.invalidateQueries({ queryKey: ["gaps"] });
       await invalidateCampaignTree();
       void navigate({
         to: props.afterDeleteTo.to,

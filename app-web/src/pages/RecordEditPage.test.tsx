@@ -3,6 +3,7 @@ import { fireEvent, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { ChapterRecordPage, LoreRecordPage } from "./RecordEditPage";
 import { searchFlagTrue } from "../router/search-flag.js";
+import { QueryClient } from "@tanstack/react-query";
 import { renderWithProviders } from "../testing/render.js";
 
 // Mutable search state the mocked router hook exposes; tests set the edit
@@ -134,6 +135,27 @@ describe("RecordEditPage", () => {
     if (!form) throw new Error("form missing");
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await vi.waitFor(() => expect(screen.getByText("Saved.")).toBeDefined());
+  });
+
+  it("marks the gap inventory stale after a save so the pending count follows", async () => {
+    // The page invalidates through the provider's client.
+    const client = new QueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries").mockResolvedValue(undefined);
+    try {
+      renderWithProviders(<LoreRecordPage />, { client });
+      await vi.waitFor(() =>
+        expect(screen.getByText("City of Glass")).toBeDefined(),
+      );
+      screen.getByRole("button", { name: "Edit" }).click();
+      await vi.waitFor(() => expect(document.querySelector("form")).not.toBeNull());
+      const form = document.querySelector("form");
+      if (!form) throw new Error("form missing");
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await vi.waitFor(() => expect(screen.getByText("Saved.")).toBeDefined());
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["gaps"] });
+    } finally {
+      invalidate.mockRestore();
+    }
   });
 
   it("opens in reading mode by default", async () => {
