@@ -1,12 +1,13 @@
 name: CI
 
 on:
-  # Feature branches run the same pipeline: the PR gate polls these
-  # runs, and a push-only-main trigger would leave the branch checks
-  # empty until the PR opens on main.
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
+    # ready_for_review picks the run back up when a draft is marked
+    # ready; drafts firing opened/synchronize are skipped at the job
+    # level below.
+    types: [opened, synchronize, reopened, ready_for_review]
 
 # Least privilege (CodeQL actions/missing-workflow-permissions): the
 # pipeline only reads the repository — no token write anywhere.
@@ -15,6 +16,9 @@ permissions:
 
 jobs:
   ci:
+    # Draft PRs don't burn runner minutes: a skipped job still satisfies
+    # the required-check gate, and ready_for_review reruns it.
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     services:
       postgres:
