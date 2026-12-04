@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { resetTables, testDb } from "../testing/test-db.js";
+import { resetTables, seedInternalSource, testDb } from "../testing/test-db.js";
 import { EntitiesService } from "../entities/entities.service.js";
 import { RelationshipsService } from "../relationships/relationships.service.js";
 import { CatalogSourcesService } from "../catalog-sources/sources.service.js";
@@ -13,8 +13,15 @@ describe("AuditService.inventory", () => {
   );
   const auditService = new AuditService(testDb);
 
-  beforeAll(resetTables);
-  beforeEach(resetTables);
+  // Catalog-type records bind the seeded built-in Internal source.
+  beforeAll(async () => {
+    await resetTables();
+    await seedInternalSource();
+  });
+  beforeEach(async () => {
+    await resetTables();
+    await seedInternalSource();
+  });
 
   async function createRecord(input: {
     slug: string;
@@ -77,7 +84,10 @@ describe("AuditService.inventory", () => {
       type: "places",
       fields: {
         public_description: "A [TO BE SPECIFIEDX] typo and a [to be specified] variant.",
-        place_type: "[TO BE SPECIFIED: an enum value is not prose]",
+        // population accepts any string but is not a text field: the
+        // marker-looking value stays stored, never inventoried.
+        population: "[TO BE SPECIFIED: a numeric string is not prose]",
+        place_type: "city",
       },
     });
 
@@ -95,7 +105,7 @@ describe("AuditService.inventory", () => {
       type: "places",
       fields: {
         public_description: "[TO BE SPECIFIED: map]",
-        dm_summary: "[TO BE SPECIFIED]",
+        private_description: "[TO BE SPECIFIED]",
       },
     });
     await createRecord({
