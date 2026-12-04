@@ -43,8 +43,8 @@ Implementation rounds — one branch per round, merged to main at round end (bra
 
 ## 6. Gap inventory backend
 
-- [ ] 6.1 Marker detection service in `app/src/audit/` (case-sensitive regex `\[TO BE SPECIFIED(?::[^\]]*)?\]` over prose/short-text values, reuse of the extraction helper) with unit tests for annotated, bare and non-marker bracketed text
-- [ ] 6.2 Inventory endpoint `GET /api/gaps?type=` returning markers grouped by record with field label, note and counts — controller tests for grouping, type filter and empty inventory
+- [x] 6.1 Marker detection service in `app/src/audit/` (case-sensitive regex `\[TO BE SPECIFIED(?::[^\]]*)?\]` over prose/short-text values, reuse of the extraction helper) with unit tests for annotated, bare and non-marker bracketed text
+- [x] 6.2 Inventory endpoint `GET /api/gaps?type=` returning markers grouped by record with field label, note and counts — controller tests for grouping, type filter and empty inventory
 
 ## 7. External references backend
 
@@ -93,8 +93,8 @@ Implementation rounds — one branch per round, merged to main at round end (bra
 
 ## 13. Gap inventory UI
 
-- [ ] 13.1 Lore page link to `/gaps` showing the pending count — component test for the link and count
-- [ ] 13.2 Inventory page: markers grouped by record with field label and note, type filter, entries navigating to record pages, empty state — component tests for listing, navigation and the empty state
+- [x] 13.1 Lore page link to `/gaps` showing the pending count — component test for the link and count
+- [x] 13.2 Inventory page: markers grouped by record with field label and note, type filter, entries navigating to record pages, empty state — component tests for listing, navigation and the empty state
 
 ## 14. Integration verification
 
