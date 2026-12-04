@@ -100,13 +100,8 @@ describe("CampaignViewPage", () => {
   });
 });
 
-describe("CampaignViewPage scene creation", () => {
-  beforeEach(() => {
-    document.documentElement.lang = "en";
-    mockInstance();
-  });
-
-  it("creates a scene and attaches it to its chapter", async () => {
+describe("CampaignViewPage child creation", () => {
+  function stubCampaignFetch() {
     const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
       if (input === "/api/auth/me") {
         return {
@@ -156,44 +151,78 @@ describe("CampaignViewPage scene creation", () => {
         };
       }
       if (input === "/api/records" && init?.method === "POST") {
-        return { ok: true, json: async () => ({ id: "uuid-scene-two" }) };
+        return { ok: true, json: async () => ({ id: "uuid-new-child" }) };
       }
       return { ok: true, json: async () => ({}) };
     });
     vi.stubGlobal("fetch", fetchMock);
-    renderWithProviders(<CampaignViewPage />, "/campaigns/north-realm");
-    await vi.waitFor(() =>
-      expect(screen.getByText("New scene")).toBeDefined(),
-    );
-    screen.getByText("New scene").click();
+    return fetchMock;
+  }
+
+  beforeEach(() => {
+    document.documentElement.lang = "en";
+    mockInstance();
+  });
+
+  /** Submits the child form and returns the create + parent-attach calls. */
+  async function submitChildForm(fetchMock: ReturnType<typeof stubCampaignFetch>) {
     await vi.waitFor(() => {
-      const form = document.querySelector("form");
-      expect(form).not.toBeNull();
+      expect(document.querySelector("form")).not.toBeNull();
     });
     const form = document.querySelector("form");
     if (!form) throw new Error("form missing");
     for (const [name, value] of [
-      ["title", "Scene Two"],
-      ["slug", "scene-two"],
+      ["title", "Child"],
+      ["slug", "child"],
     ] as Array<[string, string]>) {
       const field = form.querySelector(`input[name="${name}"]`);
       if (!field) throw new Error(`${name} missing`);
       (field as HTMLInputElement).value = value;
     }
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    let calls: Array<[string, RequestInit]> = [];
     await vi.waitFor(() => {
-      const calls = fetchMock.mock.calls as Array<[string, RequestInit]>;
-      const created = calls.find(
-        ([path, init]) => path === "/api/records" && init?.method === "POST",
-      );
-      const attached = calls.find(
-        ([path, init]) =>
-          path === "/api/records/uuid-scene-two/parent" &&
-          init?.method === "POST",
-      );
-      expect(created).toBeDefined();
-      expect(attached).toBeDefined();
+      calls = fetchMock.mock.calls as Array<[string, RequestInit]>;
+      expect(
+        calls.find(([path]) => path === "/api/records/uuid-new-child/parent"),
+      ).toBeDefined();
     });
+    const created = calls.find(([path, init]) => path === "/api/records" && init?.method === "POST");
+    const attached = calls.find(([path, init]) => path === "/api/records/uuid-new-child/parent" && init?.method === "POST");
+    return {
+      created: JSON.parse(created![1]!.body as string) as Record<string, unknown>,
+      attached: JSON.parse(attached![1]!.body as string) as Record<string, unknown>,
+    };
+  }
+
+  it("creates a scene and attaches it to its chapter through the chapter field", async () => {
+    const fetchMock = stubCampaignFetch();
+    renderWithProviders(<CampaignViewPage />, "/campaigns/north-realm");
+    await vi.waitFor(() =>
+      expect(screen.getByText("New scene")).toBeDefined(),
+    );
+    screen.getByText("New scene").click();
+    const { created, attached } = await submitChildForm(fetchMock);
+    expect(created).toEqual(
+      expect.objectContaining({ type: "scene", perimeter: "campaign" }),
+    );
+    expect(attached).toEqual({ parentSlug: "uuid-chapter-one", kind: "chapter" });
+  });
+
+  it("creates a chapter and attaches it to its campaign through the campaign field", async () => {
+    const fetchMock = stubCampaignFetch();
+    renderWithProviders(<CampaignViewPage />, "/campaigns/north-realm");
+    await vi.waitFor(() =>
+      expect(screen.getByRole("button", { name: "New chapter" })).toBeDefined(),
+    );
+    screen.getByRole("button", { name: "New chapter" }).click();
+    const { created, attached } = await submitChildForm(fetchMock);
+    expect(created).toEqual(
+      expect.objectContaining({ type: "chapter", perimeter: "campaign" }),
+    );
+    // The kind is the child's reference field, never its type: a wrong
+    // kind left orphaned chapters behind (slug taken on the retry).
+    expect(attached).toEqual({ parentSlug: "uuid-north-realm", kind: "campaign" });
   });
 });
 
