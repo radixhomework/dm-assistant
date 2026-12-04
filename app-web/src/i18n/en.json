@@ -693,6 +693,15 @@
     "resultsCount_other": "{{count}} results",
     "error": "The search failed."
   },
+  "gaps": {
+    "title": "To be specified",
+    "empty": "No pending [TO BE SPECIFIED] marker: nothing is left to specify in the records.",
+    "count_one": "{{count}} pending gap",
+    "count_other": "{{count}} pending gaps",
+    "records_one": "in {{count}} record",
+    "records_other": "in {{count}} records",
+    "error": "Loading the inventory failed."
+  },
   "errors": {
     "fields_invalid": "Some field values are invalid — check the highlighted fields.",
     "invalid_query": "Invalid query.",

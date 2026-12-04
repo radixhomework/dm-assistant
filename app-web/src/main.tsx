@@ -19,6 +19,7 @@ import { CalendarPage } from "./pages/CalendarPage";
 import { HomePage } from "./pages/HomePage";
 import { AdminPage } from "./pages/AdminPage";
 import { SearchPage } from "./pages/SearchPage";
+import { GapsPage } from "./pages/GapsPage";
 import { AttributionPage } from "./pages/AttributionPage";
 import { AccountPage } from "./pages/AccountPage";
 import {
@@ -112,6 +113,14 @@ const searchRoute = createRoute({
     tag: typeof search.tag === "string" ? search.tag : undefined,
   }),
 });
+const gapsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/gaps",
+  component: GapsPage,
+  validateSearch: (search: Record<string, unknown>) => ({
+    type: typeof search.type === "string" ? search.type : undefined,
+  }),
+});
 const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
@@ -152,6 +161,7 @@ const router = createRouter({
     sceneRoute,
     calendarRoute,
     searchRoute,
+    gapsRoute,
     homeRoute,
     adminRoute,
     attributionRoute,

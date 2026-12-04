@@ -693,6 +693,15 @@
     "resultsCount_other": "{{count}} résultats",
     "error": "La recherche a échoué."
   },
+  "gaps": {
+    "title": "À spécifier",
+    "empty": "Aucun marqueur [TO BE SPECIFIED] en attente : rien ne reste à spécifier dans les fiches.",
+    "count_one": "{{count}} lacune en attente",
+    "count_other": "{{count}} lacunes en attente",
+    "records_one": "dans {{count}} fiche",
+    "records_other": "dans {{count}} fiches",
+    "error": "Le chargement de l'inventaire a échoué."
+  },
   "errors": {
     "fields_invalid": "Certaines valeurs de champs sont invalides — vérifiez les champs signalés.",
     "invalid_query": "Requête invalide.",

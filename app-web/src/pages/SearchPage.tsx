@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { fetchSearch, fetchTags, type SearchHit } from "../api/search.js";
 import { categoryLabelKey } from "../categories.js";
-import { useRecordRoute } from "../urls.js";
+import { RecordTitleLink } from "../components/record-title-link.js";
 import { useRequireAuth } from "./useRequireAuth.js";
 import { catalogTemplates, worldTemplates } from "../types.js";
 
@@ -57,65 +57,17 @@ function Snippet(props: { readonly text: string }) {
   );
 }
 
-/** The unresolved-route title states, split out of the row ternary
- * (Sonar S3358). */
-function UnresolvedTitle(props: {
-  readonly title: string;
-  readonly isError: boolean;
-  readonly isFetching: boolean;
-  readonly refetch: () => Promise<unknown>;
-}) {
-  const { t } = useTranslation();
-  if (props.isError && !props.isFetching) {
-    return (
-      <span className="font-display text-xl font-semibold text-ink">
-        {props.title}{" "}
-        <output>({t("common.error")})</output>{" "}
-        <button
-          type="button"
-          onClick={() => void props.refetch()}
-          aria-label={t("record.retryLink", { title: props.title })}
-          className="text-accent underline"
-        >
-          {t("common.retry")}
-        </button>
-      </span>
-    );
-  }
-  return (
-    <span className="font-display text-xl font-semibold text-ink">
-      {props.title} <output>({t("common.loading")})</output>
-    </span>
-  );
-}
-
 /** One result row: the record's domain route resolves lazily from the
  * hit's uuid — world records land at /lore/<uuid>, campaign records in
- * their hierarchy. */
+ * their hierarchy. The title link is the shared record-row affordance
+ * (search results and gap inventory rows point at records the same
+ * way). */
 function SearchResultRow(props: { readonly hit: SearchHit }) {
   const { t } = useTranslation();
-  const { route, isError, isFetching, refetch } = useRecordRoute({
-    id: props.hit.id,
-  });
   return (
     <li className="border-b border-border py-3">
       <div className="flex items-baseline gap-2">
-        {route ? (
-          <Link
-            to={route.to}
-            params={route.params}
-            className="font-display text-xl font-semibold text-ink hover:text-accent"
-          >
-            {props.hit.title}
-          </Link>
-        ) : (
-          <UnresolvedTitle
-            title={props.hit.title}
-            isError={isError}
-            isFetching={isFetching}
-            refetch={refetch}
-          />
-        )}
+        <RecordTitleLink id={props.hit.id} title={props.hit.title} />
         <span className="text-sm text-muted">
           {t(categoryLabelKey(props.hit.type))}
         </span>
