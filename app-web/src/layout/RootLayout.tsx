@@ -116,7 +116,9 @@ export function RootLayout() {
     pathname === "/account" ||
     pathname === "/campaigns" ||
     pathname === "/calendar" ||
-    pathname === "/search"
+    pathname === "/search" ||
+    pathname === "/gaps" ||
+    pathname === "/attribution"
   ) {
     mode = { kind: "none" };
   } else if (campaignPathMatch) {
@@ -153,20 +155,36 @@ export function RootLayout() {
                 {worldName ?? t("app.title")}
               </Link>
               <nav className="ml-4 flex items-center gap-2">
-                <Link to="/lore" className={navItemClass(loreActive)}>
+                <Link
+                  to="/lore"
+                  aria-current={loreActive ? "page" : undefined}
+                  className={navItemClass(loreActive)}
+                >
                   <BookOpen className="size-4" aria-hidden />
                   {t("nav.lore")}
                 </Link>
-                <Link to="/calendar" className={navItemClass(pathname === "/calendar")}>
+                <Link
+                  to="/calendar"
+                  aria-current={pathname === "/calendar" ? "page" : undefined}
+                  className={navItemClass(pathname === "/calendar")}
+                >
                   <CalendarDays className="size-4" aria-hidden />
                   {t("nav.calendar")}
                 </Link>
-                <Link to="/campaigns" className={navItemClass(campaignsActive)}>
+                <Link
+                  to="/campaigns"
+                  aria-current={campaignsActive ? "page" : undefined}
+                  className={navItemClass(campaignsActive)}
+                >
                   <Swords className="size-4" aria-hidden />
                   {t("nav.campaigns")}
                 </Link>
                 {user?.role === "admin" && (
-                  <Link to="/admin" className={navItemClass(pathname === "/admin")}>
+                  <Link
+                    to="/admin"
+                    aria-current={pathname === "/admin" ? "page" : undefined}
+                    className={navItemClass(pathname === "/admin")}
+                  >
                     <Shield className="size-4" aria-hidden />
                     {t("nav.admin")}
                   </Link>
@@ -183,6 +201,7 @@ export function RootLayout() {
                       gapCount > 0 ? t("gaps.count", { count: gapCount }) : t("gaps.title")
                     }
                     title={gapCount > 0 ? t("gaps.count", { count: gapCount }) : t("gaps.title")}
+                    aria-current={pathname === "/gaps" ? "page" : undefined}
                     className={iconNavClass(pathname === "/gaps")}
                   >
                     <FileQuestion className="size-5" aria-hidden />
@@ -199,6 +218,7 @@ export function RootLayout() {
                     to="/search"
                     aria-label={t("nav.search")}
                     title={t("nav.search")}
+                    aria-current={pathname === "/search" ? "page" : undefined}
                     className={iconNavClass(pathname === "/search")}
                   >
                     <Search className="size-5" aria-hidden />
@@ -207,7 +227,8 @@ export function RootLayout() {
                     to="/account"
                     aria-label={t("account.title")}
                     title={t("account.title")}
-                    className={iconNavClass(false)}
+                    aria-current={pathname === "/account" ? "page" : undefined}
+                    className={iconNavClass(pathname === "/account")}
                   >
                     <User className="size-5" aria-hidden />
                   </Link>

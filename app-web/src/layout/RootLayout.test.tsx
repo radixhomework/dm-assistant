@@ -19,10 +19,17 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
       children?: React.ReactNode;
       to?: string;
       "aria-label"?: string;
+      "aria-current"?: "page";
     }) => (
       // The href keeps the anchor's `link` role: the real TanStack Link
       // renders one.
-      <a href="#" aria-label={props["aria-label"]}>{props.children}</a>
+      <a
+        href="#"
+        aria-label={props["aria-label"]}
+        aria-current={props["aria-current"]}
+      >
+        {props.children}
+      </a>
     ),
     useRouterState: (opts?: { select?: (s: unknown) => unknown }) =>
       opts?.select
@@ -156,6 +163,24 @@ describe("RootLayout navigation", () => {
     );
   });
 
+  it("marks the inventory entry, not the Lore section, as current on the inventory page", async () => {
+    mockSession("admin", 2);
+    routerState.pathname = "/gaps";
+    renderWithProviders(<RootLayout />);
+    const entry = await screen.findByRole("link", { name: "2 pending gaps" });
+    expect(entry.getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "Lore" }).getAttribute("aria-current")).toBeNull();
+  });
+
+  it("marks the account entry as current on the account page", async () => {
+    mockSession("admin");
+    routerState.pathname = "/account";
+    renderWithProviders(<RootLayout />);
+    const account = await screen.findByRole("link", { name: "My account" });
+    expect(account.getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "Search" }).getAttribute("aria-current")).toBeNull();
+  });
+
   it("hides the Admin section for a dm", () => {
     mockSession("dm");
     renderWithProviders(<RootLayout />);
@@ -193,9 +218,11 @@ describe("RootLayout navigation", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("hides the sidebar on Admin, Account and the campaign list", () => {
+  it("hides the sidebar on Admin, Account, the inventory and the campaign list", () => {
     mockSession("admin");
-    for (const path of ["/", "/home", "/admin", "/account", "/campaigns", "/calendar"]) {
+    for (const path of [
+      "/", "/home", "/admin", "/account", "/campaigns", "/calendar", "/search", "/gaps", "/attribution",
+    ]) {
       routerState.pathname = path;
       renderWithProviders(<RootLayout />);
       expect(screen.queryByRole("navigation", { name: "Records" })).toBeNull();
