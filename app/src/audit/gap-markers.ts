@@ -14,7 +14,10 @@ import { textFields } from "../search/search-index.js";
  * field the DM can read as text is a field the inventory can audit.
  */
 
-const GAP_MARKER = /\[TO BE SPECIFIED(?::[^\]]*)?\]/g;
+// The `\\?` before the closer absorbs the markdown escape the editor's
+// serializer writes (`\[TO BE SPECIFIED\]`): typed in the rich-text
+// editor, the marker stores escaped and must still be inventoried.
+const GAP_MARKER = /\[TO BE SPECIFIED(?::[^\]]*)?\\?\]/g;
 
 export type GapMarker = {
   /** The registry field key carrying the marker (rendered through the
@@ -36,8 +39,13 @@ export function detectGapMarkers(fields: unknown): GapMarker[] {
       markers.push({
         fieldKey,
         // The colon is separator syntax, not note content — `[TO BE
-        // SPECIFIED: founding date]` notes "founding date".
-        note: annotation.startsWith(":") ? annotation.slice(1).trim() : "",
+        // SPECIFIED: founding date]` notes "founding date". The editor's
+        // markdown serializer escapes the brackets (`\[TO BE SPECIFIED:
+        // founding date\]`): the escaped closer then rides inside the
+        // match and is stripped from the note.
+        note: annotation.startsWith(":")
+          ? annotation.slice(1).trim().replace(/\\$/, "")
+          : "",
       });
     }
   }

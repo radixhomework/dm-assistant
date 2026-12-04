@@ -10,6 +10,19 @@ describe("detectGapMarkers", () => {
     ).toEqual([{ fieldKey: "public_description", note: "founding date" }]);
   });
 
+  it("reads the editor's escaped-bracket serialization cleanly", () => {
+    // TipTap's markdown serializer escapes the brackets: the stored
+    // value carries \[ and \], the note must not carry the closer.
+    expect(
+      detectGapMarkers({
+        public_description: "Fondée il y a longtemps. \\[TO BE SPECIFIED: founding date\\]",
+      }),
+    ).toEqual([{ fieldKey: "public_description", note: "founding date" }]);
+    expect(
+      detectGapMarkers({ pitch: "\\[TO BE SPECIFIED\\]" }),
+    ).toEqual([{ fieldKey: "pitch", note: "" }]);
+  });
+
   it("detects a bare marker with no note", () => {
     expect(
       detectGapMarkers({ dm_summary: "[TO BE SPECIFIED]" }),
