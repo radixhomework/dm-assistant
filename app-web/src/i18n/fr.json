@@ -39,6 +39,7 @@
     "tableDelete": "Supprimer le tableau",
     "reference": "Recherche de référence",
     "toBeSpecified": "Insérer un marqueur [TO BE SPECIFIED]",
+    "toBeSpecifiedPrompt": "Note du marqueur (facultative) — ce qu’il reste à spécifier :",
     "referenceNoResults": "Aucune référence correspondante"
   },
   "referencePanel": {

@@ -39,6 +39,7 @@
     "tableDelete": "Delete table",
     "reference": "Reference lookup",
     "toBeSpecified": "Insert a [TO BE SPECIFIED] marker",
+    "toBeSpecifiedPrompt": "Note for the marker (optional) — what is left to specify:",
     "referenceNoResults": "No matching reference"
   },
   "referencePanel": {
