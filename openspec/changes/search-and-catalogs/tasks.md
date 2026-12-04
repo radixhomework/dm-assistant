@@ -95,8 +95,9 @@ Implementation rounds — one branch per round, merged to main at round end (bra
 
 - [x] 13.1 Lore page link to `/gaps` showing the pending count — component test for the link and count
 - [x] 13.2 Inventory page: markers grouped by record with field label and note, type filter, entries navigating to record pages, empty state — component tests for listing, navigation and the empty state
-- [x] 13.3 Marker insert button in the prose editor highlight toolbar (DM request 2026-12-04): inserts the annotated form `[TO BE SPECIFIED: ]` with the caret on the note slot — component test for insertion and caret position, round-trip corpus entry locking the escaped serialization
+- [x] 13.3 Marker insert button in the prose editor highlight toolbar (DM request 2026-12-04): asks the note first (optional) and lands the complete marker with the caret after it — component tests for the annotated, bare and cancelled prompt and for the caret position, round-trip corpus entry locking the escaped serialization
 - [x] 13.4 Header entry to the inventory beside the search entry, showing the pending count (DM feedback 2026-12-04); record saves and deletions invalidate the inventory cache so the count follows the DM's edits — component test for the entry, its count and its zero state; invalidation at each record write site
+- [x] 13.5 Gap markers as a badge in the reading view (DM feedback 2026-12-04): file-question icon then the note through a reading-mode-only editor decoration — unit tests for the annotated and bare forms and for the untouched markdown; the header marks the current route on the inventory and account entries and the inventory page leaves the Lore context (component tests)
 
 ## 14. Integration verification
 

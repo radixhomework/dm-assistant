@@ -257,6 +257,31 @@ body {
   text-underline-offset: 3px;
   cursor: pointer;
 }
+/* Gap markers in the reading view (gap-inventory): the badge carries
+   the file-question icon, the note follows in italics. The literal
+   "[TO BE SPECIFIED …]" leaves the page visually only — it stays in the
+   document for copy and for the round trip. */
+.gap-marker-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.25rem;
+  border-radius: 999px;
+  background: rgba(154, 118, 86, 0.14);
+  color: #9a7656;
+  vertical-align: -0.12em;
+  margin: 0 0.1rem 0 0.2rem;
+}
+.gap-marker-badge svg {
+  width: 0.95em;
+  height: 0.95em;
+}
+.gap-marker-note {
+  color: #76604e;
+  font-style: italic;
+}
+.gap-marker-literal {
+  font-size: 0;
+}
 .reference-token.dead-link {
   color: #8a5e61;
   text-decoration: line-through wavy;

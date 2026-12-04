@@ -23,6 +23,21 @@ The application SHALL detect pending gap markers in record text field values (pr
 - **WHEN** the DM removes a marker from a record and saves
 - **THEN** the inventory no longer lists that marker
 
+### Requirement: Markers stand out in the reading view
+In the reading view of a record's prose, the application SHALL render a pending gap marker as a distinct badge — an icon followed by the marker's note, the icon alone for a bare marker. The rendering SHALL be presentational only: the stored markdown, the text copied from the page and the editing view keep the literal marker.
+
+#### Scenario: Annotated marker in the reading view
+- **WHEN** a record's prose field contains `[TO BE SPECIFIED: founding date]` and the DM opens its reading view
+- **THEN** the marker shows as the badge icon followed by `founding date`, and the stored text still reads `[TO BE SPECIFIED: founding date]`
+
+#### Scenario: Bare marker in the reading view
+- **WHEN** a record's prose field contains `[TO BE SPECIFIED]` and the DM opens its reading view
+- **THEN** the marker shows as the badge icon alone
+
+#### Scenario: The editing view keeps the literal marker
+- **WHEN** the DM opens the record for editing
+- **THEN** the field shows the literal `[TO BE SPECIFIED: founding date]`
+
 ### Requirement: Gap inventory API
 The application SHALL expose an authenticated inventory endpoint returning the pending markers grouped by record — record slug, title, type, field label and note — with the affected-record count and total marker count, filterable by template type and ordered by record title.
 
