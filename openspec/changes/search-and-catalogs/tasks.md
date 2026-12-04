@@ -96,6 +96,8 @@ Implementation rounds — one branch per round, merged to main at round end (bra
 - [x] 13.1 Lore page link to `/gaps` showing the pending count — component test for the link and count
 - [x] 13.2 Inventory page: markers grouped by record with field label and note, type filter, entries navigating to record pages, empty state — component tests for listing, navigation and the empty state
 
+- [x] 13.3 Marker insert button in the prose editor highlight toolbar (DM request 2026-12-04): inserts the annotated form `[TO BE SPECIFIED: ]` with the caret on the note slot — component test for insertion and caret position, round-trip corpus entry locking the escaped serialization
+
 ## 14. Integration verification
 
 - [ ] 14.1 Full suite green: backend tests, web tests, build checks — `pnpm test` and CI green

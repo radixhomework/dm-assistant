@@ -38,6 +38,7 @@
     "tableHeader": "Ligne d'en-tête",
     "tableDelete": "Supprimer le tableau",
     "reference": "Recherche de référence",
+    "toBeSpecified": "Insérer un marqueur [TO BE SPECIFIED]",
     "referenceNoResults": "Aucune référence correspondante"
   },
   "referencePanel": {

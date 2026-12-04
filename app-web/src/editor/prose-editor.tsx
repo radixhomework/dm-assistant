@@ -7,6 +7,7 @@ import {
   CalendarDays,
   Dices,
   Feather,
+  FileQuestion,
   MessageSquareQuote,
   Table as TableIcon,
   TriangleAlert,
@@ -340,6 +341,24 @@ export function ProseEditor({
               label={t("editor.develop")}
               title={t("editor.develop")}
               action={() => insertHighlightBlock(editor, "develop")}
+            />
+            {/* The gap marker (DM request 2026-12-04): inserts the
+             * annotated form with the caret on the note slot, so the
+             * DM types the note straight into the inventory's read. */}
+            <IconToolButton
+              icon={FileQuestion}
+              label={t("editor.toBeSpecified")}
+              title={t("editor.toBeSpecified")}
+              action={() => {
+                const marker = "[TO BE SPECIFIED: ]";
+                const { to } = editor.state.selection;
+                editor
+                  .chain()
+                  .focus()
+                  .insertContent({ type: "text", text: marker })
+                  .setTextSelection(to + marker.length - 1)
+                  .run();
+              }}
             />
             <IconToolButton
               icon={BookOpen}

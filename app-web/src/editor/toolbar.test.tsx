@@ -152,6 +152,31 @@ describe("ProseEditor toolbar", () => {
     expect(markdown).toContain(":::attention");
   });
 
+  it("inserts the to-be-specified marker with the caret on the note slot", () => {
+    const onChange = vi.fn();
+    renderWithProviders(<ProseEditor markdown="" onChange={onChange} />);
+    const toolbar = screen.getByRole("toolbar", { name: "Highlight blocks" });
+    const button = [...toolbar.querySelectorAll("button")].find((b) =>
+      b.title.startsWith("Insert a [TO BE SPECIFIED]"),
+    )!;
+    button.click();
+    // The serializer escapes the brackets; the marker stays literal text.
+    const markdown = onChange.mock.calls.at(-1)![0] as string;
+    const backslash = String.fromCharCode(92);
+    expect(markdown.replaceAll(backslash, "")).toContain("[TO BE SPECIFIED: ]");
+    // The caret lands on the note slot, immediately before the bracket.
+    const pm = document.querySelector(".ProseMirror") as unknown as {
+      editor: {
+        state: {
+          selection: { to: number };
+          doc: { textBetween: (from: number, to: number) => string };
+        };
+      };
+    };
+    const caret = pm.editor.state.selection.to;
+    expect(pm.editor.state.doc.textBetween(caret, caret + 1)).toBe("]");
+  });
+
   it("keeps toolbars out of the Tab order", () => {
     renderWithProviders(<ProseEditor markdown="" onChange={vi.fn()} />);
     for (const toolbar of document.querySelectorAll('[role="toolbar"]')) {
