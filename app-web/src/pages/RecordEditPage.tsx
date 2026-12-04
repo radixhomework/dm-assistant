@@ -148,7 +148,13 @@ function RecordEditView(props: {
         subtitle={props.data.type}
         actions={
           <>
+            {/* Keyed apart from the reading header's Edit pencil it may
+             * replace at the same spot (chapter and scene pages): without
+             * the key React turns the clicked button into a submit button
+             * before the browser runs the click's default action, and
+             * opening the editor submits the form straight away. */}
             <button
+              key="save"
               type="submit"
               form="record-edit-form"
               disabled={props.saving}
