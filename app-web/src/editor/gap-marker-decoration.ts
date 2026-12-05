@@ -61,8 +61,8 @@ function docPos(segments: Segment[], offset: number): number {
       return segment.docStart + (offset - segment.runStart);
     }
   }
-  const last = segments[segments.length - 1];
-  return last.docStart + last.length;
+  // A run always holds at least one text node.
+  return (segments.at(-1)?.docStart ?? 0) + (segments.at(-1)?.length ?? 0);
 }
 
 /** One decoration per text node the [from, to) run range touches: an

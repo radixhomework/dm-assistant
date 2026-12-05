@@ -266,9 +266,10 @@ body {
   align-items: center;
   padding: 0 0.25rem;
   border-radius: 999px;
-  background: rgba(154, 118, 86, 0.14);
-  /* The muted token on the tinted pill: 4.8:1, enough for the bare
-     marker, where the icon alone carries the meaning. */
+  /* The accent at 14% over the page background, written as the color
+     it renders: the muted token on this pill reads 4.9:1, enough for
+     the bare marker, where the icon alone carries the meaning. */
+  background: #eee9e3;
   color: #76604e;
   vertical-align: -0.12em;
   margin: 0 0.1rem 0 0.2rem;
