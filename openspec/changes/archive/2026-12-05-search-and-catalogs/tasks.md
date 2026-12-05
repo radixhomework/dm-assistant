@@ -110,5 +110,5 @@ Implementation rounds — one branch per round, merged to main at round end (bra
 
 ## 14. Integration verification
 
-- [ ] 14.1 Full suite green: backend tests, web tests, build checks — `pnpm test` and CI green
+- [x] 14.1 Full suite green: backend tests, web tests, build checks — `pnpm test` and CI green
 - [x] 14.2 Phase exit criteria walkthrough on a dev instance: accent-insensitive search (`ecole` → `École`), an Open5e file import populates the catalogs with named-source badges and read-only sheets (preview identifies overwrites, select-all works), tag edit/filter/browse + admin rename/merge, a reference import produces badges on matching sheets, the Reference panel opens from the editor, a `$name` token inserted from the `$` trigger renders as a link and survives a save and reload, inventory lists a marker and clears after the DM edits it
