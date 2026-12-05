@@ -193,7 +193,7 @@ describe("ProseEditor toolbar", () => {
     const callsBeforeCancel = onChange.mock.calls.length;
     prompt.mockReturnValue(null);
     button.click();
-    expect(onChange.mock.calls.length).toBe(callsBeforeCancel);
+    expect(onChange.mock.calls).toHaveLength(callsBeforeCancel);
     prompt.mockRestore();
   });
 

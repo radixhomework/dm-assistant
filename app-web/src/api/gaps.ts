@@ -36,5 +36,5 @@ export async function fetchGaps(params: { type?: string } = {}): Promise<GapInve
   const search = new URLSearchParams();
   if (params.type) search.set("type", params.type);
   const query = search.toString();
-  return api<GapInventory>(`/api/gaps${query.length > 0 ? `?${query}` : ""}`);
+  return api<GapInventory>(query.length > 0 ? "/api/gaps?" + query : "/api/gaps");
 }

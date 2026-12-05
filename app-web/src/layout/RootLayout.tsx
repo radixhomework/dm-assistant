@@ -33,6 +33,57 @@ const iconNavClass = (active: boolean) =>
       : "text-background/75 hover:text-background"
   }`;
 
+/** Marks the header link of the current route: assistive technology
+ * reads it where the tan background only shows the eye. */
+const currentOn = (active: boolean): "page" | undefined =>
+  active ? "page" : undefined;
+
+/** The sidebar a route shows. */
+type SidebarMode =
+  | { kind: "lore" }
+  | { kind: "campaign"; id: string }
+  | { kind: "none" };
+/** The shell pages: no sidebar, no section of the header highlighted. */
+const SHELL_PAGES = new Set([
+  "/",
+  "/home",
+  "/admin",
+  "/account",
+  "/campaigns",
+  "/calendar",
+  "/search",
+  "/gaps",
+  "/attribution",
+]);
+
+/**
+ * The shell context of a route, resolved from the URL shape alone —
+ * no record fetch needed: lore records live at /lore/<uuid> and
+ * campaign records inside their /campaigns/<uuid>[/<chapter>[/<scene>]]
+ * hierarchy; the shell pages (home, admin, account, lists, search,
+ * inventory, attribution) show no sidebar.
+ */
+function resolveShellContext(pathname: string) {
+  const loreRecordMatch = /^\/lore\/([^/]+)$/.exec(pathname);
+  const campaignPathMatch = /^\/campaigns\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?/.exec(
+    pathname,
+  );
+  let mode: SidebarMode = { kind: "lore" };
+  if (SHELL_PAGES.has(pathname)) {
+    mode = { kind: "none" };
+  } else if (campaignPathMatch) {
+    mode = { kind: "campaign", id: campaignPathMatch[1] };
+  } else if (loreRecordMatch) {
+    mode = { kind: "lore" };
+  }
+  const activeRecordId =
+    loreRecordMatch?.[1] ?? campaignPathMatch?.[3] ?? campaignPathMatch?.[2] ?? null;
+
+  const loreActive = pathname === "/lore" || mode.kind === "lore";
+  const campaignsActive = mode.kind === "campaign" || pathname === "/campaigns";
+  return { mode, activeRecordId, loreActive, campaignsActive };
+}
+
 export function RootLayout() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -65,6 +116,8 @@ export function RootLayout() {
     retry: false,
   });
   const gapCount = gaps.data?.markerCount ?? 0;
+  const gapEntryLabel =
+    gapCount > 0 ? t("gaps.count", { count: gapCount }) : t("gaps.title");
 
   // Tab title: white-labeled with the world name; record pages override
   // with their own title (RecordEditPage). The record shapes mirror the
@@ -96,41 +149,8 @@ export function RootLayout() {
     setSidebarOpen(false);
   }, [pathname]);
 
-  // Contextual sidebar, resolved straight from the URL shape: lore
-  // records live at /lore/<uuid> and campaign records inside their
-  // /campaigns/<uuid>[/<chapter>[/<scene>]] hierarchy — no record fetch
-  // needed to pick the mode.
-  const loreRecordMatch = /^\/lore\/([^/]+)$/.exec(pathname);
-  const campaignPathMatch = /^\/campaigns\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?/.exec(
-    pathname,
-  );
-  type SidebarMode =
-    | { kind: "lore" }
-    | { kind: "campaign"; id: string }
-    | { kind: "none" };
-  let mode: SidebarMode = { kind: "lore" };
-  if (
-    pathname === "/" ||
-    pathname === "/home" ||
-    pathname === "/admin" ||
-    pathname === "/account" ||
-    pathname === "/campaigns" ||
-    pathname === "/calendar" ||
-    pathname === "/search" ||
-    pathname === "/gaps" ||
-    pathname === "/attribution"
-  ) {
-    mode = { kind: "none" };
-  } else if (campaignPathMatch) {
-    mode = { kind: "campaign", id: campaignPathMatch[1] };
-  } else if (loreRecordMatch) {
-    mode = { kind: "lore" };
-  }
-  const activeRecordId =
-    loreRecordMatch?.[1] ?? campaignPathMatch?.[3] ?? campaignPathMatch?.[2] ?? null;
-
-  const loreActive = pathname === "/lore" || mode.kind === "lore";
-  const campaignsActive = mode.kind === "campaign" || pathname === "/campaigns";
+  const { mode, activeRecordId, loreActive, campaignsActive } =
+    resolveShellContext(pathname);
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
@@ -157,7 +177,7 @@ export function RootLayout() {
               <nav className="ml-4 flex items-center gap-2">
                 <Link
                   to="/lore"
-                  aria-current={loreActive ? "page" : undefined}
+                  aria-current={currentOn(loreActive)}
                   className={navItemClass(loreActive)}
                 >
                   <BookOpen className="size-4" aria-hidden />
@@ -165,7 +185,7 @@ export function RootLayout() {
                 </Link>
                 <Link
                   to="/calendar"
-                  aria-current={pathname === "/calendar" ? "page" : undefined}
+                  aria-current={currentOn(pathname === "/calendar")}
                   className={navItemClass(pathname === "/calendar")}
                 >
                   <CalendarDays className="size-4" aria-hidden />
@@ -173,7 +193,7 @@ export function RootLayout() {
                 </Link>
                 <Link
                   to="/campaigns"
-                  aria-current={campaignsActive ? "page" : undefined}
+                  aria-current={currentOn(campaignsActive)}
                   className={navItemClass(campaignsActive)}
                 >
                   <Swords className="size-4" aria-hidden />
@@ -182,7 +202,7 @@ export function RootLayout() {
                 {user?.role === "admin" && (
                   <Link
                     to="/admin"
-                    aria-current={pathname === "/admin" ? "page" : undefined}
+                    aria-current={currentOn(pathname === "/admin")}
                     className={navItemClass(pathname === "/admin")}
                   >
                     <Shield className="size-4" aria-hidden />
@@ -197,11 +217,9 @@ export function RootLayout() {
                    * is pending, so a clean world keeps a quiet header. */}
                   <Link
                     to="/gaps"
-                    aria-label={
-                      gapCount > 0 ? t("gaps.count", { count: gapCount }) : t("gaps.title")
-                    }
-                    title={gapCount > 0 ? t("gaps.count", { count: gapCount }) : t("gaps.title")}
-                    aria-current={pathname === "/gaps" ? "page" : undefined}
+                    aria-label={gapEntryLabel}
+                    title={gapEntryLabel}
+                    aria-current={currentOn(pathname === "/gaps")}
                     className={iconNavClass(pathname === "/gaps")}
                   >
                     <FileQuestion className="size-5" aria-hidden />
@@ -218,7 +236,7 @@ export function RootLayout() {
                     to="/search"
                     aria-label={t("nav.search")}
                     title={t("nav.search")}
-                    aria-current={pathname === "/search" ? "page" : undefined}
+                    aria-current={currentOn(pathname === "/search")}
                     className={iconNavClass(pathname === "/search")}
                   >
                     <Search className="size-5" aria-hidden />
@@ -227,7 +245,7 @@ export function RootLayout() {
                     to="/account"
                     aria-label={t("account.title")}
                     title={t("account.title")}
-                    aria-current={pathname === "/account" ? "page" : undefined}
+                    aria-current={currentOn(pathname === "/account")}
                     className={iconNavClass(pathname === "/account")}
                   >
                     <User className="size-5" aria-hidden />
