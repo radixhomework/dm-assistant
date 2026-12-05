@@ -30,6 +30,10 @@ In the reading view of a record's prose, the application SHALL render a pending 
 - **WHEN** a record's prose field contains `[TO BE SPECIFIED: founding date]` and the DM opens its reading view
 - **THEN** the marker shows as the badge icon followed by `founding date`, and the stored text still reads `[TO BE SPECIFIED: founding date]`
 
+#### Scenario: Marker spanning a formatting change
+- **WHEN** a marker's note is partly in bold and the DM opens the reading view
+- **THEN** the marker shows as one badge followed by the whole note
+
 #### Scenario: Bare marker in the reading view
 - **WHEN** a record's prose field contains `[TO BE SPECIFIED]` and the DM opens its reading view
 - **THEN** the marker shows as the badge icon alone

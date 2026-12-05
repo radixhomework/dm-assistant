@@ -55,6 +55,42 @@ describe("gap marker decoration", () => {
     editor.destroy();
   });
 
+  it("finds a marker whose note is partly in bold", () => {
+    // Two text nodes: the note starts plain and ends in a strong mark.
+    const markdown = "Founded. [TO BE SPECIFIED: founding **date**]";
+    const editor = render(markdown, false);
+    const dom = mount(editor);
+    expect(dom.querySelectorAll(".gap-marker-badge")).toHaveLength(1);
+    expect([...dom.querySelectorAll(".gap-marker-note")].map((n) => n.textContent)).toEqual([
+      "founding ",
+      "date",
+    ]);
+    expect([...dom.querySelectorAll(".gap-marker-literal")].map((n) => n.textContent)).toEqual([
+      "[TO BE SPECIFIED: ",
+      "]",
+    ]);
+    expect(dom.textContent).toContain(markdown.replace("**", "").replace("**", ""));
+    const backslash = String.fromCharCode(92);
+    expect(editor.getMarkdown().replaceAll(backslash, "").trim()).toBe(markdown);
+    editor.destroy();
+  });
+
+  it("finds a marker split by bold inside its own words", () => {
+    const editor = render("Soon. [TO BE **SPECIFIED**: the date]", false);
+    const dom = mount(editor);
+    expect(dom.querySelectorAll(".gap-marker-badge")).toHaveLength(1);
+    expect(dom.querySelector(".gap-marker-note")!.textContent).toBe("the date");
+    editor.destroy();
+  });
+
+  it("does not join text across an inline node", () => {
+    // A hard break between the words: no node run holds the marker.
+    const editor = render("[TO BE\nSPECIFIED: the date]", false);
+    const dom = mount(editor);
+    expect(dom.querySelectorAll(".gap-marker-badge")).toHaveLength(0);
+    editor.destroy();
+  });
+
   it("does not decorate marker-like text", () => {
     const editor = render("A [TO BE SPECIFIEDX] typo and a [to be specified] variant.", false);
     const dom = mount(editor);
