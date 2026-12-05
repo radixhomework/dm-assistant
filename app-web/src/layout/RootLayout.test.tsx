@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import { fireEvent, screen } from "@testing-library/react";
 import { RootLayout } from "./RootLayout";
+import { refreshGapInventory } from "../api/gaps.js";
 import { renderWithProviders } from "../testing/render.js";
 import { queryClient } from "../query-client.js";
 
@@ -42,19 +43,20 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
  * test change it mid-flight to simulate a save. */
 function mockSession(
   role: "admin" | "dm" | null,
-  pendingGaps: number | (() => number | "error") = 0,
+  pendingGaps: number | (() => number | "error" | Promise<number>) = 0,
 ) {
   const gapCount = typeof pendingGaps === "function" ? pendingGaps : () => pendingGaps;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string) => {
       if (input === "/api/gaps") {
-        if (gapCount() === "error") {
+        const markerCount = await gapCount();
+        if (markerCount === "error") {
           return { ok: false, status: 500, json: async () => ({ error: "server_error" }) };
         }
         return {
           ok: true,
-          json: async () => ({ records: [], recordCount: 0, markerCount: gapCount() }),
+          json: async () => ({ records: [], recordCount: 0, markerCount }),
         };
       }
       if (input === "/api/auth/me") {
@@ -151,19 +153,23 @@ describe("RootLayout navigation", () => {
     expect(entry.textContent).toBe("");
   });
 
-  it("updates the header gap count when the inventory cache is invalidated", async () => {
-    let pending = 2;
+  it("hides the previous header gap count until the refresh returns a new count", async () => {
+    let pending: number | Promise<number> = 2;
     mockSession("admin", () => pending);
     const client = new QueryClient();
     renderWithProviders(<RootLayout />, { client });
     await screen.findByRole("link", { name: "2 pending gaps" });
     // The DM resolves a marker and saves: the save invalidates the
     // inventory, the header refetches without a page reload.
-    pending = 1;
-    await client.invalidateQueries({ queryKey: ["gaps"] });
-    await vi.waitFor(() =>
-      expect(screen.getByRole("link", { name: "1 pending gap" })).toBeDefined(),
-    );
+    let resolveCount!: (count: number) => void;
+    pending = new Promise<number>((resolve) => {
+      resolveCount = resolve;
+    });
+    refreshGapInventory(client);
+    const entry = await screen.findByRole("link", { name: "To be specified" });
+    expect(entry.textContent).toBe("");
+    resolveCount(1);
+    expect((await screen.findByRole("link", { name: "1 pending gap" })).textContent).toBe("1");
   });
 
   it("hides the header gap count when the refresh fails", async () => {

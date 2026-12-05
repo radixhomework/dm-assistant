@@ -115,10 +115,10 @@ export function RootLayout() {
     enabled: user !== undefined && !isSetupOrLogin,
     retry: false,
   });
-  // A failed refresh (retries are off) leaves the previous count in the
-  // cache: an unknown count hides rather than shows a stale number. The
-  // inventory page reports the error and offers the retry.
-  const gapCount = gaps.isError ? 0 : (gaps.data?.markerCount ?? 0);
+  // Keep the previous count out of the header while a refresh is pending
+  // or after it fails. The inventory page reports errors and offers retry.
+  const gapCount =
+    gaps.fetchStatus !== "idle" || gaps.isError ? 0 : (gaps.data?.markerCount ?? 0);
   const gapEntryLabel =
     gapCount > 0 ? t("gaps.count", { count: gapCount }) : t("gaps.title");
 

@@ -70,7 +70,13 @@ The application SHALL expose an authenticated inventory endpoint returning the p
 - **THEN** the response is a successful empty inventory with zero counts
 
 ### Requirement: Gap inventory page
-The Lore page SHALL link to an inventory page showing the pending marker count. The shell header SHALL also offer an entry to the inventory page, beside the search entry, so the inventory stays reachable from every page (campaigns included); this entry SHALL show the pending marker count, and the count shown by either entry SHALL follow the DM's saves and deletions without a page reload: a refresh starts right after the stored write and cancels an inventory request still in flight, so the count never comes from a read that predates the write; when a refresh fails, the header entry SHALL show no count rather than the previous one. The page SHALL list the pending markers grouped by record, each entry linking to the record's reading view, and SHALL offer the type filter. Resolving a gap is the DM's edit — the page offers no resolution action and the application never completes a marked field. The inventory page SHALL NOT alter the sidebar contract of the shell.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:db3ca38a70f5c3cf7863c179eccec748228e5db8c8eaefac85c5a2f3041fead2 -->
+
+The Lore page SHALL link to an inventory page showing the pending marker count. The shell header SHALL also offer an entry to the inventory page, beside the search entry, so the inventory stays reachable from every page (campaigns included); this entry SHALL show the pending marker count, and the count shown by either entry SHALL follow the DM's saves and deletions without a page reload: a refresh starts right after the stored write and cancels an inventory request still in flight, so the count never comes from a read that predates the write; while a refresh is pending or if it fails, the header entry SHALL show no count rather than the previous one. The page SHALL list the pending markers grouped by record, each entry linking to the record's reading view, and SHALL offer the type filter. Resolving a gap is the DM's edit — the page offers no resolution action and the application never completes a marked field. The inventory page SHALL NOT alter the sidebar contract of the shell.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 #### Scenario: Inventory reachable from the Lore page
 - **WHEN** the DM activates the inventory link on the Lore page
