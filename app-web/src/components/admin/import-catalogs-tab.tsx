@@ -121,7 +121,7 @@ export function ImportCatalogsTab() {
       setAccepted(new Set());
       setFile(null);
       await queryClient.invalidateQueries({ queryKey: ["records-all"] });
-      await invalidateGapInventory();
+      void invalidateGapInventory();
     } catch (confirmError) {
       const code = confirmError instanceof ApiError ? confirmError.code : undefined;
       setError(translateError(code, confirmError instanceof Error ? confirmError.message : String(confirmError)));
@@ -180,7 +180,7 @@ export function ImportCatalogsTab() {
       setPurgeItems(null);
       setPurgeAccepted(new Set());
       await queryClient.invalidateQueries({ queryKey: ["records-all"] });
-      await invalidateGapInventory();
+      void invalidateGapInventory();
     } catch (purgeConfirmError) {
       const code = purgeConfirmError instanceof ApiError ? purgeConfirmError.code : undefined;
       setPurgeError(translateError(code, purgeConfirmError instanceof Error ? purgeConfirmError.message : String(purgeConfirmError)));

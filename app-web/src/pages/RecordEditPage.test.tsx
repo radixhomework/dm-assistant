@@ -158,6 +158,30 @@ describe("RecordEditPage", () => {
     }
   });
 
+  it("returns to the reading view even when the inventory refresh stalls", async () => {
+    // The save is stored: only the background gap-count refresh hangs.
+    const client = new QueryClient();
+    vi.spyOn(client, "invalidateQueries").mockImplementation((filters) => {
+      const key = (filters as { queryKey?: unknown[] }).queryKey ?? [];
+      return key[0] === "gaps" ? new Promise(() => undefined) : Promise.resolve();
+    });
+    try {
+      renderWithProviders(<LoreRecordPage />, { client });
+      await vi.waitFor(() =>
+        expect(screen.getByText("City of Glass")).toBeDefined(),
+      );
+      screen.getByRole("button", { name: "Edit" }).click();
+      await vi.waitFor(() => expect(document.querySelector("form")).not.toBeNull());
+      const form = document.querySelector("form");
+      if (!form) throw new Error("form missing");
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await vi.waitFor(() => expect(document.querySelector("form")).toBeNull());
+      expect(screen.getByText("Saved.")).toBeDefined();
+    } finally {
+      client.clear();
+    }
+  });
+
   it("opens in reading mode by default", async () => {
     renderWithProviders(<LoreRecordPage />, "/lore/rec-1");
     await vi.waitFor(() =>

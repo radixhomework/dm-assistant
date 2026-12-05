@@ -150,7 +150,7 @@ export function CampaignViewPage() {
         },
       });
       setSaved(true);
-      await invalidateGapInventory();
+      void invalidateGapInventory();
       await campaign.refetch();
       // Back to the reading view, where the saved banner shows.
       await navigate({ to: "/campaigns/$id", params: { id }, search: {} });
@@ -241,7 +241,7 @@ export function CampaignViewPage() {
     setError(null);
     try {
       await api(`/api/records/${targetSlug}`, { method: "DELETE" });
-      await invalidateGapInventory();
+      void invalidateGapInventory();
       if (targetSlug === id) {
         void navigate({ to: "/campaigns" });
         return;

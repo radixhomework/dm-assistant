@@ -23,7 +23,9 @@ export type GapInventory = {
  * Marks the inventory cache stale: the client disables focus refetching,
  * so every write that can add or remove a marker (record save, record
  * deletion, catalog import and purge) calls this — the header's pending
- * count must follow the DM's edits without a page reload.
+ * count must follow the DM's edits without a page reload. Callers start
+ * it and move on (`void`): the refresh runs in the background, and a
+ * slow inventory request must never hold the view after a stored write.
  */
 export function invalidateGapInventory() {
   return queryClient.invalidateQueries({ queryKey: ["gaps"] });
