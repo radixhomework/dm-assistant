@@ -10,7 +10,7 @@ import { RecordFormFields } from "../components/record-form-fields.js";
 import { IllustrationBanner, ProseSections } from "../components/sheet-parts.js";
 import { useSlugAutoFill } from "../slug.js";
 import { useRequireAuth } from "./useRequireAuth.js";
-import { invalidateGapInventory } from "../api/gaps.js";
+import { refreshGapInventory } from "../api/gaps.js";
 import { templateSchemaOf } from "@dm/schemas";
 import type { Entity } from "../types.js";
 
@@ -150,7 +150,7 @@ export function CampaignViewPage() {
         },
       });
       setSaved(true);
-      void invalidateGapInventory();
+      refreshGapInventory();
       await campaign.refetch();
       // Back to the reading view, where the saved banner shows.
       await navigate({ to: "/campaigns/$id", params: { id }, search: {} });
@@ -241,7 +241,7 @@ export function CampaignViewPage() {
     setError(null);
     try {
       await api(`/api/records/${targetSlug}`, { method: "DELETE" });
-      void invalidateGapInventory();
+      refreshGapInventory();
       if (targetSlug === id) {
         void navigate({ to: "/campaigns" });
         return;

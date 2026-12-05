@@ -5,6 +5,7 @@ import { FilePlus, Pencil, Save, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../api/client.js";
+import { refreshGapInventory } from "../api/gaps.js";
 import { TagsEditor } from "../components/tags-editor.js";
 import { RecordFormFields } from "../components/record-form-fields.js";
 import { ProseEditor } from "../editor/prose-editor.js";
@@ -428,15 +429,16 @@ function RecordPage(props: {
               fields: payloadFields,
             },
       });
+      // Not awaited: the write is stored, and the view must not wait on
+      // the inventory request a slow /api/gaps would hold. Started before
+      // the record refetches, so the count follows the write at once.
+      refreshGapInventory(queryClient);
       setSaved(true);
       await record.refetch();
       // The save may have introduced new tags: the editor's completion
       // inventory must not show a stale list next session (staleTime
       // Infinity keeps it until invalidated).
       await queryClient.invalidateQueries({ queryKey: ["tags"] });
-      // Not awaited: the write is stored, and the view must not wait on
-      // the inventory request a slow /api/gaps would hold.
-      void queryClient.invalidateQueries({ queryKey: ["gaps"] });
       await invalidateCampaignTree();
       setMode("read");
     } catch (saveError) {
@@ -452,7 +454,7 @@ function RecordPage(props: {
     setError(null);
     try {
       await api(`/api/records/${props.id}`, { method: "DELETE" });
-      void queryClient.invalidateQueries({ queryKey: ["gaps"] });
+      refreshGapInventory(queryClient);
       await invalidateCampaignTree();
       void navigate({
         to: props.afterDeleteTo.to,

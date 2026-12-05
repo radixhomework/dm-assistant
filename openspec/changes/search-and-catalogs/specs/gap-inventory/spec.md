@@ -5,7 +5,7 @@ Makes the charter's gap markers accountable: every pending `[TO BE SPECIFIED: �
 ## ADDED Requirements
 
 ### Requirement: Gap marker detection
-The application SHALL detect pending gap markers in record text field values (prose and short-text field types), matching the literal structured marker `[TO BE SPECIFIED]` and its annotated form `[TO BE SPECIFIED: <note>]` — the uppercase literal, not a case-insensitive approximation; bracketed text that does not start the marker (a mention list, an editorial note) SHALL NOT match. Detection runs against the stored records whenever the inventory is queried, so the inventory reflects the records as saved. The scanned text is the registry's prose and short-text keys plus the `era` of a calendar date (the free short text of the date vocabulary); the free numeric strings (population, member counts, weight, level) and the Statistics block are not scanned — a number left to fill is an empty field, not a marker.
+The application SHALL detect pending gap markers in record text field values (prose and short-text field types), matching the literal structured marker `[TO BE SPECIFIED]` and its annotated form `[TO BE SPECIFIED: <note>]` — the uppercase literal, not a case-insensitive approximation; bracketed text that does not start the marker (a mention list, an editorial note) SHALL NOT match. Detection runs against the stored records whenever the inventory is queried, so the inventory reflects the records as saved. The uppercase words are matched as they stand: formatting inside them (`[TO BE **SPECIFIED**: note]`) leaves the stored text without the literal, and such text SHALL NOT be inventoried; formatting inside the note leaves the marker, and the inventory lists the note as stored. The scanned text is the registry's prose and short-text keys plus the `era` of a calendar date (the free short text of the date vocabulary); the free numeric strings (population, member counts, weight, level) and the Statistics block are not scanned — a number left to fill is an empty field, not a marker.
 
 #### Scenario: Marker detected with its note
 - **WHEN** a record's prose field contains `[TO BE SPECIFIED: founding date]`
@@ -23,6 +23,10 @@ The application SHALL detect pending gap markers in record text field values (pr
 - **WHEN** a record's population field contains `[TO BE SPECIFIED]`
 - **THEN** it is not inventoried
 
+#### Scenario: Formatting inside the marker's words
+- **WHEN** a record's prose field contains `[TO BE **SPECIFIED**: the date]`
+- **THEN** it is not inventoried
+
 #### Scenario: Marker-like text is not a marker
 - **WHEN** a field contains bracketed text that is not the marker (e.g. `[TO BE SPECIFIEDX]` or `[see SPECIFIED rules]`)
 - **THEN** it is not inventoried
@@ -32,7 +36,7 @@ The application SHALL detect pending gap markers in record text field values (pr
 - **THEN** the inventory no longer lists that marker
 
 ### Requirement: Markers stand out in the reading view
-In the reading view of a record's prose, the application SHALL render a pending gap marker as a distinct badge — an icon followed by the marker's note, the icon alone for a bare marker. The rendering SHALL be presentational only: the stored markdown, the text copied from the page and the editing view keep the literal marker.
+In the reading view of a record's prose, the application SHALL render a pending gap marker as a distinct badge — an icon followed by the marker's note, the icon alone for a bare marker. The rendering SHALL be presentational only: the stored markdown, the text copied from the page and the editing view keep the literal marker. The reading view and the inventory SHALL agree on what a marker is: text the inventory does not list gets no badge.
 
 #### Scenario: Annotated marker in the reading view
 - **WHEN** a record's prose field contains `[TO BE SPECIFIED: founding date]` and the DM opens its reading view
@@ -41,6 +45,10 @@ In the reading view of a record's prose, the application SHALL render a pending 
 #### Scenario: Marker spanning a formatting change
 - **WHEN** a marker's note is partly in bold and the DM opens the reading view
 - **THEN** the marker shows as one badge followed by the whole note
+
+#### Scenario: Formatting inside the marker's words in the reading view
+- **WHEN** a record's prose field contains `[TO BE **SPECIFIED**: the date]` and the DM opens its reading view
+- **THEN** the text is shown as written, without a badge, as the inventory does not list it
 
 #### Scenario: Bare marker in the reading view
 - **WHEN** a record's prose field contains `[TO BE SPECIFIED]` and the DM opens its reading view
@@ -62,7 +70,7 @@ The application SHALL expose an authenticated inventory endpoint returning the p
 - **THEN** the response is a successful empty inventory with zero counts
 
 ### Requirement: Gap inventory page
-The Lore page SHALL link to an inventory page showing the pending marker count. The shell header SHALL also offer an entry to the inventory page, beside the search entry, so the inventory stays reachable from every page (campaigns included); this entry SHALL show the pending marker count, and the count shown by either entry SHALL follow the DM's saves and deletions without a page reload. The page SHALL list the pending markers grouped by record, each entry linking to the record's reading view, and SHALL offer the type filter. Resolving a gap is the DM's edit — the page offers no resolution action and the application never completes a marked field. The inventory page SHALL NOT alter the sidebar contract of the shell.
+The Lore page SHALL link to an inventory page showing the pending marker count. The shell header SHALL also offer an entry to the inventory page, beside the search entry, so the inventory stays reachable from every page (campaigns included); this entry SHALL show the pending marker count, and the count shown by either entry SHALL follow the DM's saves and deletions without a page reload: a refresh starts right after the stored write and cancels an inventory request still in flight, so the count never comes from a read that predates the write; when a refresh fails, the header entry SHALL show no count rather than the previous one. The page SHALL list the pending markers grouped by record, each entry linking to the record's reading view, and SHALL offer the type filter. Resolving a gap is the DM's edit — the page offers no resolution action and the application never completes a marked field. The inventory page SHALL NOT alter the sidebar contract of the shell.
 
 #### Scenario: Inventory reachable from the Lore page
 - **WHEN** the DM activates the inventory link on the Lore page
@@ -71,6 +79,14 @@ The Lore page SHALL link to an inventory page showing the pending marker count. 
 #### Scenario: Inventory reachable from any page through the header
 - **WHEN** the DM is on a campaign page and activates the header's inventory entry
 - **THEN** the inventory page opens listing the pending markers grouped by record
+
+#### Scenario: The count survives a request in flight at save time
+- **WHEN** the inventory request of the header entry is still in flight and the DM saves a record
+- **THEN** that request is cancelled and a new one starts, and the count comes from the new one
+
+#### Scenario: A failed refresh hides the count
+- **WHEN** the refresh of the pending count fails
+- **THEN** the header entry stays reachable and shows no count
 
 #### Scenario: The pending count follows saves
 - **WHEN** the DM removes a marker from a record and saves

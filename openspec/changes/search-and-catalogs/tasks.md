@@ -99,6 +99,8 @@ Implementation rounds — one branch per round, merged to main at round end (bra
 - [x] 13.3 Marker insert button in the prose editor highlight toolbar (DM request 2026-12-04): asks the note first (optional) and lands the complete marker with the caret after it — component tests for the annotated, bare and cancelled prompt and for the caret position, round-trip corpus entry locking the escaped serialization
 - [x] 13.4 Header entry to the inventory beside the search entry, showing the pending count (DM feedback 2026-12-04); record saves and deletions invalidate the inventory cache so the count follows the DM's edits — component test for the entry, its count and its zero state; invalidation at each record write site
 - [x] 13.5 Gap markers as a badge in the reading view (DM feedback 2026-12-04): file-question icon then the note through a reading-mode-only editor decoration — unit tests for the annotated and bare forms and for the untouched markdown; the header marks the current route on the inventory and account entries and the inventory page leaves the Lore context (component tests)
+- [x] 13.6 Count refresh hardened (round 5 review, CodeRabbit): one `refreshGapInventory` helper cancels the inventory request in flight then marks the cache stale, started right after every stored write (record save and deletion, campaign edits, catalog import and purge); a failed refresh hides the header count — helper and header tests
+- [x] 13.7 Reading view and inventory agree on the marker (round 5 review): formatting inside the words means no badge, as it means no inventory entry; segment lookups behind a forward-only cursor — decoration tests
 
 ## 14. Integration verification
 

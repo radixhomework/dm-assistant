@@ -1,4 +1,5 @@
 import { api } from "./client.js";
+import type { QueryClient } from "@tanstack/react-query";
 import { queryClient } from "../query-client.js";
 
 /** One pending marker: the field key (rendered through the `fields.*`
@@ -20,15 +21,19 @@ export type GapInventory = {
 };
 
 /**
- * Marks the inventory cache stale: the client disables focus refetching,
+ * Refreshes the inventory cache: the client disables focus refetching,
  * so every write that can add or remove a marker (record save, record
  * deletion, catalog import and purge) calls this — the header's pending
- * count must follow the DM's edits without a page reload. Callers start
- * it and move on (`void`): the refresh runs in the background, and a
- * slow inventory request must never hold the view after a stored write.
+ * count must follow the DM's edits without a page reload. A request
+ * still in flight is cancelled first: it may have read the inventory
+ * before the write landed, and invalidating alone would reuse its
+ * result. `client` is the query client the calling view renders with
+ * (the shared one unless a test provides its own).
  */
-export function invalidateGapInventory() {
-  return queryClient.invalidateQueries({ queryKey: ["gaps"] });
+export function refreshGapInventory(client: QueryClient = queryClient): void {
+  void client
+    .cancelQueries({ queryKey: ["gaps"] })
+    .then(() => client.invalidateQueries({ queryKey: ["gaps"] }));
 }
 
 /** The pending `[TO BE SPECIFIED]` inventory, grouped by record. */

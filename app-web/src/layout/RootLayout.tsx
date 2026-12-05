@@ -108,14 +108,17 @@ export function RootLayout() {
 
   // The pending gap count the header entry carries. The header stays
   // mounted across pages, so the count follows record writes through
-  // explicit invalidation (see invalidateGapInventory), not remounts.
+  // explicit invalidation (see refreshGapInventory), not remounts.
   const gaps = useQuery({
     queryKey: ["gaps"],
     queryFn: () => fetchGaps(),
     enabled: user !== undefined && !isSetupOrLogin,
     retry: false,
   });
-  const gapCount = gaps.data?.markerCount ?? 0;
+  // A failed refresh (retries are off) leaves the previous count in the
+  // cache: an unknown count hides rather than shows a stale number. The
+  // inventory page reports the error and offers the retry.
+  const gapCount = gaps.isError ? 0 : (gaps.data?.markerCount ?? 0);
   const gapEntryLabel =
     gapCount > 0 ? t("gaps.count", { count: gapCount }) : t("gaps.title");
 

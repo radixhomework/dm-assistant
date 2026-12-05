@@ -42,13 +42,16 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
  * test change it mid-flight to simulate a save. */
 function mockSession(
   role: "admin" | "dm" | null,
-  pendingGaps: number | (() => number) = 0,
+  pendingGaps: number | (() => number | "error") = 0,
 ) {
   const gapCount = typeof pendingGaps === "function" ? pendingGaps : () => pendingGaps;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string) => {
       if (input === "/api/gaps") {
+        if (gapCount() === "error") {
+          return { ok: false, status: 500, json: async () => ({ error: "server_error" }) };
+        }
         return {
           ok: true,
           json: async () => ({ records: [], recordCount: 0, markerCount: gapCount() }),
@@ -160,6 +163,21 @@ describe("RootLayout navigation", () => {
     await client.invalidateQueries({ queryKey: ["gaps"] });
     await vi.waitFor(() =>
       expect(screen.getByRole("link", { name: "1 pending gap" })).toBeDefined(),
+    );
+  });
+
+  it("hides the header gap count when the refresh fails", async () => {
+    let failing = false;
+    mockSession("admin", () => (failing ? "error" : 2));
+    const client = new QueryClient();
+    renderWithProviders(<RootLayout />, { client });
+    await screen.findByRole("link", { name: "2 pending gaps" });
+    // A save triggers a refresh that fails: the previous count is no
+    // longer known to be true, so the entry shows no number.
+    failing = true;
+    await client.invalidateQueries({ queryKey: ["gaps"] });
+    await vi.waitFor(() =>
+      expect(screen.getByRole("link", { name: "To be specified" }).textContent).toBe(""),
     );
   });
 
