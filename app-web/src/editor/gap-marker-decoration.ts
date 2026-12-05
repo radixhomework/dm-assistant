@@ -13,11 +13,14 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
  *
  * The editor document holds the marker unescaped (the markdown parser
  * consumes the backslashes the serializer writes), hence a simpler
- * pattern than the backend detector.
+ * pattern than the backend detector. The two agree on what a marker
+ * is: the uppercase words, plain — the inventory matches them in the
+ * raw stored string, where formatting leaves `**` between the words —
+ * and a note that may carry formatting.
  */
 
 /** The icon widget: lucide's FileQuestion (lucide-react 1.72.0, ISC),
- * drawn inline in the document's own color â€” no external asset, no
+ * drawn inline in the document's own color — no external asset, no
  * icon font. */
 function badgeDom(): HTMLElement {
   const svgNS = "http://www.w3.org/2000/svg";
@@ -45,66 +48,90 @@ function badgeDom(): HTMLElement {
   return badge;
 }
 
-// LITERAL + optional ":<note>" + "]". One `[^\]]*` at most and no two
+// WORDS + optional ":<note>" + "]". One `[^\]]*` at most and no two
 // quantifiers that can match the same character side by side: the
 // pattern stays linear in the input length.
+const WORDS = "[TO BE SPECIFIED";
 const MARKER = /\[TO BE SPECIFIED(?::([^\]]*))?\]/g;
 
 /** A text node's extent inside a run: where it starts in the run's
  * concatenated text and where it starts in the document. */
 type Segment = { runStart: number; docStart: number; length: number };
 
-/** The document position of an offset inside the run. */
-function docPos(segments: Segment[], offset: number): number {
-  for (const segment of segments) {
-    if (offset < segment.runStart + segment.length) {
-      return segment.docStart + (offset - segment.runStart);
+/**
+ * Locates run offsets in the run's segments. Offsets are looked up in
+ * non-decreasing order (the markers come in text order, and each
+ * marker's parts too), so the cursor only moves forward: decorating a
+ * run costs one pass over its segments, whatever the marker count.
+ */
+function segmentLocator(segments: Segment[]) {
+  let index = 0;
+  /** The run offset where a segment ends; past the last one, infinity. */
+  const endOf = (at: number): number => {
+    const segment = segments.at(at);
+    return segment === undefined ? Number.MAX_SAFE_INTEGER : segment.runStart + segment.length;
+  };
+  /** Moves the cursor to the segment holding `from`. */
+  const seek = (from: number): void => {
+    while (endOf(index) <= from) {
+      index += 1;
     }
-  }
-  // A run always holds at least one text node.
-  return (segments.at(-1)?.docStart ?? 0) + (segments.at(-1)?.length ?? 0);
-}
-
-/** One decoration per text node the [from, to) run range touches: an
- * inline decoration is emitted for each node's share of the range. */
-function decorateRange(
-  segments: Segment[],
-  from: number,
-  to: number,
-  className: string,
-  out: Decoration[],
-): void {
-  for (const segment of segments) {
-    const segEnd = segment.runStart + segment.length;
-    const overlapFrom = Math.max(from, segment.runStart);
-    const overlapTo = Math.min(to, segEnd);
-    if (overlapFrom < overlapTo) {
-      out.push(
-        Decoration.inline(
-          segment.docStart + (overlapFrom - segment.runStart),
-          segment.docStart + (overlapTo - segment.runStart),
-          { class: className },
-        ),
-      );
-    }
-  }
+  };
+  return {
+    /** Whether [from, to) lies inside the segment holding `from`. */
+    holds(from: number, to: number): boolean {
+      seek(from);
+      return to <= endOf(index);
+    },
+    /** The document position of an offset that lies inside a segment. */
+    pos(offset: number): number {
+      seek(offset);
+      const segment = segments.at(index);
+      return segment === undefined ? 0 : segment.docStart + (offset - segment.runStart);
+    },
+    /** Calls visit with each segment's share of [from, to), in document
+     * coordinates. */
+    range(from: number, to: number, visit: (docFrom: number, docTo: number) => void): void {
+      seek(from);
+      for (let at = index; at < segments.length; at += 1) {
+        const segment = segments.at(at);
+        if (segment === undefined || segment.runStart >= to) {
+          break;
+        }
+        visit(
+          segment.docStart + Math.max(from, segment.runStart) - segment.runStart,
+          segment.docStart + Math.min(to, endOf(at)) - segment.runStart,
+        );
+      }
+    },
+  };
 }
 
 /**
  * The markers of one contiguous run of text nodes. Formatting splits a
  * marker into several text nodes (a note half in bold is two), so the
  * pattern runs over the run's concatenated text and each match maps
- * back to the nodes it spans.
+ * back to the nodes it spans. A marker whose own words are split by
+ * formatting is not a marker: the stored markdown no longer holds the
+ * uppercase literal, and the inventory does not list it either.
  */
 function decorateRun(run: string, segments: Segment[], out: Decoration[]): void {
+  const locate = segmentLocator(segments);
+  const literal = (from: number, to: number) =>
+    locate.range(from, to, (docFrom, docTo) =>
+      out.push(Decoration.inline(docFrom, docTo, { class: "gap-marker-literal" })),
+    );
   for (const match of run.matchAll(MARKER)) {
     const start = match.index;
     const end = start + match[0].length;
+    if (!locate.holds(start, start + WORDS.length)) {
+      continue;
+    }
+    out.push(Decoration.widget(locate.pos(start), badgeDom));
     const group = match[1] ?? "";
     const note = group.trim();
-    out.push(Decoration.widget(docPos(segments, start), badgeDom));
     if (note.length === 0) {
-      decorateRange(segments, start, end, "gap-marker-literal", out);
+      literal(start, end);
       continue;
     }
     const noteEnd = end - 1 - (group.length - group.trimEnd().length);
@@ -112,9 +139,11 @@ function decorateRun(run: string, segments: Segment[], out: Decoration[]): void 
     // The literal words, the colon and the brackets leave the page
     // visually; they stay in the document for copy, search and the
     // round trip.
-    decorateRange(segments, start, noteStart, "gap-marker-literal", out);
-    decorateRange(segments, noteStart, noteEnd, "gap-marker-note", out);
-    decorateRange(segments, noteEnd, end, "gap-marker-literal", out);
+    literal(start, noteStart);
+    locate.range(noteStart, noteEnd, (docFrom, docTo) =>
+      out.push(Decoration.inline(docFrom, docTo, { class: "gap-marker-note" })),
+    );
+    literal(noteEnd, end);
   }
 }
 

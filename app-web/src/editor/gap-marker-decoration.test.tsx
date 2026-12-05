@@ -75,11 +75,14 @@ describe("gap marker decoration", () => {
     editor.destroy();
   });
 
-  it("finds a marker split by bold inside its own words", () => {
+  it("leaves a marker whose own words are split by formatting literal", () => {
+    // The stored markdown reads `[TO BE **SPECIFIED**: ...]`: the
+    // uppercase literal is gone, the inventory does not list it, so the
+    // reading view shows no badge either.
     const editor = render("Soon. [TO BE **SPECIFIED**: the date]", false);
     const dom = mount(editor);
-    expect(dom.querySelectorAll(".gap-marker-badge")).toHaveLength(1);
-    expect(dom.querySelector(".gap-marker-note")!.textContent).toBe("the date");
+    expect(dom.querySelectorAll(".gap-marker-badge")).toHaveLength(0);
+    expect(dom.querySelectorAll(".gap-marker-literal")).toHaveLength(0);
     editor.destroy();
   });
 
