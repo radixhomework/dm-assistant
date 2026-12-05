@@ -17,7 +17,7 @@ import {
 import { AppSidebar } from "../components/app-sidebar.js";
 import { CampaignSidebar } from "../components/campaign-sidebar.js";
 import { fetchBootstrapState, fetchMe, logout } from "../api/auth.js";
-import { fetchGaps } from "../api/gaps.js";
+import { gapInventoryOptions } from "../api/gaps.js";
 
 const navItemClass = (active: boolean) =>
   `flex items-center gap-1.5 font-display text-xl px-3 py-1 rounded-md transition-colors duration-200 ${
@@ -110,10 +110,8 @@ export function RootLayout() {
   // mounted across pages, so the count follows record writes through
   // explicit invalidation (see refreshGapInventory), not remounts.
   const gaps = useQuery({
-    queryKey: ["gaps"],
-    queryFn: () => fetchGaps(),
+    ...gapInventoryOptions,
     enabled: user !== undefined && !isSetupOrLogin,
-    retry: false,
   });
   // Keep the previous count out of the header while a refresh is pending
   // or after it fails. The inventory page reports errors and offers retry.

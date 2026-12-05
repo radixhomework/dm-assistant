@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, useQuery } from "@tanstack/react-query";
 import { fireEvent, screen } from "@testing-library/react";
 import { RootLayout } from "./RootLayout";
-import { refreshGapInventory } from "../api/gaps.js";
+import { gapInventoryOptions, refreshGapInventory } from "../api/gaps.js";
 import { renderWithProviders } from "../testing/render.js";
 import { queryClient } from "../query-client.js";
 
@@ -41,6 +41,12 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
 
 /** `pendingGaps` drives the header entry's count; a function lets a
  * test change it mid-flight to simulate a save. */
+/** A page that shows the pending count the way the Lore page does. */
+function CountReader() {
+  useQuery(gapInventoryOptions);
+  return null;
+}
+
 function mockSession(
   role: "admin" | "dm" | null,
   pendingGaps: number | (() => number | "error" | Promise<number>) = 0,
@@ -159,6 +165,14 @@ describe("RootLayout navigation", () => {
     const client = new QueryClient();
     renderWithProviders(<RootLayout />, { client });
     await screen.findByRole("link", { name: "2 pending gaps" });
+    // A page mounted later (the Lore page) reads the same count without
+    // a request of its own: the header's count does not blink.
+    const fetchCalls = vi.mocked(fetch).mock.calls.length;
+    const page = renderWithProviders(<CountReader />, { client });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(vi.mocked(fetch).mock.calls.length).toBe(fetchCalls);
+    expect(screen.getByRole("link", { name: "2 pending gaps" }).textContent).toBe("2");
+    page.unmount();
     // The DM resolves a marker and saves: the save invalidates the
     // inventory, the header refetches without a page reload.
     let resolveCount!: (count: number) => void;

@@ -1,6 +1,6 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { refreshGapInventory } from "./gaps.js";
+import { gapInventoryOptions, refreshGapInventory } from "./gaps.js";
 
 /** A client whose `["gaps"]` query is loading, its request held in
  * flight by the test. */
@@ -28,6 +28,43 @@ describe("refreshGapInventory", () => {
       unsubscribe();
       client.clear();
     }
+  });
+
+  it("reads the count once across the views that mount it", async () => {
+    // The header shows the count; a page mounted later (Lore) reads the
+    // same cache entry without a request of its own.
+    const client = new QueryClient();
+    const queryFn = vi.fn(async () => ({ records: [], recordCount: 0, markerCount: 1 }));
+    const options = { ...gapInventoryOptions, queryFn };
+    const first = new QueryObserver(client, options);
+    const stop = first.subscribe(() => undefined);
+    await vi.waitFor(() => expect(first.getCurrentResult().isSuccess).toBe(true));
+    const second = new QueryObserver(client, options);
+    const stopSecond = second.subscribe(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    stop();
+    stopSecond();
+    client.clear();
+  });
+
+  it("lets a mounting view try again after a failed read", async () => {
+    const client = new QueryClient();
+    const queryFn = vi
+      .fn<() => Promise<{ records: never[]; recordCount: number; markerCount: number }>>()
+      .mockRejectedValueOnce(new Error("down"))
+      .mockResolvedValue({ records: [], recordCount: 0, markerCount: 1 });
+    const options = { ...gapInventoryOptions, queryFn };
+    const first = new QueryObserver(client, options);
+    const stop = first.subscribe(() => undefined);
+    await vi.waitFor(() => expect(first.getCurrentResult().isError).toBe(true));
+    const second = new QueryObserver(client, options);
+    const stopSecond = second.subscribe(() => undefined);
+    await vi.waitFor(() => expect(second.getCurrentResult().isSuccess).toBe(true));
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    stop();
+    stopSecond();
+    client.clear();
   });
 
   it("starts the refresh without awaiting it", () => {

@@ -36,6 +36,22 @@ export function refreshGapInventory(client: QueryClient = queryClient): void {
     .then(() => client.invalidateQueries({ queryKey: ["gaps"] }));
 }
 
+/**
+ * The unfiltered inventory query, shared by every view that shows the
+ * pending count (the shell header and the Lore page). The count is
+ * read as current until a write invalidates it: mounting a view never
+ * refetches it on its own, so the header's count does not blink with
+ * navigation. After a failed read, a mounting view tries again.
+ */
+export const gapInventoryOptions = {
+  queryKey: ["gaps"],
+  queryFn: () => fetchGaps(),
+  staleTime: Infinity,
+  retry: false,
+  refetchOnMount: (query: { state: { status: string } }) =>
+    query.state.status === "error" ? ("always" as const) : false,
+};
+
 /** The pending `[TO BE SPECIFIED]` inventory, grouped by record. */
 export async function fetchGaps(params: { type?: string } = {}): Promise<GapInventory> {
   const search = new URLSearchParams();

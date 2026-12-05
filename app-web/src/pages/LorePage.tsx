@@ -9,7 +9,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../api/client.js";
 import { fetchTags } from "../api/search.js";
-import { fetchGaps } from "../api/gaps.js";
+import { gapInventoryOptions } from "../api/gaps.js";
 import { useSlugAutoFill } from "../slug.js";
 import { catalogIcons, categoryIcons } from "../categories.js";
 import { useRequireAuth } from "./useRequireAuth.js";
@@ -38,8 +38,10 @@ export function LorePage() {
   const [tagFilter, setTagFilter] = useState("");
   const tags = useQuery({ queryKey: ["tags"], queryFn: fetchTags, enabled: ready });
   // The pending-gap count rides the same inventory the /gaps page
-  // renders — one endpoint, one cache key family.
-  const gaps = useQuery({ queryKey: ["gaps"], queryFn: () => fetchGaps(), enabled: ready });
+  // renders — one endpoint, one cache key family. The header already
+  // holds the count: the shared options keep this mount from refetching
+  // it, which would hide the header's count while the request runs.
+  const gaps = useQuery({ ...gapInventoryOptions, enabled: ready });
 
   if (!ready) return null;
   if (records.isPending) return <p className="text-muted">{t("common.loading")}</p>;
