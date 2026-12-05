@@ -5,7 +5,7 @@ Makes the charter's gap markers accountable: every pending `[TO BE SPECIFIED: �
 ## ADDED Requirements
 
 ### Requirement: Gap marker detection
-The application SHALL detect pending gap markers in record text field values (prose and short-text field types), matching the literal structured marker `[TO BE SPECIFIED]` and its annotated form `[TO BE SPECIFIED: <note>]` — the uppercase literal, not a case-insensitive approximation; bracketed text that does not start the marker (a mention list, an editorial note) SHALL NOT match. Detection runs against the stored records whenever the inventory is queried, so the inventory reflects the records as saved.
+The application SHALL detect pending gap markers in record text field values (prose and short-text field types), matching the literal structured marker `[TO BE SPECIFIED]` and its annotated form `[TO BE SPECIFIED: <note>]` — the uppercase literal, not a case-insensitive approximation; bracketed text that does not start the marker (a mention list, an editorial note) SHALL NOT match. Detection runs against the stored records whenever the inventory is queried, so the inventory reflects the records as saved. The scanned text is the registry's prose and short-text keys plus the `era` of a calendar date (the free short text of the date vocabulary); the free numeric strings (population, member counts, weight, level) and the Statistics block are not scanned — a number left to fill is an empty field, not a marker.
 
 #### Scenario: Marker detected with its note
 - **WHEN** a record's prose field contains `[TO BE SPECIFIED: founding date]`
@@ -14,6 +14,14 @@ The application SHALL detect pending gap markers in record text field values (pr
 #### Scenario: Bare marker detected
 - **WHEN** a record's short-text field contains `[TO BE SPECIFIED]`
 - **THEN** the inventory lists this record and field with no note
+
+#### Scenario: Marker in a calendar date's era
+- **WHEN** an event's start date carries `[TO BE SPECIFIED: the era's name]` in its `era`
+- **THEN** the inventory lists this event, this date field and the note `the era's name`
+
+#### Scenario: Marker in a numeric string is not inventoried
+- **WHEN** a record's population field contains `[TO BE SPECIFIED]`
+- **THEN** it is not inventoried
 
 #### Scenario: Marker-like text is not a marker
 - **WHEN** a field contains bracketed text that is not the marker (e.g. `[TO BE SPECIFIEDX]` or `[see SPECIFIED rules]`)

@@ -111,6 +111,14 @@ export function GapsPage() {
   );
 }
 
+/** The label of the field a marker sits in: a plain field reads its own
+ * label; the `era` of a calendar date (`start.era`) reads "Start — Era". */
+function markerFieldLabel(t: (key: string) => string, fieldKey: string): string {
+  const base = fieldKey.endsWith(".era") ? fieldKey.slice(0, -".era".length) : fieldKey;
+  const label = t(`fields.${base}`);
+  return base === fieldKey ? label : `${label} — ${t("fields.era")}`;
+}
+
 /** One record group: the title links through the shared record-row
  * affordance; each pending marker reads "Field label — note", the
  * note verbatim as the DM wrote it (report-only, charter rule 2). */
@@ -133,7 +141,7 @@ function GapRecordRow(props: { readonly group: GapRecordGroup }) {
             key={`${marker.fieldKey}:${marker.note}:${index}`}
             className="text-sm text-muted"
           >
-            <span className="text-ink">{t(`fields.${marker.fieldKey}`)}</span>
+            <span className="text-ink">{markerFieldLabel(t, marker.fieldKey)}</span>
             {marker.note.length > 0 && <span> — {marker.note}</span>}
           </li>
         ))}

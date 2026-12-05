@@ -45,6 +45,7 @@ Implementation rounds — one branch per round, merged to main at round end (bra
 
 - [x] 6.1 Marker detection service in `app/src/audit/` (case-sensitive regex `\[TO BE SPECIFIED(?::[^\]]*)?\]` over prose/short-text values, reuse of the extraction helper) with unit tests for annotated, bare and non-marker bracketed text
 - [x] 6.2 Inventory endpoint `GET /api/gaps?type=` returning markers grouped by record with field label, note and counts — controller tests for grouping, type filter and empty inventory
+- [x] 6.3 Scanned text settled (round 5 review, DM decision 2026-12-05): the `era` of a calendar date joins the prose and short-text keys, in the inventory and in the search index; the free numeric strings stay out — unit and service tests for both, the `0012_search_era_backfill` migration with its fresh-database spec, the drift guard extended to it, the inventory page labelling the date field then the era
 
 ## 7. External references backend
 

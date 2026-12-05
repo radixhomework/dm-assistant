@@ -57,7 +57,9 @@ export class SearchService {
       keys.map((key) => sql`${key}`),
       sql`, `,
     );
-    const document = sql`(e.title || E'\n' || coalesce((SELECT string_agg(value, E'\n') FROM jsonb_each_text(e.fields) WHERE key IN (${keyList})), ''))`;
+    // The SQL twin of textFields(): the prose values, then the `era` of
+    // the calendar dates (the object members holding short text).
+    const document = sql`(e.title || E'\n' || coalesce((SELECT string_agg(value, E'\n') FROM jsonb_each_text(e.fields) WHERE key IN (${keyList})), '') || E'\n' || coalesce((SELECT string_agg(d.value->>'era', E'\n') FROM jsonb_each(e.fields) d WHERE jsonb_typeof(d.value) = 'object'), ''))`;
 
     const conditions = [];
     const types = (filters.type ?? "")

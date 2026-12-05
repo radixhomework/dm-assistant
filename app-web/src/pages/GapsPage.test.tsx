@@ -57,6 +57,7 @@ const group = {
   markers: [
     { fieldKey: "public_description", note: "founding date" },
     { fieldKey: "pitch", note: "" },
+    { fieldKey: "start.era", note: "the era's name" },
   ],
 };
 
@@ -80,6 +81,8 @@ describe("GapsPage", () => {
     expect(screen.getByText("Public description")).toBeDefined();
     expect(screen.getByText(/— founding date/)).toBeDefined();
     expect(screen.getByText("Pitch")).toBeDefined();
+    // The era of a calendar date reads as its date field, then the era.
+    expect(screen.getByText("Start — Era")).toBeDefined();
     expect(screen.getAllByText("Places").length).toBeGreaterThan(0);
   });
 

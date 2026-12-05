@@ -29,6 +29,12 @@ describe("detectGapMarkers", () => {
     ).toEqual([{ fieldKey: "dm_summary", note: "" }]);
   });
 
+  it("reads the era of a calendar date, the short text nested in a date", () => {
+    expect(
+      detectGapMarkers({ start: { era: "[TO BE SPECIFIED: the era's name]", year: 342 } }),
+    ).toEqual([{ fieldKey: "start.era", note: "the era's name" }]);
+  });
+
   it("rejects marker-like bracketed text", () => {
     expect(
       detectGapMarkers({

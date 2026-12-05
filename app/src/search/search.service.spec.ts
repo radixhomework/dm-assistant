@@ -70,6 +70,19 @@ describe("SearchService", () => {
     expect(hits.map((hit) => hit.slug)).toEqual(["school-of-arcane"]);
   });
 
+  it("matches an event from the era of its calendar date", async () => {
+    await createRecord({
+      slug: "fondation-de-la-cite",
+      title: "Fondation de la cité",
+      type: "events",
+      fields: { start: { era: "Age of Wolves", year: 342 } },
+    });
+
+    const hits = await searchService.search({ q: "wolves" });
+    expect(hits.map((hit) => hit.slug)).toEqual(["fondation-de-la-cite"]);
+    expect(hits[0].snippet).toContain("\u27E6Wolves\u27E7");
+  });
+
   it("does not match non-text field values", async () => {
     await createRecord({
       slug: "verrou-du-lac",

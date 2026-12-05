@@ -77,6 +77,21 @@ describe("AuditService.inventory", () => {
     ]);
   });
 
+  it("lists a marker written in an event date's era, under its field", async () => {
+    await createRecord({
+      slug: "fondation-de-la-cite",
+      title: "Fondation de la cité",
+      type: "events",
+      fields: { start: { era: "[TO BE SPECIFIED: the era's name]", year: 342 } },
+    });
+
+    const inventory = await auditService.inventory({});
+    expect(inventory.markerCount).toBe(1);
+    expect(inventory.records[0].markers).toEqual([
+      { fieldKey: "start.era", note: "the era's name" },
+    ]);
+  });
+
   it("ignores marker-like bracketed text and non-text values", async () => {
     await createRecord({
       slug: "verrou-du-lac",
