@@ -698,6 +698,7 @@
   "gaps": {
     "title": "À spécifier",
     "empty": "Aucun marqueur [TO BE SPECIFIED] en attente : rien ne reste à spécifier dans les fiches.",
+    "emptyFiltered": "Aucun marqueur [TO BE SPECIFIED] en attente dans la catégorie « {{type}} ».",
     "count_one": "{{count}} lacune en attente",
     "count_other": "{{count}} lacunes en attente",
     "records_one": "dans {{count}} fiche",

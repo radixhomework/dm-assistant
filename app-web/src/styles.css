@@ -267,7 +267,9 @@ body {
   padding: 0 0.25rem;
   border-radius: 999px;
   background: rgba(154, 118, 86, 0.14);
-  color: #9a7656;
+  /* The muted token on the tinted pill: 4.8:1, enough for the bare
+     marker, where the icon alone carries the meaning. */
+  color: #76604e;
   vertical-align: -0.12em;
   margin: 0 0.1rem 0 0.2rem;
 }

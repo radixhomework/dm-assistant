@@ -46,7 +46,10 @@ export function GapsPage() {
   } else if (inventory.isError) {
     status = t("gaps.error");
   } else if (groups.length === 0) {
-    status = t("gaps.empty");
+    // An empty type filter only says that this category is clean.
+    status = type
+      ? t("gaps.emptyFiltered", { type: t(categoryLabelKey(type)) })
+      : t("gaps.empty");
   } else {
     status = `${t("gaps.count", { count: markerCount })} ${t("gaps.records", { count: groups.length })}`;
   }
@@ -82,7 +85,7 @@ export function GapsPage() {
       </div>
 
       <p className="mt-6 text-muted">
-        <span role="status" aria-atomic="true">{status}</span>
+        <output aria-atomic="true">{status}</output>
         {inventory.isError && (
           <>
             {" "}

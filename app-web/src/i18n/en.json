@@ -698,6 +698,7 @@
   "gaps": {
     "title": "To be specified",
     "empty": "No pending [TO BE SPECIFIED] marker: nothing is left to specify in the records.",
+    "emptyFiltered": "No pending [TO BE SPECIFIED] marker in the {{type}} category.",
     "count_one": "{{count}} pending gap",
     "count_other": "{{count}} pending gaps",
     "records_one": "in {{count}} record",

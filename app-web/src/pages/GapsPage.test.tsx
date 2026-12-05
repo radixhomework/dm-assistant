@@ -101,6 +101,17 @@ describe("GapsPage", () => {
     expect(screen.queryByRole("list")).toBeNull();
   });
 
+  it("scopes the empty message to the selected category", async () => {
+    h.search = { type: "places" };
+    vi.stubGlobal("fetch", stubFetch({ records: [], recordCount: 0, markerCount: 0 }));
+    renderWithProviders(<GapsPage />);
+    await vi.waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        "No pending [TO BE SPECIFIED] marker in the Places category.",
+      ),
+    );
+  });
+
   it("renders the failed-inventory state with a retry", async () => {
     vi.stubGlobal("fetch", vi.fn(async (input: string | RequestInfo) => {
       const path = String(input);

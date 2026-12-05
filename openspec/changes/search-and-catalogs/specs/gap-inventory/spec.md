@@ -75,3 +75,7 @@ The Lore page SHALL link to an inventory page showing the pending marker count. 
 #### Scenario: Empty inventory state
 - **WHEN** no record carries a pending marker
 - **THEN** the inventory page displays an empty state rather than an empty list
+
+#### Scenario: Empty category
+- **WHEN** the DM filters the inventory on a type whose records carry no pending marker while other records do
+- **THEN** the page says that this category has no pending marker, not that nothing is left to specify
