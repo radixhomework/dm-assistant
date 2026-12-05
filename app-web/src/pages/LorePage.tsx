@@ -9,6 +9,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../api/client.js";
 import { fetchTags } from "../api/search.js";
+import { gapInventoryOptions } from "../api/gaps.js";
 import { useSlugAutoFill } from "../slug.js";
 import { catalogIcons, categoryIcons } from "../categories.js";
 import { useRequireAuth } from "./useRequireAuth.js";
@@ -36,6 +37,11 @@ export function LorePage() {
   // page already holds the full world-perimeter list).
   const [tagFilter, setTagFilter] = useState("");
   const tags = useQuery({ queryKey: ["tags"], queryFn: fetchTags, enabled: ready });
+  // The pending-gap count rides the same inventory the /gaps page
+  // renders — one endpoint, one cache key family. The header already
+  // holds the count: the shared options keep this mount from refetching
+  // it, which would hide the header's count while the request runs.
+  const gaps = useQuery({ ...gapInventoryOptions, enabled: ready });
 
   if (!ready) return null;
   if (records.isPending) return <p className="text-muted">{t("common.loading")}</p>;
@@ -92,6 +98,15 @@ export function LorePage() {
         >
           <FilePlus className="size-4" aria-hidden />
         </button>
+      </div>
+
+      {/* The gap-inventory entry point (spec: the Lore page links to
+       * /gaps showing the pending count). */}
+      <div className="mt-4 flex items-baseline gap-2 text-sm">
+        <Link to="/gaps" className="text-accent hover:underline">
+          {t("gaps.title")}
+        </Link>
+        {gaps.data && <span className="text-muted">({gaps.data.markerCount})</span>}
       </div>
 
 

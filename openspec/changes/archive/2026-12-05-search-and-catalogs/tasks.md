@@ -43,8 +43,9 @@ Implementation rounds — one branch per round, merged to main at round end (bra
 
 ## 6. Gap inventory backend
 
-- [ ] 6.1 Marker detection service in `app/src/audit/` (case-sensitive regex `\[TO BE SPECIFIED(?::[^\]]*)?\]` over prose/short-text values, reuse of the extraction helper) with unit tests for annotated, bare and non-marker bracketed text
-- [ ] 6.2 Inventory endpoint `GET /api/gaps?type=` returning markers grouped by record with field label, note and counts — controller tests for grouping, type filter and empty inventory
+- [x] 6.1 Marker detection service in `app/src/audit/` (case-sensitive regex `\[TO BE SPECIFIED(?::[^\]]*)?\]` over prose/short-text values, reuse of the extraction helper) with unit tests for annotated, bare and non-marker bracketed text
+- [x] 6.2 Inventory endpoint `GET /api/gaps?type=` returning markers grouped by record with field label, note and counts — controller tests for grouping, type filter and empty inventory
+- [x] 6.3 Scanned text settled (round 5 review, DM decision 2026-12-05): the `era` of a calendar date joins the prose and short-text keys, in the inventory and in the search index; the free numeric strings stay out — unit and service tests for both, the `0012_search_era_backfill` migration with its fresh-database spec, the drift guard extended to it, the inventory page labelling the date field then the era
 
 ## 7. External references backend
 
@@ -93,10 +94,21 @@ Implementation rounds — one branch per round, merged to main at round end (bra
 
 ## 13. Gap inventory UI
 
-- [ ] 13.1 Lore page link to `/gaps` showing the pending count — component test for the link and count
-- [ ] 13.2 Inventory page: markers grouped by record with field label and note, type filter, entries navigating to record pages, empty state — component tests for listing, navigation and the empty state
+- [x] 13.1 Lore page link to `/gaps` showing the pending count — component test for the link and count
+- [x] 13.2 Inventory page: markers grouped by record with field label and note, type filter, entries navigating to record pages, empty state — component tests for listing, navigation and the empty state
+- [x] 13.3 Marker insert button in the prose editor highlight toolbar (DM request 2026-12-04): asks the note first (optional) and lands the complete marker with the caret after it — component tests for the annotated, bare and cancelled prompt and for the caret position, round-trip corpus entry locking the escaped serialization
+- [x] 13.4 Header entry to the inventory beside the search entry, showing the pending count (DM feedback 2026-12-04); record saves and deletions invalidate the inventory cache so the count follows the DM's edits — component test for the entry, its count and its zero state; invalidation at each record write site
+- [x] 13.5 Gap markers as a badge in the reading view (DM feedback 2026-12-04): file-question icon then the note through a reading-mode-only editor decoration — unit tests for the annotated and bare forms and for the untouched markdown; the header marks the current route on the inventory and account entries and the inventory page leaves the Lore context (component tests)
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f2f24b6495e33c4c76750f678418f7bf502b78b73d2779467c0b284f8c165f25 -->
+
+- [x] 13.6 Count refresh hardened (round 5 review, CodeRabbit): one `refreshGapInventory` helper cancels the inventory request in flight then marks the cache stale, started right after every stored write (record save and deletion, campaign edits, catalog import and purge); the header hides the count while a refresh is pending or if it fails — helper and header tests
+
+<!-- /coderabbit-ai-generated:v1 -->
+- [x] 13.7 Reading view and inventory agree on the marker (round 5 review): formatting inside the words means no badge, as it means no inventory entry; segment lookups behind a forward-only cursor — decoration tests
 
 ## 14. Integration verification
 
-- [ ] 14.1 Full suite green: backend tests, web tests, build checks — `pnpm test` and CI green
-- [ ] 14.2 Phase exit criteria walkthrough on a dev instance: accent-insensitive search (`ecole` → `École`), an Open5e file import populates the catalogs with named-source badges and read-only sheets (preview identifies overwrites, select-all works), tag edit/filter/browse + admin rename/merge, a reference import produces badges on matching sheets, the Reference panel opens from the editor, a `$name` token inserted from the `$` trigger renders as a link and survives a save and reload, inventory lists a marker and clears after the DM edits it
+- [x] 14.1 Full suite green: backend tests, web tests, build checks — `pnpm test` and CI green
+- [x] 14.2 Phase exit criteria walkthrough on a dev instance: accent-insensitive search (`ecole` → `École`), an Open5e file import populates the catalogs with named-source badges and read-only sheets (preview identifies overwrites, select-all works), tag edit/filter/browse + admin rename/merge, a reference import produces badges on matching sheets, the Reference panel opens from the editor, a `$name` token inserted from the `$` trigger renders as a link and survives a save and reload, inventory lists a marker and clears after the DM edits it

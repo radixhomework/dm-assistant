@@ -33,6 +33,21 @@ describe("extractSearchableText", () => {
     expect(text).toBe("apparaît");
   });
 
+  it("reads the era of a calendar date after the prose values", () => {
+    const text = extractSearchableText({
+      public_description: "Un règne ancien.",
+      start: { era: "Age of Wolves", year: 342 },
+      end: { year: 400 },
+    });
+    expect(text).toBe("Un règne ancien.\nAge of Wolves");
+  });
+
+  it("leaves the free numeric strings out on purpose", () => {
+    expect(
+      extractSearchableText({ population: "[TO BE SPECIFIED]", weight: "3 lb" }),
+    ).toBe("");
+  });
+
   it("returns an empty string for null or empty fields", () => {
     expect(extractSearchableText(null)).toBe("");
     expect(extractSearchableText({})).toBe("");
@@ -59,6 +74,23 @@ describe("buildSearchVector", () => {
  * 1.3). A registry change without a migration update fails here.
  */
 describe("migration drift guard", () => {
+  it("the era backfill keeps the key list and the era extraction", () => {
+    const migrationSql = readFileSync(
+      join(process.cwd(), "drizzle", "0012_search_era_backfill.sql"),
+      "utf8",
+    );
+    const match = /"key" IN \(([^)]+)\)/.exec(migrationSql);
+    expect(match, "the backfill statement keeps its key list").not.toBeNull();
+    const migrationKeys = match![1]
+      .split(",")
+      .map((key) => key.trim().replaceAll("'", ""))
+      .sort();
+    expect(migrationKeys).toEqual([...proseFieldKeys].sort());
+    // The SQL twin of eraOf(): every object member's `era`, no key list.
+    expect(migrationSql).toContain("d.value->>'era'");
+    expect(migrationSql).toContain("jsonb_typeof(d.value) = 'object'");
+  });
+
   it("the backfill key list matches proseFieldKeys", () => {
     const migrationSql = readFileSync(
       join(process.cwd(), "drizzle", "0009_search_vector.sql"),

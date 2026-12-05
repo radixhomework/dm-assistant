@@ -9,6 +9,7 @@ import { RecordMention } from "./mention-node.js";
 import { mentionSuggestion } from "./mention-suggestion.js";
 import { ReferenceMarkdown, ReferenceToken } from "./reference-node.js";
 import { referenceSuggestion } from "./reference-suggestion.js";
+import { GapMarkerHighlight } from "./gap-marker-decoration.js";
 
 /**
  * The single source of truth for the editor's extension set: the mounted
@@ -36,5 +37,6 @@ export function buildExtensions(): AnyExtension[] {
     DevelopBlock,
     DiceNode,
     CalendarDateNode,
+    GapMarkerHighlight,
   ];
 }

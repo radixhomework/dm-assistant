@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient, useQuery } from "@tanstack/react-query";
 import { fireEvent, screen } from "@testing-library/react";
 import { RootLayout } from "./RootLayout";
+import { gapInventoryOptions, refreshGapInventory } from "../api/gaps.js";
 import { renderWithProviders } from "../testing/render.js";
 import { queryClient } from "../query-client.js";
 
@@ -18,10 +20,17 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
       children?: React.ReactNode;
       to?: string;
       "aria-label"?: string;
+      "aria-current"?: "page";
     }) => (
       // The href keeps the anchor's `link` role: the real TanStack Link
       // renders one.
-      <a href="#" aria-label={props["aria-label"]}>{props.children}</a>
+      <a
+        href="#"
+        aria-label={props["aria-label"]}
+        aria-current={props["aria-current"]}
+      >
+        {props.children}
+      </a>
     ),
     useRouterState: (opts?: { select?: (s: unknown) => unknown }) =>
       opts?.select
@@ -30,10 +39,32 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
   };
 });
 
-function mockSession(role: "admin" | "dm" | null) {
+/** `pendingGaps` drives the header entry's count; a function lets a
+ * test change it mid-flight to simulate a save. */
+/** A page that shows the pending count the way the Lore page does. */
+function CountReader() {
+  useQuery(gapInventoryOptions);
+  return null;
+}
+
+function mockSession(
+  role: "admin" | "dm" | null,
+  pendingGaps: number | (() => number | "error" | Promise<number>) = 0,
+) {
+  const gapCount = typeof pendingGaps === "function" ? pendingGaps : () => pendingGaps;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string) => {
+      if (input === "/api/gaps") {
+        const markerCount = await gapCount();
+        if (markerCount === "error") {
+          return { ok: false, status: 500, json: async () => ({ error: "server_error" }) };
+        }
+        return {
+          ok: true,
+          json: async () => ({ records: [], recordCount: 0, markerCount }),
+        };
+      }
       if (input === "/api/auth/me") {
         return {
           ok: true,
@@ -113,6 +144,81 @@ describe("RootLayout navigation", () => {
     });
   });
 
+  it("shows the gap inventory entry in the header with the pending count", async () => {
+    mockSession("admin", 3);
+    renderWithProviders(<RootLayout />);
+    const entry = await screen.findByRole("link", { name: "3 pending gaps" });
+    // The count reads as a badge beside the icon, not as a second name.
+    expect(entry.textContent).toBe("3");
+  });
+
+  it("keeps the header gap entry quiet when nothing is pending", async () => {
+    mockSession("admin", 0);
+    renderWithProviders(<RootLayout />);
+    const entry = await screen.findByRole("link", { name: "To be specified" });
+    expect(entry.textContent).toBe("");
+  });
+
+  it("hides the previous header gap count until the refresh returns a new count", async () => {
+    let pending: number | Promise<number> = 2;
+    mockSession("admin", () => pending);
+    const client = new QueryClient();
+    renderWithProviders(<RootLayout />, { client });
+    await screen.findByRole("link", { name: "2 pending gaps" });
+    // A page mounted later (the Lore page) reads the same count without
+    // a request of its own: the header's count does not blink.
+    const fetchCalls = vi.mocked(fetch).mock.calls.length;
+    const page = renderWithProviders(<CountReader />, { client });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(vi.mocked(fetch).mock.calls.length).toBe(fetchCalls);
+    expect(screen.getByRole("link", { name: "2 pending gaps" }).textContent).toBe("2");
+    page.unmount();
+    // The DM resolves a marker and saves: the save invalidates the
+    // inventory, the header refetches without a page reload.
+    let resolveCount!: (count: number) => void;
+    pending = new Promise<number>((resolve) => {
+      resolveCount = resolve;
+    });
+    refreshGapInventory(client);
+    const entry = await screen.findByRole("link", { name: "To be specified" });
+    expect(entry.textContent).toBe("");
+    resolveCount(1);
+    expect((await screen.findByRole("link", { name: "1 pending gap" })).textContent).toBe("1");
+  });
+
+  it("hides the header gap count when the refresh fails", async () => {
+    let failing = false;
+    mockSession("admin", () => (failing ? "error" : 2));
+    const client = new QueryClient();
+    renderWithProviders(<RootLayout />, { client });
+    await screen.findByRole("link", { name: "2 pending gaps" });
+    // A save triggers a refresh that fails: the previous count is no
+    // longer known to be true, so the entry shows no number.
+    failing = true;
+    await client.invalidateQueries({ queryKey: ["gaps"] });
+    await vi.waitFor(() =>
+      expect(screen.getByRole("link", { name: "To be specified" }).textContent).toBe(""),
+    );
+  });
+
+  it("marks the inventory entry, not the Lore section, as current on the inventory page", async () => {
+    mockSession("admin", 2);
+    routerState.pathname = "/gaps";
+    renderWithProviders(<RootLayout />);
+    const entry = await screen.findByRole("link", { name: "2 pending gaps" });
+    expect(entry.getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "Lore" }).getAttribute("aria-current")).toBeNull();
+  });
+
+  it("marks the account entry as current on the account page", async () => {
+    mockSession("admin");
+    routerState.pathname = "/account";
+    renderWithProviders(<RootLayout />);
+    const account = await screen.findByRole("link", { name: "My account" });
+    expect(account.getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "Search" }).getAttribute("aria-current")).toBeNull();
+  });
+
   it("hides the Admin section for a dm", () => {
     mockSession("dm");
     renderWithProviders(<RootLayout />);
@@ -150,9 +256,11 @@ describe("RootLayout navigation", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("hides the sidebar on Admin, Account and the campaign list", () => {
+  it("hides the sidebar on Admin, Account, the inventory and the campaign list", () => {
     mockSession("admin");
-    for (const path of ["/", "/home", "/admin", "/account", "/campaigns", "/calendar"]) {
+    for (const path of [
+      "/", "/home", "/admin", "/account", "/campaigns", "/calendar", "/search", "/gaps", "/attribution",
+    ]) {
       routerState.pathname = path;
       renderWithProviders(<RootLayout />);
       expect(screen.queryByRole("navigation", { name: "Records" })).toBeNull();

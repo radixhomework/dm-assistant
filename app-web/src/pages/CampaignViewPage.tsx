@@ -10,6 +10,7 @@ import { RecordFormFields } from "../components/record-form-fields.js";
 import { IllustrationBanner, ProseSections } from "../components/sheet-parts.js";
 import { useSlugAutoFill } from "../slug.js";
 import { useRequireAuth } from "./useRequireAuth.js";
+import { refreshGapInventory } from "../api/gaps.js";
 import { templateSchemaOf } from "@dm/schemas";
 import type { Entity } from "../types.js";
 
@@ -149,6 +150,7 @@ export function CampaignViewPage() {
         },
       });
       setSaved(true);
+      refreshGapInventory();
       await campaign.refetch();
       // Back to the reading view, where the saved banner shows.
       await navigate({ to: "/campaigns/$id", params: { id }, search: {} });
@@ -176,9 +178,14 @@ export function CampaignViewPage() {
           title: formString(form, "title"),
         },
       });
+      // The parent link rides the child's reference FIELD, not its type:
+      // a chapter hangs from its `campaign`, a scene from its `chapter`.
       await api(`/api/records/${created.id}/parent`, {
         method: "POST",
-        body: { parentSlug: parentForNew, kind: childType },
+        body: {
+          parentSlug: parentForNew,
+          kind: childType === "chapter" ? "campaign" : "chapter",
+        },
       });
       // Straight into editing the freshly created chapter/scene at its
       // hierarchy URL.
@@ -234,6 +241,7 @@ export function CampaignViewPage() {
     setError(null);
     try {
       await api(`/api/records/${targetSlug}`, { method: "DELETE" });
+      refreshGapInventory();
       if (targetSlug === id) {
         void navigate({ to: "/campaigns" });
         return;
@@ -261,7 +269,13 @@ export function CampaignViewPage() {
               <p className="mt-1 text-sm text-muted">{data.type}</p>
             </div>
             <div className="flex shrink-0 items-center gap-2 pt-1.5">
+              {/* Keyed apart from the reading view's Edit pencil it
+               * replaces at the same spot: without the key React turns
+               * the clicked button into a submit button before the
+               * browser runs the click's default action, and opening the
+               * editor submits the form straight away. */}
               <button
+                key="save"
                 type="submit"
                 form="campaign-edit-form"
                 disabled={saving}

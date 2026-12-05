@@ -9,3 +9,5 @@ This one is to develop with more details.
 :::
 
 An important warning: [[dice:1d20-1]] if the party hesitates.
+
+The founding stays \[TO BE SPECIFIED: founding date\] until the DM fills it.

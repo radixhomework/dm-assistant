@@ -7,6 +7,7 @@ import {
   CalendarDays,
   Dices,
   Feather,
+  FileQuestion,
   MessageSquareQuote,
   Table as TableIcon,
   TriangleAlert,
@@ -340,6 +341,28 @@ export function ProseEditor({
               label={t("editor.develop")}
               title={t("editor.develop")}
               action={() => insertHighlightBlock(editor, "develop")}
+            />
+            {/* The gap marker (DM request 2026-12-04): the note is asked
+             * first, like the dice, link and image prompts of this
+             * toolbar, and the complete marker lands in the text with
+             * the caret after it. Leaving the caret inside the brackets
+             * let whatever the DM typed next join the note. */}
+            <IconToolButton
+              icon={FileQuestion}
+              label={t("editor.toBeSpecified")}
+              title={t("editor.toBeSpecified")}
+              action={() => {
+                const answer = window.prompt(t("editor.toBeSpecifiedPrompt"));
+                if (answer === null) return;
+                const note = answer.trim();
+                const marker =
+                  note.length > 0 ? `[TO BE SPECIFIED: ${note.replaceAll("]", "")}]` : "[TO BE SPECIFIED]";
+                editor
+                  .chain()
+                  .focus()
+                  .insertContent({ type: "text", text: marker })
+                  .run();
+              }}
             />
             <IconToolButton
               icon={BookOpen}

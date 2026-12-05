@@ -38,6 +38,8 @@
     "tableHeader": "Header row",
     "tableDelete": "Delete table",
     "reference": "Reference lookup",
+    "toBeSpecified": "Insert a [TO BE SPECIFIED] marker",
+    "toBeSpecifiedPrompt": "Note for the marker (optional) — what is left to specify:",
     "referenceNoResults": "No matching reference"
   },
   "referencePanel": {
@@ -446,6 +448,7 @@
     "follower_count": "Follower count",
     "start": "Start",
     "end": "End",
+    "era": "Era",
     "recurrence": "Recurrence",
     "value": "Value",
     "weight": "Weight",
@@ -692,6 +695,16 @@
     "resultsCount_one": "{{count}} result",
     "resultsCount_other": "{{count}} results",
     "error": "The search failed."
+  },
+  "gaps": {
+    "title": "To be specified",
+    "empty": "No pending [TO BE SPECIFIED] marker: nothing is left to specify in the records.",
+    "emptyFiltered": "No pending [TO BE SPECIFIED] marker in the {{type}} category.",
+    "count_one": "{{count}} pending gap",
+    "count_other": "{{count}} pending gaps",
+    "records_one": "in {{count}} record",
+    "records_other": "in {{count}} records",
+    "error": "Loading the inventory failed."
   },
   "errors": {
     "fields_invalid": "Some field values are invalid — check the highlighted fields.",

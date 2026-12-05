@@ -59,7 +59,7 @@ An administrator SHALL be able to block and unblock any account. A blocked accou
 - **THEN** those sessions no longer grant access
 
 ### Requirement: Admin panel
-Users with role `admin` SHALL access an admin panel to create users and block or unblock accounts. Users with role `dm` SHALL be denied administrative endpoints and pages.
+Users with role `admin` SHALL access an admin panel organized into tabs — **Users**, **Instance**, **Calendar**, **Sources**, **Catalogs**, **External references** and **Tags** — relocating the existing user management, instance settings and calendar editor and hosting the source registry management, the catalog import and purge, the external-references and the tags surfaces. Administrators create users and block or unblock accounts from the Users tab. Users with role `dm` SHALL be denied administrative endpoints and pages.
 
 #### Scenario: Admin manages users
 - **WHEN** an administrator creates a user or blocks an account from the admin panel
@@ -68,6 +68,10 @@ Users with role `admin` SHALL access an admin panel to create users and block or
 #### Scenario: DM denied administration
 - **WHEN** a `dm` account requests an administrative endpoint or page
 - **THEN** access is denied
+
+#### Scenario: Tabs organize the panel
+- **WHEN** an administrator opens the admin panel
+- **THEN** the seven tabs are present — Users, Instance, Calendar, Sources, Catalogs, External references, Tags — and each opens its surface without leaving the admin route
 
 ### Requirement: Instance settings administration
 The admin panel SHALL allow editing the instance settings persisted in `settings`: distance unit (`m` or `ft`), weight unit (`kg` or `lb`) and volume unit (`L` or `gal`). Units SHALL be closed value lists — no free-text unit. The application SHALL NOT maintain a content-language setting anywhere (no UI, no settings key, no environment variable): record content is language-agnostic — written or imported in whatever language the DM uses — and search runs on a single fixed configuration, the per-account UI language switcher being the only language control. Changing any setting SHALL NOT recalculate any stored values. A stored unit value outside its list SHALL fall back to the list's first value at read time.

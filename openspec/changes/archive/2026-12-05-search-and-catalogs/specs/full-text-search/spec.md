@@ -5,7 +5,7 @@ Lets the DM find any record by its content, not only by its title: accent-insens
 ## ADDED Requirements
 
 ### Requirement: Search index content
-The application SHALL maintain a full-text search index over all records (world and campaign perimeters), built from the record title and the text values of its template-declared fields (prose and short-text field types); non-text field values (numbers, money, dates, enums, references, asset references, play statuses) SHALL NOT be indexed. The index SHALL use one fixed text-search configuration for all content with accent folding always applied — there is no multilingual search and no content-language setting (decision of 2026-11-09). The index SHALL be refreshed whenever a record is created or updated, so saved records are immediately searchable and deleted records immediately unfindable.
+The application SHALL maintain a full-text search index over all records (world and campaign perimeters), built from the record title and the text values of its template-declared fields (prose and short-text field types, including the `era` of a calendar date); non-text field values (numbers, money, free numeric strings, dates other than their era, enums, references, asset references, play statuses) SHALL NOT be indexed. The index SHALL use one fixed text-search configuration for all content with accent folding always applied — there is no multilingual search and no content-language setting (decision of 2026-11-09). The index SHALL be refreshed whenever a record is created or updated, so saved records are immediately searchable and deleted records immediately unfindable.
 
 #### Scenario: Accent-insensitive search
 - **WHEN** the DM searches `ecole`
@@ -14,6 +14,10 @@ The application SHALL maintain a full-text search index over all records (world 
 #### Scenario: Field content is searchable
 - **WHEN** the DM searches a distinctive word that appears only inside a record's prose field
 - **THEN** that record is returned
+
+#### Scenario: The era of a calendar date is searchable
+- **WHEN** an event's start date carries the era `Age of Wolves`
+- **THEN** a search for `wolves` returns the event
 
 #### Scenario: Non-text values are not searched
 - **WHEN** the DM searches a term that appears in a record only as a non-text value (an amount, a date, an enum value)

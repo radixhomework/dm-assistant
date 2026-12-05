@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/client.js";
+import { refreshGapInventory } from "../../api/gaps.js";
 import {
   confirmImport,
   confirmPurge,
@@ -107,6 +108,7 @@ export function ImportCatalogsTab() {
         file: file ?? undefined,
         accepted: [...accepted],
       });
+      refreshGapInventory(queryClient);
       const skipped = result.skipped.length > 0
         ? " " + t("admin.import.reportSkipped", { count: result.skipped.length })
         : "";
@@ -171,6 +173,7 @@ export function ImportCatalogsTab() {
     setPurgeError(null);
     try {
       const result = await confirmPurge(purgeCatalog, purgeSourceId, [...purgeAccepted]);
+      refreshGapInventory(queryClient);
       const blocked = result.blocked.length > 0
         ? " " + t("admin.import.purgeBlocked", { count: result.blocked.length })
         : "";

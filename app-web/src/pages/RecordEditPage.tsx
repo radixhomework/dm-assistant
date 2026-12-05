@@ -5,6 +5,7 @@ import { FilePlus, Pencil, Save, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../api/client.js";
+import { refreshGapInventory } from "../api/gaps.js";
 import { TagsEditor } from "../components/tags-editor.js";
 import { RecordFormFields } from "../components/record-form-fields.js";
 import { ProseEditor } from "../editor/prose-editor.js";
@@ -148,7 +149,13 @@ function RecordEditView(props: {
         subtitle={props.data.type}
         actions={
           <>
+            {/* Keyed apart from the reading header's Edit pencil it may
+             * replace at the same spot (chapter and scene pages): without
+             * the key React turns the clicked button into a submit button
+             * before the browser runs the click's default action, and
+             * opening the editor submits the form straight away. */}
             <button
+              key="save"
               type="submit"
               form="record-edit-form"
               disabled={props.saving}
@@ -422,6 +429,10 @@ function RecordPage(props: {
               fields: payloadFields,
             },
       });
+      // Not awaited: the write is stored, and the view must not wait on
+      // the inventory request a slow /api/gaps would hold. Started before
+      // the record refetches, so the count follows the write at once.
+      refreshGapInventory(queryClient);
       setSaved(true);
       await record.refetch();
       // The save may have introduced new tags: the editor's completion
@@ -443,6 +454,7 @@ function RecordPage(props: {
     setError(null);
     try {
       await api(`/api/records/${props.id}`, { method: "DELETE" });
+      refreshGapInventory(queryClient);
       await invalidateCampaignTree();
       void navigate({
         to: props.afterDeleteTo.to,

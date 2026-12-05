@@ -38,6 +38,8 @@
     "tableHeader": "Ligne d'en-tête",
     "tableDelete": "Supprimer le tableau",
     "reference": "Recherche de référence",
+    "toBeSpecified": "Insérer un marqueur [TO BE SPECIFIED]",
+    "toBeSpecifiedPrompt": "Note du marqueur (facultative) — ce qu’il reste à spécifier :",
     "referenceNoResults": "Aucune référence correspondante"
   },
   "referencePanel": {
@@ -446,6 +448,7 @@
     "follower_count": "Nombre de fidèles",
     "start": "Début",
     "end": "Fin",
+    "era": "Ère",
     "recurrence": "Récurrence",
     "value": "Valeur",
     "weight": "Poids",
@@ -692,6 +695,16 @@
     "resultsCount_one": "{{count}} résultat",
     "resultsCount_other": "{{count}} résultats",
     "error": "La recherche a échoué."
+  },
+  "gaps": {
+    "title": "À spécifier",
+    "empty": "Aucun marqueur [TO BE SPECIFIED] en attente : rien ne reste à spécifier dans les fiches.",
+    "emptyFiltered": "Aucun marqueur [TO BE SPECIFIED] en attente dans la catégorie « {{type}} ».",
+    "count_one": "{{count}} élément à spécifier",
+    "count_other": "{{count}} éléments à spécifier",
+    "records_one": "dans {{count}} fiche",
+    "records_other": "dans {{count}} fiches",
+    "error": "Le chargement de l'inventaire a échoué."
   },
   "errors": {
     "fields_invalid": "Certaines valeurs de champs sont invalides — vérifiez les champs signalés.",

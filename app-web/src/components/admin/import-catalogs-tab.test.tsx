@@ -1,9 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import { ImportCatalogsTab } from "./import-catalogs-tab.js";
 import { renderWithProviders } from "../../testing/render.js";
 
 const SOURCE_ID = "00000000-0000-4000-8000-00000000000a";
+
+function clientWithStalledRecordRefresh() {
+  const client = new QueryClient();
+  const invalidate = client.invalidateQueries.bind(client);
+  vi.spyOn(client, "invalidateQueries").mockImplementation((filters, options) =>
+    filters?.queryKey?.[0] === "records-all"
+      ? new Promise<void>(() => undefined)
+      : invalidate(filters, options),
+  );
+  client.setQueryData(["gaps"], { markerCount: 2 });
+  return client;
+}
 
 /** The dataset the preview scenarios run on: one new element, one
  * same-source overwrite (pre-checked), one cross-source conflict, one
@@ -65,8 +78,8 @@ describe("ImportCatalogsTab", () => {
     );
   });
 
-  async function openPreview(): Promise<void> {
-    renderWithProviders(<ImportCatalogsTab />);
+  async function openPreview(client?: QueryClient): Promise<void> {
+    renderWithProviders(<ImportCatalogsTab />, { client });
     // Both sections (import and purge) carry a Target catalog label.
     await vi.waitFor(() =>
       expect(screen.getAllByText("Target catalog").length).toBeGreaterThanOrEqual(2),
@@ -117,7 +130,8 @@ describe("ImportCatalogsTab", () => {
   });
 
   it("confirms the accepted set and shows the report", async () => {
-    await openPreview();
+    const client = clientWithStalledRecordRefresh();
+    await openPreview(client);
     fireEvent.click(screen.getByLabelText("Import over Cross source"));
     fireEvent.click(screen.getByRole("button", { name: "Confirm import" }));
     await vi.waitFor(() =>
@@ -125,6 +139,7 @@ describe("ImportCatalogsTab", () => {
     );
     // The preview closes after the run.
     expect(screen.queryByText("New thing")).toBeNull();
+    await vi.waitFor(() => expect(client.getQueryState(["gaps"])?.isInvalidated).toBe(true));
   });
 });
 
@@ -166,6 +181,7 @@ describe("ImportCatalogsTab", () => {
   });
 
   it("purges the selected records of one source after confirmation", async () => {
+    const client = clientWithStalledRecordRefresh();
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     const purgePosts: Array<Record<string, unknown>> = [];
     vi.stubGlobal(
@@ -200,7 +216,7 @@ describe("ImportCatalogsTab", () => {
         return { ok: true, json: async () => ({}) };
       }),
     );
-    renderWithProviders(<ImportCatalogsTab />);
+    renderWithProviders(<ImportCatalogsTab />, { client });
     await vi.waitFor(() =>
       expect(screen.getByText("Remove imported data")).toBeDefined(),
     );
@@ -228,6 +244,7 @@ describe("ImportCatalogsTab", () => {
       expect(screen.getByText("1 deleted.")).toBeDefined(),
     );
     expect(confirmSpy).toHaveBeenCalled();
+    await vi.waitFor(() => expect(client.getQueryState(["gaps"])?.isInvalidated).toBe(true));
     expect(purgePosts[0]).toMatchObject({
       catalog: "conditions",
       sourceId: SOURCE_ID,

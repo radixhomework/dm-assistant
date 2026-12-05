@@ -152,6 +152,51 @@ describe("ProseEditor toolbar", () => {
     expect(markdown).toContain(":::attention");
   });
 
+  it("inserts the annotated to-be-specified marker from the prompt, caret after it", () => {
+    const onChange = vi.fn();
+    vi.spyOn(window, "prompt").mockReturnValue("founding date");
+    renderWithProviders(<ProseEditor markdown="" onChange={onChange} />);
+    const toolbar = screen.getByRole("toolbar", { name: "Highlight blocks" });
+    const button = [...toolbar.querySelectorAll("button")].find((b) =>
+      b.title.startsWith("Insert a [TO BE SPECIFIED]"),
+    )!;
+    button.click();
+    // The serializer escapes the brackets; the marker stays literal text.
+    const markdown = onChange.mock.calls.at(-1)![0] as string;
+    const backslash = String.fromCharCode(92);
+    expect(markdown.replaceAll(backslash, "")).toBe("[TO BE SPECIFIED: founding date]");
+    // Whatever the DM types next lands after the marker, never in its note.
+    const pm = document.querySelector(".ProseMirror") as unknown as {
+      editor: {
+        state: {
+          selection: { to: number };
+          doc: { textBetween: (from: number, to: number) => string };
+        };
+      };
+    };
+    const caret = pm.editor.state.selection.to;
+    expect(pm.editor.state.doc.textBetween(caret - 1, caret)).toBe("]");
+  });
+
+  it("inserts a bare to-be-specified marker on an empty note, nothing on cancel", () => {
+    const onChange = vi.fn();
+    const prompt = vi.spyOn(window, "prompt").mockReturnValue("");
+    renderWithProviders(<ProseEditor markdown="" onChange={onChange} />);
+    const toolbar = screen.getByRole("toolbar", { name: "Highlight blocks" });
+    const button = [...toolbar.querySelectorAll("button")].find((b) =>
+      b.title.startsWith("Insert a [TO BE SPECIFIED]"),
+    )!;
+    button.click();
+    const backslash = String.fromCharCode(92);
+    const bare = onChange.mock.calls.at(-1)![0] as string;
+    expect(bare.replaceAll(backslash, "")).toBe("[TO BE SPECIFIED]");
+    const callsBeforeCancel = onChange.mock.calls.length;
+    prompt.mockReturnValue(null);
+    button.click();
+    expect(onChange.mock.calls).toHaveLength(callsBeforeCancel);
+    prompt.mockRestore();
+  });
+
   it("keeps toolbars out of the Tab order", () => {
     renderWithProviders(<ProseEditor markdown="" onChange={vi.fn()} />);
     for (const toolbar of document.querySelectorAll('[role="toolbar"]')) {
