@@ -2,7 +2,9 @@ import { Inject, Injectable } from "@nestjs/common";
 import { eq, sql } from "drizzle-orm";
 import {
   calendarSettingsSchema,
+  DEFAULT_MAX_UPLOAD_MB,
   distanceUnits,
+  maxUploadMbSchema,
   volumeUnits,
   weightUnits,
   type CalendarSettings,
@@ -17,6 +19,7 @@ export type InstanceSettings = {
   distanceUnit: "m" | "ft";
   weightUnit: "kg" | "lb";
   volumeUnit: "L" | "gal";
+  maxUploadMb: number;
 };
 
 /** Closed-list read: an invalid stored value falls back to the first entry. */
@@ -27,6 +30,12 @@ function unitSetting(
 ): string {
   const stored = map.get(key);
   return values.includes(stored as string) ? (stored as string) : values[0];
+}
+
+/** Bounded-number read: an invalid stored value falls back to the default. */
+function maxUploadMbSetting(map: Map<string, unknown>): number {
+  const parsed = maxUploadMbSchema.safeParse(map.get("max_upload_mb"));
+  return parsed.success ? parsed.data : DEFAULT_MAX_UPLOAD_MB;
 }
 
 @Injectable()
@@ -43,7 +52,21 @@ export class SettingsService {
         | "ft",
       weightUnit: unitSetting(map, "weight_unit", weightUnits) as "kg" | "lb",
       volumeUnit: unitSetting(map, "volume_unit", volumeUnits) as "L" | "gal",
+      maxUploadMb: maxUploadMbSetting(map),
     };
+  }
+
+  /**
+   * The maximum upload size in MB, read on every upload so a change
+   * in the admin panel applies without a restart.
+   */
+  async getMaxUploadMb(): Promise<number> {
+    const [row] = await this.db
+      .select({ value: settings.value })
+      .from(settings)
+      .where(eq(settings.key, "max_upload_mb"))
+      .limit(1);
+    return maxUploadMbSetting(new Map(row ? [["max_upload_mb", row.value]] : []));
   }
 
   async update(input: UpdateSettingsInput): Promise<InstanceSettings> {
