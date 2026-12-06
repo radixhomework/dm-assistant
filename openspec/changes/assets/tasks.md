@@ -74,7 +74,7 @@ Implementation rounds — one branch per round, merged to main at round end (the
 ## 11. Reference counts and documentation (R2)
 
 - [x] 11.1 Asset reference counts returned by the listing are correct after saves and record deletions — integration test: upload → reference from two records → count 2 → delete one record → count 1
-- [ ] 11.2 Update `docs/assets.md` with the reference form, the refusal of external images, the tracking rules and the deletion guard — verify the documented save example is tracked as described
+- [x] 11.2 Update `docs/assets.md` with the reference form, the refusal of external images, the tracking rules and the deletion guard — verify the documented save example is tracked as described
 
 ## 12. R2 acceptance
 

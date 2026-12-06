@@ -91,11 +91,28 @@ A client that sends no `Content-Length` (browsers always send one) is spooled to
 
 ## Referencing an asset from a record
 
-An asset reference is the asset's path, `/api/assets/<id>`, stored as a plain string: the value of the Illustration field, or the destination of an image in a prose field (`![North Realm](/api/assets/<id>)`). This is the only accepted image destination — an external image is referenced by a link, never embedded.
+An asset reference is the asset's path, `/api/assets/<id>`, stored as a plain string: the value of the Illustration field, or the destination of an image in a prose field (`![North Realm](/api/assets/<id>)`). This is the **only accepted image destination** — an external image is referenced by a link, never embedded:
 
-**Until round 2 ships reference tracking, storing an asset path in a record is refused** (the save answers `fields_invalid` naming the field): the deletion guard can only protect tracked references, so the gateway accepts no untracked one. A link to the path stays fine.
+- the Illustration field only accepts the exact `/api/assets/<uuid>` form (anything else answers `fields_invalid` naming the field);
+- saving a prose field containing an image whose destination is not an asset path is refused the same way (`fields_invalid`, field named);
+- a *link* to any destination stays fine — `[the tower](https://example.com/tower)` is not an image.
 
-*(Reference tracking, the asset manager and the viewer are delivered in round 2 of the assets change.)*
+The record form and the editor's image action never type a path: both open the **asset manager** (library, upload with progress, delete), and the editor inserts the chosen asset at the caret with the file name as alt text.
+
+### Tracking rules
+
+On every save, the application recomputes the record's reference set from its fields — asset-typed values and prose image destinations — delete-then-insert into `asset_references`, in the same transaction as the mentions:
+
+- the same asset referenced twice is stored once;
+- removing the reference releases the asset;
+- a save referencing an unknown asset id is refused (`asset_not_found`) and leaves the stored record unchanged;
+- deleting a record removes its references (the rows cascade with the record).
+
+### Deletion guard
+
+An asset still referenced is not deletable — the service answers 409 with the referencing records, and `asset_references.asset_id` is `ON DELETE RESTRICT` at the database level. Remove the references (or delete the records) first.
+
+Reading views show the thumbnail and open the **scaled viewer** (original fitted to the viewport, natural-size toggle); an image whose thumbnail cannot load shows its alternative text only.
 
 ## Operator setup
 
