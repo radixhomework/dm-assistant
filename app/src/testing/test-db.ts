@@ -15,7 +15,7 @@ export const testDb = drizzle(testClient);
 
 export async function resetTables(): Promise<void> {
   await testDb.execute(
-    sql`TRUNCATE relationships, entities, catalog_sources, external_refs, external_sources, sessions, users, settings CASCADE`,
+    sql`TRUNCATE asset_references, assets, relationships, entities, catalog_sources, external_refs, external_sources, sessions, users, settings CASCADE`,
   );
 }
 
