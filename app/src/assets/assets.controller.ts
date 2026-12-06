@@ -1,0 +1,189 @@
+import {
+  BadRequestException,
+  Controller,
+  Delete,
+  Get,
+  Headers,
+  HttpCode,
+  Param,
+  Put,
+  Query,
+  Req,
+  Res,
+} from "@nestjs/common";
+import type { Response } from "express";
+import { z } from "zod";
+import type { AuthedRequest } from "../auth/auth.guard.js";
+import { Logger } from "@nestjs/common";
+import { AssetIdInvalidError } from "./asset-errors.js";
+import { AssetsService, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "./assets.service.js";
+
+const assetIdSchema = z.uuid();
+// Absent → the default; anything present but malformed is a client error.
+const pageSchema = z.coerce.number().int().min(1).max(1_000_000).optional().default(1);
+const pageSizeSchema = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(MAX_PAGE_SIZE)
+  .optional()
+  .default(DEFAULT_PAGE_SIZE);
+
+/** Assets are never rewritten (the id is single-use): the browser may
+ * keep them a year without asking again (ARCHITECTURE §6). */
+const IMMUTABLE_CACHE = "private, max-age=31536000, immutable";
+
+function parseAssetId(id: string): string {
+  const parsed = assetIdSchema.safeParse(id);
+  if (!parsed.success) throw new AssetIdInvalidError();
+  return parsed.data;
+}
+
+/** A single-valued query parameter — repeated ones are a client error. */
+function single(value: string | string[] | undefined): string | undefined {
+  if (Array.isArray(value)) {
+    throw new BadRequestException("Repeated query parameters are not allowed");
+  }
+  return value;
+}
+
+function parsePage(value: string | string[] | undefined): number {
+  const parsed = pageSchema.safeParse(single(value));
+  if (!parsed.success) throw new BadRequestException("Invalid page");
+  return parsed.data;
+}
+
+function parsePageSize(value: string | string[] | undefined): number {
+  const parsed = pageSizeSchema.safeParse(single(value));
+  if (!parsed.success) throw new BadRequestException("Invalid page size");
+  return parsed.data;
+}
+
+/** `If-None-Match` carries one or more entity tags, possibly weak. */
+function etagMatches(ifNoneMatch: string, etag: string): boolean {
+  const normalize = (tag: string): string => tag.trim().replace(/^W\//, "");
+  const wanted = normalize(etag);
+  return ifNoneMatch.split(",").some((tag) => normalize(tag) === wanted);
+}
+
+/** Inline display, with an ASCII fallback for older clients (RFC 6266). */
+function contentDisposition(fileName: string): string {
+  const fallback = fileName.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  return `inline; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+}
+
+/** Discards whatever is left of a refused upload's body. */
+function drain(request: AuthedRequest): void {
+  if (request.readableEnded || request.destroyed) return;
+  request.on("error", () => undefined);
+  request.resume();
+}
+
+/**
+ * The asset gateway (ARCHITECTURE §6): the single door to the asset
+ * store. Uploads arrive as the raw request body — the bootstrap keeps
+ * the body parsers off these routes — and downloads stream the stored
+ * object straight to the client. The storage itself is never named in
+ * a URL: an asset is `/api/assets/<id>`.
+ */
+@Controller("api/assets")
+export class AssetsController {
+  private readonly logger = new Logger(AssetsController.name);
+
+  constructor(private readonly assets: AssetsService) {}
+
+  @Put(":id/:fileName")
+  @HttpCode(201)
+  async upload(
+    @Param("id") id: string,
+    @Param("fileName") fileName: string,
+    @Headers("content-length") contentLength: string | undefined,
+    @Req() request: AuthedRequest,
+  ): Promise<{ asset: unknown }> {
+    const length =
+      contentLength !== undefined && /^\d{1,15}$/.test(contentLength)
+        ? Number(contentLength)
+        : undefined;
+    try {
+      const asset = await this.assets.upload({
+        id: parseAssetId(id),
+        fileName,
+        body: request,
+        contentLength: length,
+        userId: request.user!.id,
+      });
+      return { asset };
+    } catch (error) {
+      // The refusal was decided while the client may still be sending.
+      // Closing now would reset the connection and the client would see
+      // a network failure instead of the reason (too large, wrong type):
+      // the unread bytes are drained and discarded — no memory, the
+      // server's request timeout bounds a client that never stops.
+      drain(request);
+      throw error;
+    }
+  }
+
+  @Get()
+  async list(
+    @Query("page") page: string | string[] | undefined,
+    @Query("pageSize") pageSize: string | string[] | undefined,
+  ) {
+    return this.assets.list(parsePage(page), parsePageSize(pageSize));
+  }
+
+  @Get(":id")
+  async original(
+    @Param("id") id: string,
+    @Headers("if-none-match") ifNoneMatch: string | undefined,
+    @Res() response: Response,
+  ): Promise<void> {
+    await this.serve(response, parseAssetId(id), "original", ifNoneMatch);
+  }
+
+  @Get(":id/thumbnail")
+  async thumbnail(
+    @Param("id") id: string,
+    @Headers("if-none-match") ifNoneMatch: string | undefined,
+    @Res() response: Response,
+  ): Promise<void> {
+    await this.serve(response, parseAssetId(id), "thumbnail", ifNoneMatch);
+  }
+
+  @Delete(":id")
+  @HttpCode(204)
+  async remove(@Param("id") id: string): Promise<void> {
+    await this.assets.delete(parseAssetId(id));
+  }
+
+  private async serve(
+    response: Response,
+    id: string,
+    variant: "original" | "thumbnail",
+    ifNoneMatch: string | undefined,
+  ): Promise<void> {
+    const opened = await this.assets.open(id, variant);
+    const etag = opened.etag;
+    if (etag !== undefined && ifNoneMatch !== undefined && etagMatches(ifNoneMatch, etag)) {
+      opened.body.destroy();
+      response.status(304);
+      response.setHeader("ETag", etag);
+      response.setHeader("Cache-Control", IMMUTABLE_CACHE);
+      response.end();
+      return;
+    }
+    response.status(200);
+    response.setHeader("Content-Type", opened.contentType);
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    response.setHeader("Content-Disposition", contentDisposition(opened.fileName));
+    response.setHeader("Cache-Control", IMMUTABLE_CACHE);
+    if (etag !== undefined) response.setHeader("ETag", etag);
+    // Headers are sent by now: a broken transfer can only cut the
+    // response short, never turn into a late error answer.
+    opened.body.on("error", (error: Error) => {
+      this.logger.warn(`Serving asset "${id}" (${variant}) failed: ${String(error)}`);
+      response.destroy(error);
+    });
+    opened.body.pipe(response);
+  }
+}

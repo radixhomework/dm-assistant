@@ -1,5 +1,27 @@
 import { Module } from "@nestjs/common";
+import type { Env } from "@dm/schemas";
+import { ENV } from "../config/env.js";
+import { SettingsModule } from "../settings/settings.module.js";
+import { AssetsController } from "./assets.controller.js";
+import { AssetsService } from "./assets.service.js";
+import { createS3Client, S3, StorageService } from "./storage.service.js";
 
-/** Domain module skeleton — behavior lands with its phase (ROADMAP.md). */
-@Module({})
+/**
+ * Assets (ARCHITECTURE §6): the backend gateway to the internal asset
+ * store. The store is an implementation detail behind `/api/assets` —
+ * it is never exposed, never named in a URL.
+ */
+@Module({
+  imports: [SettingsModule],
+  controllers: [AssetsController],
+  providers: [
+    {
+      provide: S3,
+      inject: [ENV],
+      useFactory: (env: Env) => createS3Client(env),
+    },
+    StorageService,
+    AssetsService,
+  ],
+})
 export class AssetsModule {}

@@ -25,5 +25,13 @@ export const errorCodes = [
   // External references (deep-link catalogue): registry invariants.
   // The bulk import reuses import_invalid_payload for an unusable file.
   "external_source_name_taken",
+  // Assets (the S3 gateway): upload refusals, the missing-asset answer
+  // and the deletion guard naming the records in use.
+  "asset_id_invalid",
+  "asset_id_taken",
+  "asset_too_large",
+  "asset_type_unsupported",
+  "asset_not_found",
+  "asset_in_use",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];
