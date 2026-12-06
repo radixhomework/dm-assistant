@@ -93,6 +93,8 @@ A client that sends no `Content-Length` (browsers always send one) is spooled to
 
 An asset reference is the asset's path, `/api/assets/<id>`, stored as a plain string: the value of the Illustration field, or the destination of an image in a prose field (`![North Realm](/api/assets/<id>)`). This is the only accepted image destination — an external image is referenced by a link, never embedded.
 
+**Until round 2 ships reference tracking, storing an asset path in a record is refused** (the save answers `fields_invalid` naming the field): the deletion guard can only protect tracked references, so the gateway accepts no untracked one. A link to the path stays fine.
+
 *(Reference tracking, the asset manager and the viewer are delivered in round 2 of the assets change.)*
 
 ## Operator setup

@@ -528,6 +528,16 @@ export function parseMentionSlugs(text: string): string[] {
   return found;
 }
 
+/**
+ * Round-1 guard of the assets change: a gateway asset path must not
+ * enter a record before reference tracking ships (round 2) — an
+ * untracked reference could outlive its asset and dangle. Asset-typed
+ * fields are refused at the schema level; prose is checked here, on
+ * the markdown image form only. Round 2 removes both in favour of the
+ * tracked reference form.
+ */
+const PROSE_ASSET_IMAGE = /!\[[^\]]*\]\(\s*\/api\/assets\//;
+
 function validateFields(
   type: string,
   fields: Record<string, unknown>,
@@ -545,7 +555,17 @@ function validateFields(
       })),
     });
   }
-  return parsed.data as Record<string, unknown>;
+  const result = parsed.data as Record<string, unknown>;
+  for (const [key, value] of Object.entries(result)) {
+    if (proseFieldKeys.has(key) && typeof value === "string" && PROSE_ASSET_IMAGE.test(value)) {
+      throw new BadRequestException({
+        code: "fields_invalid",
+        message: "fields_invalid",
+        issues: [{ path: key, message: "asset references are not enabled yet" }],
+      });
+    }
+  }
+  return result;
 }
 
 /**

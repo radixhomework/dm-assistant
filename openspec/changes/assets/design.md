@@ -74,6 +74,8 @@ The stored object is read back once, as one buffer bounded by the cap, and decod
 
 ### D7 — `asset_references` table with `ON DELETE RESTRICT`
 
+**R1 window (PR review of 2026-12-06).** Between this round and R2, a record could otherwise hold a gateway path that no `asset_references` row tracks — and the deletion guard would let its asset disappear. Rather than weaken the documented refusal, the R1 guard refuses the paths outright: `assetReferenceSchema` rejects gateway paths in asset-typed fields and the entities service rejects prose images pointing at `/api/assets` (links and external URLs stay fine). No record can hold an untracked reference; task 7.6 sweeps the store at R2 deployment as insurance. Round 2 replaces the guard with the tracked reference form.
+
 ```sql
 asset_references (entity_id uuid REFERENCES entities ON DELETE CASCADE,
                   asset_id   uuid REFERENCES assets   ON DELETE RESTRICT,
@@ -97,6 +99,8 @@ A single `AssetManager` dialog (library grid, newest first, paged; upload with p
 The reading view renders markdown itself, so every image is rendered with the thumbnail as `src`, as a button opening the `ImageViewer` dialog (original scaled to the viewport, natural-size toggle, Escape closes); an image whose thumbnail fails to load shows its alternative text and is inert. `IllustrationBanner` becomes a button with the same viewer. Manager and viewer are designed and built through the impeccable skills (`.agents/skills/impeccable/`), on the inherited RadixHomeWork theme.
 
 ### D9 — Serving: pass-through ETag, `immutable`, conditional 304
+
+**Socket release (PR review of 2026-12-06).** `Readable.from` does not propagate destruction to an unread source, so a 304 answer or a client walking away mid-transfer would keep the S3 response — and its pooled socket — busy. `StorageService.get` returns a `close()` that destroys the raw SDK body; the 304 path calls it, and the response's `close` event releases it on cancellation.
 
 `GetObjectCommand`'s body is piped to the response with the stored content type, `X-Content-Type-Options: nosniff`, `Content-Disposition: inline; filename="…"`, `Cache-Control: private, max-age=31536000, immutable` and S3's `ETag`; `If-None-Match` matching answers 304. Assets are never rewritten (D2), so immutability is sound.
 

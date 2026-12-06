@@ -45,7 +45,17 @@ export type Recurrence = z.infer<typeof recurrenceSchema>;
 /** Free numeric string: numbers the DM enters as text (populations, weights). */
 export const numericStringSchema = z.string().min(1).max(60);
 
-/** Asset reference placeholder — replaced by the S3 gateway in P4. */
-export const assetReferenceSchema = z.string().max(400);
+/**
+ * Round 1 of the assets change: storing a gateway asset path is
+ * refused until reference tracking ships (round 2) — an untracked
+ * reference could outlive its asset and dangle. Round 2 replaces this
+ * refinement with the tracked reference form.
+ */
+export const assetReferenceSchema = z
+  .string()
+  .max(400)
+  .refine((value) => !value.startsWith("/api/assets/"), {
+    message: "asset references are not enabled yet",
+  });
 
 export const orderSchema = z.number().int().nonnegative().max(2147483647);

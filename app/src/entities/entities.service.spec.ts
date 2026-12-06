@@ -443,6 +443,44 @@ describe("EntitiesService edge cases", () => {
     });
   });
 
+  // Round-1 guard of the assets change: no record may hold a gateway
+  // asset path before reference tracking ships (round 2).
+  it("refuses an asset path in an asset-typed field until tracking ships", async () => {
+    const bad = {
+      slug: "asset-place",
+      type: "places",
+      perimeter: "world" as const,
+      title: "Asset Place",
+      fields: { illustration: "/api/assets/9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b" },
+    };
+    await expect(service.create(bad)).rejects.toMatchObject({
+      response: { code: "fields_invalid", issues: [{ path: "illustration" }] },
+    });
+    // Prose images pointing at the gateway are refused the same way.
+    const prose = {
+      slug: "asset-scene",
+      type: "scene",
+      perimeter: "campaign" as const,
+      title: "Asset Scene",
+      fields: { dm_summary: "See ![map](/api/assets/9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b)" },
+    };
+    await expect(service.create(prose)).rejects.toMatchObject({
+      response: { code: "fields_invalid", issues: [{ path: "dm_summary" }] },
+    });
+    // A link to the gateway (not an image) stays fine, as does any URL.
+    const ok = {
+      slug: "linked-scene",
+      type: "scene",
+      perimeter: "campaign" as const,
+      title: "Linked Scene",
+      fields: {
+        dm_summary: "[the map](/api/assets/9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b) and ![tower](https://example.com/t.png)",
+      },
+    };
+    const created = await service.create(ok);
+    expect(created.fields.dm_summary).toContain("![tower]");
+  });
+
   it("keeps structural validation for unregistered types", async () => {
     await service.create({
       slug: "custom-type-record",

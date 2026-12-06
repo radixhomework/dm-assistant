@@ -33,7 +33,8 @@ Implementation rounds — one branch per round, merged to main at round end (the
 - [x] 5.6 `GET /api/assets/:id` and `GET /api/assets/:id/thumbnail`: stream to the response with the exact content type, `X-Content-Type-Options: nosniff`, `Content-Disposition: inline` with the sanitized file name, `Cache-Control: private, max-age=31536000, immutable`, S3 `ETag`, `If-None-Match` → 304, 404 on unknown id, session auth — controller and integration specs for each header, the 304 and both refusals
 - [x] 5.7 `GET /api/assets` listing: newest first, paged, with dimensions and reference counts — controller spec for ordering and page parameters, integration spec for the reference counts
 - [x] 5.8 `DELETE /api/assets/:id`: a referenced asset answers 409 `asset_in_use` with `{ records: [{ slug, title }] }`, an unreferenced one removes row, original and thumbnail (later GET → 404), a missing id answers 404 — service and controller specs for each case, plus a database spec proving the FK refuses deleting a referenced asset even without the service check
-- [ ] 5.9 Rate-limit the upload route (throttler, same pattern as auth) — controller spec asserting the decorator is applied
+- [ ] 5.9 Rate-limit the upload route (throttler, same pattern as auth) — controller spec asserting the decorator is applied *(parked: the throttler guards are not wired in the application yet — wiring ThrottlerModule/ThrottlerGuard belongs to the P6 hardening change, see the PR review of 2026-12-06)*
+- [x] 5.10 R1 untracked-reference guard (PR review of 2026-12-06): assetReferenceSchema refuses gateway paths and the entities service refuses a prose image pointing at /api/assets until reference tracking ships — no record of the R1 window can hold a dangling reference — service tests for the asset field, the prose image and the still-legal link/URL cases
 
 ## 6. Error codes, documentation and R1 acceptance
 
@@ -49,6 +50,7 @@ Implementation rounds — one branch per round, merged to main at round end (the
 - [ ] 7.3 Enforce it in `EntitiesService` on create and update: a foreign image destination in a prose field refuses the save (`fields_invalid`, field named); `replaceAssetReferences` (same transaction as mentions, delete-then-insert) — service tests: illustration + prose image tracked, the same asset twice tracked once, removing the illustration releases the asset, an update without changes keeps the set, an external image in prose refused
 - [ ] 7.4 Existence check on save: an unknown asset id refuses the save with `asset_not_found` and leaves the stored record unchanged — service test
 - [ ] 7.5 Record deletion removes its reference rows (cascade) and makes a sole-referenced asset deletable — service test
+- [ ] 7.6 Untracked-reference sweep at R2 deployment (PR review of 2026-12-06): one-off verification over every stored record through parseAssetReferences — with the R1 guard nothing can predate tracking, so the sweep must find zero rows to create; if any exist (guard bypassed by an export/import or a manual write), backfill them and report — integration test on a seeded record
 
 ## 8. API client and asset manager (R2)
 
