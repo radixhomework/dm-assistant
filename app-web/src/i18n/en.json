@@ -89,7 +89,8 @@
       "inUse": "This image is used by: {{records}}",
       "references": "{{count}} record(s) use this image",
       "chosen": "Chosen",
-      "loadError": "The image library could not be loaded."
+      "loadError": "The image library could not be loaded.",
+      "loadMore": "Load more"
     },
     "field": {
       "choose": "Choose an image",

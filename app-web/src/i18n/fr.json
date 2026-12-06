@@ -89,7 +89,8 @@
       "inUse": "Cette image est utilisée par : {{records}}",
       "references": "{{count}} fiche(s) utilisent cette image",
       "chosen": "Choisie",
-      "loadError": "La bibliothèque d'images n'a pas pu être chargée."
+      "loadError": "La bibliothèque d'images n'a pas pu être chargée.",
+      "loadMore": "Charger plus"
     },
     "field": {
       "choose": "Choisir une image",

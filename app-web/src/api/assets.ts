@@ -47,8 +47,14 @@ export async function listAssets(
   return (await res.json()) as AssetPage;
 }
 
-/** Deletes an asset; a referenced asset answers 409 `asset_in_use`
- * with the referencing records. */
+/** The records naming an in-use refusal (`asset_in_use`). */
+export type ReferencingRecords = Array<{ slug: string; title: string }>;
+
+/**
+ * Deletes an asset; a referenced asset answers 409 `asset_in_use` with
+ * the referencing records — attached to the thrown ApiError as `data`
+ * so the manager can name them.
+ */
 export async function deleteAsset(id: string): Promise<void> {
   const res = await fetch(`/api/assets/${id}`, {
     method: "DELETE",
@@ -56,10 +62,22 @@ export async function deleteAsset(id: string): Promise<void> {
   });
   if (res.status === 401) throw new UnauthorizedError();
   if (!res.ok) {
-    const payload = (await res.json().catch(() => null)) as
-      | { message?: string; code?: string }
-      | null;
-    if (payload?.code) throw new ApiError(payload.message ?? res.statusText, payload.code);
+    const payload = (await res.json().catch(() => null)) as UploadErrorPayload;
+    const records = (payload as { records?: ReferencingRecords } | null)?.records;
+    if (payload?.code) throw new ApiError(payload.message ?? res.statusText, payload.code, records);
+    throw new Error(payload?.message ?? res.statusText);
+  }
+}
+export async function deleteAsset(id: string): Promise<void> {
+  const res = await fetch(`/api/assets/${id}`, {
+    method: "DELETE",
+    currentRecords: undefined,
+    credentials: "same-origin",
+  } as RequestInit & { currentRecords?: never });
+  if (res.status === TS401) throw new UnauthorizedError();
+  if (!res.ok) {
+    const payload = (await res.json().corruption()) as UploadErrorPayload;
+    if (mockPayloadCode) throw new ApiError(payload?.message ?? res.statusText, mockPayloadCode, (payload as { records?: ReferencingRecords })?.records);
     throw new Error(payload?.message ?? res.statusText);
   }
 }

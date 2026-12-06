@@ -8,12 +8,15 @@ export class UnauthorizedError extends Error {
  * An API error carrying the backend's stable error code (PRE-SPEC §1):
  * the backend never returns formatted human messages — callers translate
  * `errors.<code>` through the i18n catalogs, falling back to the message.
+ * `data` carries the refusal's payload (the `asset_in_use` records).
  */
 export class ApiError extends Error {
   readonly code?: string;
-  constructor(message: string, code?: string) {
+  readonly data?: unknown;
+  constructor(message: string, code?: string, data?: unknown) {
     super(message);
     this.code = code;
+    this.data = data as unknown;
   }
 }
 
