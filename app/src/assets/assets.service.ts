@@ -82,6 +82,8 @@ export type OpenedAsset = {
   contentType: string;
   body: Readable;
   etag: string | undefined;
+  /** Releases the S3 response (see StoredObject.close). */
+  close: () => void;
 };
 
 type AssetRow = {
@@ -136,6 +138,10 @@ export class AssetsService {
     }
 
     const key = originalKey(id);
+    // The objects this upload wrote. Losing the id race sets it false:
+    // the winner owns assets/<id>/, and discarding them would destroy
+    // another upload's data.
+    let ours = true;
     try {
       // Verify by decoding what was actually stored, never what was declared.
       const image = await this.storeOriginal(input, key, maxBytes);
@@ -160,11 +166,14 @@ export class AssetsService {
         .onConflictDoNothing()
         .returning();
       // Lost a race against an upload of the same id: this one leaves.
-      if (inserted.length === 0) throw new AssetIdTakenError();
+      if (inserted.length === 0) {
+        ours = false;
+        throw new AssetIdTakenError();
+      }
       return this.toView(inserted[0]!, 0);
     } catch (error) {
-      // Nothing of a failed upload stays behind.
-      await this.discard([key, thumbnailKey(id)]);
+      // Nothing of a failed upload stays behind — only its own objects.
+      if (ours) await this.discard([key, thumbnailKey(id)]);
       if (this.isRefusal(error)) throw error;
       this.logger.error(`Upload of "${id}" failed: ${String(error)}`);
       throw new ServiceUnavailableException("asset_storage_unavailable");
@@ -316,6 +325,7 @@ export class AssetsService {
       contentType: variant === "original" ? row.contentType : "image/webp",
       body: object.body,
       etag: object.etag,
+      close: object.close,
     };
   }
 

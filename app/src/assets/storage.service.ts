@@ -75,6 +75,12 @@ export type StoredObject = {
   body: Readable;
   etag: string | undefined;
   size: number | undefined;
+  /**
+   * Releases the S3 response. Destroying the `body` wrapper is not
+   * enough — `Readable.from` does not propagate destruction to an
+   * unread source, and a leaked S3 response holds its pooled socket.
+   */
+  close: () => void;
 };
 
 /**
@@ -147,10 +153,12 @@ export class StorageService {
     }
     // A plain Node stream for the response side — nothing is read
     // until the consumer pulls.
+    const raw = result.Body as AsyncIterable<Uint8Array> & { destroy(): void };
     return {
-      body: Readable.from(result.Body as AsyncIterable<Uint8Array>),
+      body: Readable.from(raw),
       etag: result.ETag,
       size: result.ContentLength,
+      close: () => raw.destroy(),
     };
   }
 

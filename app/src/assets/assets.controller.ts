@@ -5,6 +5,7 @@ import {
   Get,
   Headers,
   HttpCode,
+  Logger,
   Param,
   Put,
   Query,
@@ -14,7 +15,6 @@ import {
 import type { Response } from "express";
 import { z } from "zod";
 import type { AuthedRequest } from "../auth/auth.guard.js";
-import { Logger } from "@nestjs/common";
 import { AssetIdInvalidError } from "./asset-errors.js";
 import { AssetsService, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "./assets.service.js";
 
@@ -33,14 +33,19 @@ const pageSizeSchema = z.coerce
  * keep them a year without asking again (ARCHITECTURE §6). */
 const IMMUTABLE_CACHE = "private, max-age=31536000, immutable";
 
+type AssetVariant = "original" | "thumbnail";
+
 function parseAssetId(id: string): string {
   const parsed = assetIdSchema.safeParse(id);
   if (!parsed.success) throw new AssetIdInvalidError();
   return parsed.data;
 }
 
+/** One query parameter as it arrives: absent, single or repeated. */
+type QueryValue = string | string[] | undefined;
+
 /** A single-valued query parameter — repeated ones are a client error. */
-function single(value: string | string[] | undefined): string | undefined {
+function single(value: QueryValue): string | undefined {
   if (Array.isArray(value)) {
     throw new BadRequestException("Repeated query parameters are not allowed");
   }
@@ -159,13 +164,14 @@ export class AssetsController {
   private async serve(
     response: Response,
     id: string,
-    variant: "original" | "thumbnail",
+    variant: AssetVariant,
     ifNoneMatch: string | undefined,
   ): Promise<void> {
     const opened = await this.assets.open(id, variant);
     const etag = opened.etag;
     if (etag !== undefined && ifNoneMatch !== undefined && etagMatches(ifNoneMatch, etag)) {
-      opened.body.destroy();
+      // The unread S3 response must be released, not just the wrapper.
+      opened.close();
       response.status(304);
       response.setHeader("ETag", etag);
       response.setHeader("Cache-Control", IMMUTABLE_CACHE);
@@ -184,6 +190,10 @@ export class AssetsController {
       this.logger.warn(`Serving asset "${id}" (${variant}) failed: ${String(error)}`);
       response.destroy(error);
     });
+    // A client that walks away mid-transfer must not keep the S3 socket
+    // busy until the object finishes streaming: closing the response
+    // releases the storage response. Harmless after a normal end.
+    response.on("close", () => opened.close());
     opened.body.pipe(response);
   }
 }

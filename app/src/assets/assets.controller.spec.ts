@@ -137,11 +137,12 @@ describe("AssetsController", () => {
   });
 
   describe("serving", () => {
-    const opened = (etag: string | undefined): OpenedAsset => ({
+    const opened = (etag: string | undefined, close = vi.fn()): OpenedAsset => ({
       fileName: "carte du nord.png",
       contentType: "image/png",
       body: Readable.from([]),
       etag,
+      close,
     });
 
     it("streams the object with its type, the security headers and the immutable cache policy", async () => {
@@ -161,15 +162,25 @@ describe("AssetsController", () => {
     });
 
     it("answers 304 without transferring the bytes on a matching If-None-Match", async () => {
-      const body = Readable.from([]);
-      const destroy = vi.spyOn(body, "destroy");
-      service.open.mockResolvedValueOnce({ ...opened('"abc"'), body });
+      // The unread S3 response is released, not just the wrapper.
+      const close = vi.fn();
+      service.open.mockResolvedValueOnce(opened('"abc"', close));
       const { response, state } = makeResponse();
       await controller.original(UUID, 'W/"abc"', response);
       expect(state.status).toBe(304);
       expect(state.ended).toBe(true);
-      expect(destroy).toHaveBeenCalledTimes(1);
+      expect(close).toHaveBeenCalledTimes(1);
       expect(state.headers["cache-control"]).toBe("private, max-age=31536000, immutable");
+    });
+
+    it("releases the storage response when the client cancels mid-transfer", async () => {
+      const close = vi.fn();
+      service.open.mockResolvedValueOnce(opened('"abc"', close));
+      const { response, stream } = makeResponse();
+      await controller.thumbnail(UUID, undefined, response);
+      expect(close).not.toHaveBeenCalled();
+      stream.emit("close");
+      expect(close).toHaveBeenCalledTimes(1);
     });
 
     it("serves the bytes when the entity tag does not match", async () => {
