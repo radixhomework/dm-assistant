@@ -240,6 +240,9 @@
       "tags": "Tags",
       "sources": "Sources"
     },
+    "maxUploadSize": "Taille maximale d'envoi",
+    "megabyteUnit": "Mo",
+    "maxUploadHelp": "Taille maximale d'une image envoyée. PNG, JPEG et WebP uniquement.",
     "unitBareme": "Barème de conversion : 5 ft = 1,5 m · 1 mile = 1,5 km · 1 lb = 500 g · 1 gal = 4 l. Changer d'unité ne recalcule jamais les valeurs stockées.",
     "tags": {
       "title": "Tags",
@@ -717,7 +720,13 @@
     "import_url_refused": "Cette URL est refusée : seuls les endpoints HTTPS publics sont autorisés.",
     "import_endpoint_unreachable": "L'endpoint n'a pas répondu avec un jeu de données lisible.",
     "import_url_disabled": "L'origine par URL d'endpoint est désactivée pour le moment — exportez le jeu de données dans un fichier JSON et importez-le.",
-    "external_source_name_taken": "Une source de références porte déjà ce nom."
+    "external_source_name_taken": "Une source de références porte déjà ce nom.",
+    "asset_id_invalid": "Cet identifiant d'asset n'est pas valide.",
+    "asset_id_taken": "Un asset existe déjà sous cet identifiant.",
+    "asset_too_large": "Ce fichier dépasse la taille maximale d'envoi.",
+    "asset_type_unsupported": "Seules les images PNG, JPEG et WebP sont acceptées.",
+    "asset_not_found": "Cet asset n'existe pas.",
+    "asset_in_use": "Cet asset est utilisé par des fiches — retirez-le d'abord de celles-ci."
   },
   "attribution": {
     "title": "Attribution",

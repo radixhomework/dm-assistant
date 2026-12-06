@@ -240,6 +240,9 @@
       "tags": "Tags",
       "sources": "Sources"
     },
+    "maxUploadSize": "Maximum upload size",
+    "megabyteUnit": "MB",
+    "maxUploadHelp": "Largest image an account can upload. PNG, JPEG and WebP only.",
     "unitBareme": "Conversion barème: 5 ft = 1.5 m · 1 mile = 1.5 km · 1 lb = 500 g · 1 gal = 4 l. Changing a unit never recalculates stored values.",
     "tags": {
       "title": "Tags",
@@ -717,7 +720,13 @@
     "import_url_refused": "This URL is refused: only public HTTPS endpoints are allowed.",
     "import_endpoint_unreachable": "The endpoint did not answer with a readable dataset.",
     "import_url_disabled": "The endpoint-URL origin is disabled for now — export the dataset to a JSON file and import it.",
-    "external_source_name_taken": "A reference source already carries this name."
+    "external_source_name_taken": "A reference source already carries this name.",
+    "asset_id_invalid": "This asset identifier is not valid.",
+    "asset_id_taken": "An asset already exists under this identifier.",
+    "asset_too_large": "This file exceeds the maximum upload size.",
+    "asset_type_unsupported": "Only PNG, JPEG and WebP images are accepted.",
+    "asset_not_found": "This asset does not exist.",
+    "asset_in_use": "This asset is used by records — remove it from them first."
   },
   "attribution": {
     "title": "Attribution",
