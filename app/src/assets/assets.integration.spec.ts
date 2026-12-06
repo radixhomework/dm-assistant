@@ -32,6 +32,9 @@ function send(
 ): Promise<Answer> {
   return new Promise((resolve, reject) => {
     let settled = false;
+    // codeql[clear-text-transmission-of-sensitive-cookie] Test fixture:
+    // the cookie is a signed row of the throwaway test database, sent
+    // over localhost HTTP to this spec's own in-process server.
     const req = httpRequest(
       { host: "127.0.0.1", port, method: options.method, path: options.path, headers: options.headers },
       (res) => {

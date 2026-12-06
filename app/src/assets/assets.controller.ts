@@ -52,13 +52,13 @@ function single(value: QueryValue): string | undefined {
   return value;
 }
 
-function parsePage(value: string | string[] | undefined): number {
+function parsePage(value: QueryValue): number {
   const parsed = pageSchema.safeParse(single(value));
   if (!parsed.success) throw new BadRequestException("Invalid page");
   return parsed.data;
 }
 
-function parsePageSize(value: string | string[] | undefined): number {
+function parsePageSize(value: QueryValue): number {
   const parsed = pageSizeSchema.safeParse(single(value));
   if (!parsed.success) throw new BadRequestException("Invalid page size");
   return parsed.data;

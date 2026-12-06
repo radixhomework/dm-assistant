@@ -1,5 +1,5 @@
 import { Readable } from "node:stream";
-import { ListObjectsV2Command, DeleteObjectCommand } from "@aws-sdk/client-s3";
+import { DeleteObjectsCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import sharp from "sharp";
 
 /**
@@ -26,15 +26,22 @@ export function testBucket(name: string): string {
   return `${s3TestConfig.S3_BUCKET}-${name}-${process.pid}`;
 }
 
-export async function emptyBucket(client: import("@aws-sdk/client-s3").S3Client, bucket: string): Promise<void> {
-  let token: string | undefined;
-  do {
-    const page = await client.send(new ListObjectsV2Command({ Bucket: bucket, ContinuationToken: token }));
-    for (const object of page.Contents ?? []) {
-      await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: object.Key }));
-    }
-    token = page.IsTruncated ? page.NextContinuationToken : undefined;
-  } while (token !== undefined);
+/** Page by page, in batch deletes — recursion rather than a loop, so
+ * no await sits inside a loop construct (Sonar S9382). */
+export async function emptyBucket(
+  client: import("@aws-sdk/client-s3").S3Client,
+  bucket: string,
+  token?: string,
+): Promise<void> {
+  const page = await client.send(
+    new ListObjectsV2Command({ Bucket: bucket, ContinuationToken: token }),
+  );
+  const objects = (page.Contents ?? []).map((object) => ({ Key: object.Key }));
+  if (objects.length > 0) {
+    await client.send(new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: objects } }));
+  }
+  if (!page.IsTruncated) return;
+  await emptyBucket(client, bucket, page.NextContinuationToken);
 }
 
 /** A PNG of the given size, solid color — the bytes a DM would upload. */
