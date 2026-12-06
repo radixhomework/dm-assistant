@@ -10,6 +10,7 @@ import {
   catalogTypes,
   dmAuthoredCatalogKeys,
   proseFieldKeys,
+  targetsAssetGateway,
   templateSchemaOf,
   type CreateEntityInput,
   type PlayStatus,
@@ -532,11 +533,17 @@ export function parseMentionSlugs(text: string): string[] {
  * Round-1 guard of the assets change: a gateway asset path must not
  * enter a record before reference tracking ships (round 2) — an
  * untracked reference could outlive its asset and dangle. Asset-typed
- * fields are refused at the schema level; prose is checked here, on
- * the markdown image form only. Round 2 removes both in favour of the
- * tracked reference form.
+ * fields are refused at the schema level; prose is checked here, by
+ * extracting every Markdown image destination (angle-bracketed forms
+ * included) and resolving it like the renderer would. Links and
+ * external images that do not target the gateway stay fine. Round 2
+ * removes both in favour of the tracked reference form.
  */
-const PROSE_ASSET_IMAGE = /!\[[^\]]*\]\(\s*\/api\/assets\//;
+const MARKDOWN_IMAGE = /!\[[^\]]*\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+"[^"]*")?\s*\)/g;
+
+function proseImageDestinations(value: string): string[] {
+  return Array.from(value.matchAll(MARKDOWN_IMAGE), (match) => match[1] ?? "");
+}
 
 function validateFields(
   type: string,
@@ -557,7 +564,8 @@ function validateFields(
   }
   const result = parsed.data as Record<string, unknown>;
   for (const [key, value] of Object.entries(result)) {
-    if (proseFieldKeys.has(key) && typeof value === "string" && PROSE_ASSET_IMAGE.test(value)) {
+    const prose = proseFieldKeys.has(key) && typeof value === "string";
+    if (prose && proseImageDestinations(value).some(targetsAssetGateway)) {
       throw new BadRequestException({
         code: "fields_invalid",
         message: "fields_invalid",

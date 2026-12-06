@@ -74,7 +74,7 @@ The stored object is read back once, as one buffer bounded by the cap, and decod
 
 ### D7 — `asset_references` table with `ON DELETE RESTRICT`
 
-**R1 window (PR review of 2026-12-06).** Between this round and R2, a record could otherwise hold a gateway path that no `asset_references` row tracks — and the deletion guard would let its asset disappear. Rather than weaken the documented refusal, the R1 guard refuses the paths outright: `assetReferenceSchema` rejects gateway paths in asset-typed fields and the entities service rejects prose images pointing at `/api/assets` (links and external URLs stay fine). No record can hold an untracked reference; task 7.6 sweeps the store at R2 deployment as insurance. Round 2 replaces the guard with the tracked reference form.
+**R1 window (PR review of 2026-12-06).** Between this round and R2, a record could otherwise hold a gateway path that no `asset_references` row tracks — and the deletion guard would let its asset disappear. Rather than weaken the documented refusal, the R1 guard refuses the paths outright: `targetsAssetGateway` resolves a value the way the renderer would — dot segments normalized, angle-bracketed and percent-encoded destinations decoded, absolute URLs reduced to their pathname — and `assetReferenceSchema` plus the prose image check reject everything that lands on the gateway (links and other destinations stay fine). No record can hold an untracked reference; task 7.6 sweeps the store at R2 deployment as insurance. Round 2 replaces the guard with the tracked reference form.
 
 ```sql
 asset_references (entity_id uuid REFERENCES entities ON DELETE CASCADE,

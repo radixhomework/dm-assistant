@@ -481,6 +481,45 @@ describe("EntitiesService edge cases", () => {
     expect(created.fields.dm_summary).toContain("![tower]");
   });
 
+  it("refuses the disguise forms a renderer would normalize", async () => {
+    const UUID = "9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b";
+    const attempts: Array<{ key: string; value: string }> = [
+      // Angle-bracketed Markdown destination — the parser drops the brackets.
+      { key: "dm_summary", value: `![map](</api/assets/${UUID}>)` },
+      // Dot segments — URL resolution lands on the gateway.
+      { key: "dm_summary", value: `![map](/api/./assets/${UUID})` },
+      // Absolute same-origin URL — the browser requests this instance.
+      { key: "dm_summary", value: `![map](https://dm.example.com/api/assets/${UUID})` },
+      // Percent-encoded destination.
+      { key: "dm_summary", value: `![map](/%61pi/assets/${UUID})` },
+    ];
+    let n = 0;
+    for (const { key, value } of attempts) {
+      n += 1;
+      await expect(
+        service.create({
+          slug: `disguise-${n}`,
+          type: "scene",
+          perimeter: "campaign" as const,
+          title: `Disguise ${n}`,
+          fields: { [key]: value },
+        }),
+      ).rejects.toMatchObject({
+        response: { code: "fields_invalid", issues: [{ path: key }] },
+      });
+    }
+    // The illustration field refuses the absolute-URL form as well.
+    await expect(
+      service.create({
+        slug: "disguise-illustration",
+        type: "places",
+        perimeter: "world" as const,
+        title: "Disguise Illustration",
+        fields: { illustration: `https://dm.example.com/api/assets/${UUID}` },
+      }),
+    ).rejects.toMatchObject({ response: { code: "fields_invalid" } });
+  });
+
   it("keeps structural validation for unregistered types", async () => {
     await service.create({
       slug: "custom-type-record",
