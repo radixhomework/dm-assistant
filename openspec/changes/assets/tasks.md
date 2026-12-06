@@ -50,7 +50,7 @@ Implementation rounds — one branch per round, merged to main at round end (the
 - [x] 7.3 Enforce it in `EntitiesService` on create and update: a foreign image destination in a prose field refuses the save (`fields_invalid`, field named); `replaceAssetReferences` (same transaction as mentions, delete-then-insert) — service tests: illustration + prose image tracked, the same asset twice tracked once, removing the illustration releases the asset, an update without changes keeps the set, an external image in prose refused
 - [x] 7.4 Existence check on save: an unknown asset id refuses the save with `asset_not_found` and leaves the stored record unchanged — service test
 - [x] 7.5 Record deletion removes its reference rows (cascade) and makes a sole-referenced asset deletable — service test
-- [ ] 7.6 Untracked-reference sweep at R2 deployment (PR review of 2026-12-06): one-off verification over every stored record through parseAssetReferences — with the R1 guard nothing can predate tracking, so the sweep must find zero rows to create; if any exist (guard bypassed by an export/import or a manual write), backfill them and report — integration test on a seeded record
+- [x] 7.6 Untracked-reference sweep at R2 deployment (PR review of 2026-12-06): one-off verification over every stored record through parseAssetReferences — with the R1 guard nothing can predate tracking, so the sweep must find zero rows to create; if any exist (guard bypassed by an export/import or a manual write), backfill them and report — integration test on a seeded record
 
 ## 8. API client and asset manager (R2)
 

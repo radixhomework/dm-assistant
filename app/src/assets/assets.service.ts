@@ -12,7 +12,7 @@ import {
 } from "@nestjs/common";
 import sharp from "sharp";
 import { asc, count, desc, eq } from "drizzle-orm";
-import type { Env } from "@dm/schemas";
+import { parseAssetReferences, type Env } from "@dm/schemas";
 import type { Db } from "../database/database.module.js";
 import { DB } from "../database/database.module.js";
 import { assetReferences, assets, entities } from "../database/schema.js";
@@ -375,6 +375,54 @@ export class AssetsService {
       .innerJoin(entities, eq(entities.id, assetReferences.entityId))
       .where(eq(assetReferences.assetId, id))
       .orderBy(asc(entities.title), asc(entities.slug));
+  }
+
+  /**
+   * Untracked-reference sweep (assets change, task 7.6): a one-off
+   * verification over every stored record through parseAssetReferences.
+   * The save-path guard and tracking make an untracked reference
+   * impossible through the service — only a bypass (an export/import, a
+   * manual write) can produce one — so the sweep finds zero rows to
+   * create and backfills any it does find, reporting them.
+   */
+  async sweepUntrackedReferences(): Promise<{
+    recordsScanned: number;
+    rowsCreated: number;
+    backfilled: Array<{ slug: string; assetId: string }>;
+  }> {
+    const records = await this.db.select().from(entities);
+    const tracked = await this.db
+      .select({ entityId: assetReferences.entityId, assetId: assetReferences.assetId })
+      .from(assetReferences);
+    const trackedKeys = new Set(tracked.map((row) => `${row.entityId}:${row.assetId}`));
+    const backfilled: Array<{ slug: string; assetId: string }> = [];
+    for (const record of records) {
+      const { assetIds } = parseAssetReferences((record.fields ?? {}) as Record<string, unknown>);
+      for (const assetId of assetIds) {
+        if (trackedKeys.has(`${record.id}:${assetId}`)) continue;
+        // Only reference an asset that exists; a dangling id is data
+        // corruption the sweep reports, not something it papers over.
+        const [asset] = await this.db
+          .select({ id: assets.id })
+          .from(assets)
+          .where(eq(assets.id, assetId))
+          .limit(1);
+        if (!asset) continue;
+        await this.db
+          .insert(assetReferences)
+          .values({ entityId: record.id, assetId })
+          .onConflictDoNothing();
+        backfilled.push({ slug: record.slug, assetId });
+      }
+    }
+    if (backfilled.length > 0) {
+      this.logger.warn(
+        `Untracked asset references backfilled: ${backfilled
+          .map(({ slug, assetId }) => `${slug} -> ${assetId}`)
+          .join(", ")}`,
+      );
+    }
+    return { recordsScanned: records.length, rowsCreated: backfilled.length, backfilled };
   }
 
   private async rowById(id: string): Promise<AssetRow> {
