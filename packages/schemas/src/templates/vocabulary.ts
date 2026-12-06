@@ -69,7 +69,10 @@ export function targetsAssetGateway(value: string): boolean {
     // Keep the literal value: decodeURIComponent refuses stray %.
   }
   try {
-    const url = new URL(candidate, "http://dm-assistant.invalid");
+    // A parsing base only — the candidate is never fetched; https keeps
+    // the analysis clean and the semantics identical (only the pathname
+    // of the resolved URL is read).
+    const url = new URL(candidate, "https://dm-assistant.invalid");
     return url.pathname === "/api/assets" || url.pathname.startsWith("/api/assets/");
   } catch {
     return false;
