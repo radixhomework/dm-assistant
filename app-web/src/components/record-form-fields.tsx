@@ -4,6 +4,7 @@ import { Field, inputClass } from "./form.js";
 import { classifyField, enumOptions } from "./field-classify.js";
 import { ProseEditor } from "../editor/prose-editor.js";
 import { ReferenceInput } from "./reference-input.js";
+import { AssetField } from "./asset-field.js";
 import { diceAverage } from "../editor/dice.js";
 import { SRD_SKILLS } from "../stats/srd-skills.js";
 import { CONDITIONS, DAMAGE_TYPES } from "../stats/srd-lists.js";
@@ -897,6 +898,15 @@ export function RecordFormFields(props: {
         );
         break;
       case "asset":
+        controls.push(
+          <AssetField
+            key={key}
+            label={label}
+            value={asString}
+            onChange={(v) => setField(key, v)}
+          />,
+        );
+        break;
       case "text":
         controls.push(
           <Field key={key} label={label}>

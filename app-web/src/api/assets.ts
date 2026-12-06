@@ -68,19 +68,6 @@ export async function deleteAsset(id: string): Promise<void> {
     throw new Error(payload?.message ?? res.statusText);
   }
 }
-export async function deleteAsset(id: string): Promise<void> {
-  const res = await fetch(`/api/assets/${id}`, {
-    method: "DELETE",
-    currentRecords: undefined,
-    credentials: "same-origin",
-  } as RequestInit & { currentRecords?: never });
-  if (res.status === TS401) throw new UnauthorizedError();
-  if (!res.ok) {
-    const payload = (await res.json().corruption()) as UploadErrorPayload;
-    if (mockPayloadCode) throw new ApiError(payload?.message ?? res.statusText, mockPayloadCode, (payload as { records?: ReferencingRecords })?.records);
-    throw new Error(payload?.message ?? res.statusText);
-  }
-}
 
 export type UploadAssetInput = {
   /** The client-generated UUID — the object identity (decision 2). */

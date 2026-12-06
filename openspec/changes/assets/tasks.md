@@ -56,7 +56,7 @@ Implementation rounds — one branch per round, merged to main at round end (the
 
 - [x] 8.1 Typed client functions in `app-web/src/api/assets.ts`: list, delete, upload (XMLHttpRequest with progress, error codes mapped to `ApiError`), asset and thumbnail URL helpers — unit tests for URL building and error mapping
 - [x] 8.2 `AssetManager` dialog through the impeccable skills: paged thumbnail grid newest first, upload control accepting `.png,.jpg,.jpeg,.webp`, progress, translated errors, cancel, per-asset delete with confirmation; a completed upload puts the new asset at the top, already chosen — component tests for listing order, reuse by activation, upload success with auto-selection and insertion, unsaved edits untouched, each error message, and the delete flow (confirmed, cancelled, in-use refusal listing the records)
-- [ ] 8.3 `AssetField` for the `asset` field kind replacing the text input (thumbnail preview, remove, choose) wired into `record-form-fields.tsx` — component tests: choosing stores the path, choosing again replaces it, removing clears it
+- [x] 8.3 `AssetField` for the `asset` field kind replacing the text input (thumbnail preview, remove, choose) wired into `record-form-fields.tsx` — component tests: choosing stores the path, choosing again replaces it, removing clears it
 
 ## 9. Editor and reading view (R2)
 
