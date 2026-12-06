@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { updateSettingsSchema } from "@dm/schemas";
 import { resetTables, testDb } from "../testing/test-db.js";
 import { settings } from "../database/schema.js";
 import { SettingsService } from "./settings.service.js";
@@ -16,6 +17,8 @@ describe("SettingsService", () => {
     expect(all.distanceUnit).toBe("m");
     expect(all.weightUnit).toBe("kg");
     expect(all.volumeUnit).toBe("L");
+    expect(all.maxUploadMb).toBe(50);
+    expect(await service.getMaxUploadMb()).toBe(50);
   });
 
   it("updates settings partially and camelCases the keys", async () => {
@@ -31,6 +34,31 @@ describe("SettingsService", () => {
     await service.update({ weightUnit: "kg" });
     const updated = await service.update({ weightUnit: "lb" });
     expect(updated.weightUnit).toBe("lb");
+  });
+
+  it("round-trips the maximum upload size", async () => {
+    const updated = await service.update({ maxUploadMb: 20 });
+    expect(updated.maxUploadMb).toBe(20);
+    expect(await service.getMaxUploadMb()).toBe(20);
+  });
+
+  it("refuses a maximum upload size out of bounds", () => {
+    for (const value of [0, 4097, 12.5]) {
+      const parsed = updateSettingsSchema.safeParse({ maxUploadMb: value });
+      expect(parsed.success).toBe(false);
+    }
+  });
+
+  it("falls back to the default for an invalid stored maximum upload size", async () => {
+    for (const value of ["abc", 0, 1e9]) {
+      await testDb
+        .insert(settings)
+        .values({ key: "max_upload_mb", value })
+        .onConflictDoUpdate({ target: settings.key, set: { value } });
+      const all = await service.getAll();
+      expect(all.maxUploadMb).toBe(50);
+      expect(await service.getMaxUploadMb()).toBe(50);
+    }
   });
 
   it("falls back to the list's first value for invalid stored units", async () => {

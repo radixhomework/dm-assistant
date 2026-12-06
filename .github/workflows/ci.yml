@@ -34,8 +34,26 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+      # Real S3 for the asset-gateway integration specs (MinIO community
+      # build pinned by digest, same image as the dev compose).
+      minio:
+        image: bitnamilegacy/minio@sha256:451fe6858cb770cc9d0e77ba811ce287420f781c7c1b806a386f6896471a349c
+        env:
+          MINIO_ROOT_USER: minioadmin
+          MINIO_ROOT_PASSWORD: minioadmin
+        ports:
+          - 9000:9000
+        options: >-
+          --health-cmd "curl -f http://localhost:9000/minio/health/live || exit 1"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     env:
       DATABASE_URL: postgres://dm:dm@localhost:5432/dm_assistant
+      # Absent, the gateway integration specs skip explicitly (local runs
+      # start their own throwaway MinIO — see docs/assets.md).
+      S3_TEST_ENDPOINT: http://localhost:9000
+      S3_TEST_BUCKET: ci-assets
       # The builds and tsc on this monorepo outgrew the default heap on
       # the hosted runner.
       NODE_OPTIONS: --max-old-space-size=4096

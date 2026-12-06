@@ -25,6 +25,31 @@ describe("envSchema", () => {
     }
   });
 
+  it("applies the development storage defaults", () => {
+    const env = envSchema.parse({});
+    expect(env.S3_ENDPOINT).toBe("http://localhost:9000");
+    expect(env.S3_BUCKET).toBe("dm-assistant");
+    expect(env.S3_ACCESS_KEY).toBe("minioadmin");
+  });
+
+  it("rejects an empty S3_BUCKET naming the offending variable", () => {
+    const result = envSchema.safeParse({ S3_BUCKET: "" });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const paths = result.error.issues.map((issue) => issue.path.join("."));
+      expect(paths).toContain("S3_BUCKET");
+    }
+  });
+
+  it("rejects a non-URL S3_ENDPOINT naming the offending variable", () => {
+    const result = envSchema.safeParse({ S3_ENDPOINT: "not a url" });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const paths = result.error.issues.map((issue) => issue.path.join("."));
+      expect(paths).toContain("S3_ENDPOINT");
+    }
+  });
+
   it("rejects a non-numeric PORT", () => {
     const result = envSchema.safeParse({ PORT: "not-a-number" });
     expect(result.success).toBe(false);

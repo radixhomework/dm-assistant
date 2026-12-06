@@ -52,7 +52,8 @@ external-refs · assets · search · audit · auth · mcp
 - **Light hexagonal boundary**: two input adapters (REST, MCP) → the same application services → Drizzle repositories → Postgres/S3.
 - **Golden rule**: the invariant "the MCP only ever creates proposals/annotations" lives **in the application service** (`createProposal`), not in the MCP controller — any new adapter inherits the guardrail.
 - **Mentions**: parsed on save (strict regex above) → `mentions` table; feeds backlinks, audit, graph.
-- **Thumbnails**: sharp at upload (WebP), stored in S3 next to the original.
+- **Thumbnails**: sharp at upload (WebP, longest edge ≤ 1024 px, never upscaled), stored in S3 next to the original. sharp reads no stream (v0.35): the upload streams to S3, then the stored object is read back once and decoded — at most one file of the cap's size in memory per upload.
+- **Assets**: an asset reference is the gateway path `/api/assets/<id>`, stored as a plain string in the fields. The type and dimensions come from decoding the stored bytes, never from what the client declared. The maximum upload size is an instance setting (`settings.max_upload_mb`, MB, 1–4096, default 50), read on every upload.
 - **Audit**: scheduled (`@nestjs/schedule`) + on demand: dead links, orphans, template violations (Zod schema validated against `fields`), `[TO BE SPECIFIED]` inventory.
 
 ## 5. Data
@@ -69,7 +70,9 @@ proposals        (entity_id → entities, proposed JSONB, reason,
 annotations      (entity_id → entities, kind, message, resolved_at NULL)
 external_sources (id, name, url_template, enabled)
 external_refs    (source_id → external_sources, kind, name, url)
-assets           (id, s3_key, content_type, size, thumbnail_key, uploaded_at)
+assets           (id, s3_key, thumbnail_key, file_name, content_type, size, width, height,
+                  uploaded_by → users NULL, uploaded_at)
+asset_references (entity_id → entities, asset_id → assets; PRIMARY KEY (entity_id, asset_id))
 mcp_tokens       (id, dm_id → users, name, token_hash, scopes[], created_at, revoked_at NULL)
 sessions         (id, user_id → users, data, expires_at)
 settings         (key UNIQUE, value JSONB, updated_at)
@@ -84,11 +87,13 @@ settings         (key UNIQUE, value JSONB, updated_at)
 
 ## 6. Assets and S3 gateway
 
-- `PUT /api/assets/*`: body streamed to S3 (parsers disabled on these routes, zero in-memory buffering); type whitelist (PNG/JPEG/WebP + map sources); session auth.
-- `GET /api/assets/*`: S3 stream → client, native S3 ETag, `Cache-Control: immutable` on hashed objects (tiles, thumbnails); proxy-level caching optional.
-- `DELETE`: auth + reference check (or orphan flagged by the audit).
-- Exact Content-Type re-served + `X-Content-Type-Options: nosniff` + controlled `Content-Disposition` (SVG excluded from inline).
-- HTTP keep-alive to MinIO (reused agent). v1 upload = simple PUT; chunked/multipart = parking lot.
+- `PUT /api/assets/:id/:fileName`: the body streams to S3 (parsers disabled on these routes, zero in-memory buffering of the original). The id is a UUID chosen by the client and never reused — an upload over an existing id is refused, so an asset is never rewritten. Type whitelist: PNG, JPEG and WebP, decided by decoding the bytes ("map sources" parked until a format is defined); a refusal leaves no object. Session auth.
+- Size cap: an instance setting (Admin > Instance, default 50 MB). A declared `Content-Length` above it is refused before any byte moves; a body that crosses it in flight is aborted. A client that sends no length (browsers always do) is spooled to a temporary file first — S3 takes a stream only against a known length. A refused upload's unread bytes are drained so the client reads the reason instead of a reset connection.
+- `GET /api/assets/:id` and `/thumbnail`: S3 stream → client, native S3 ETag (`If-None-Match` → 304), `Cache-Control: private, max-age=31536000, immutable`; proxy-level caching optional.
+- `DELETE /api/assets/:id`: session auth; refused while records reference the asset — the service answers with the records, the database (`asset_references.asset_id ON DELETE RESTRICT`) holds the invariant. Until reference tracking ships (assets change, round 2), record fields refuse gateway asset paths, so no reference can predate its tracking.
+- Exact Content-Type re-served + `X-Content-Type-Options: nosniff` + controlled `Content-Disposition` (SVG excluded from the whitelist).
+- Storage: `@aws-sdk/client-s3`, path-style, custom endpoint — MinIO in the dev compose, any S3-compatible store in production. HTTP keep-alive (reused agent); the bucket is created on first use. v1 upload = simple PUT; chunked/multipart = parking lot.
+- `docs/assets.md` documents the endpoints and the operator setup.
 
 ## 7. MCP
 
@@ -108,9 +113,9 @@ settings         (key UNIQUE, value JSONB, updated_at)
 
 ## 9. Deployment and operations
 
-- **docker-compose**: services `app` (NestJS, serves API + MCP + PWA build) and `postgres`; MinIO and the reverse proxy exist outside the compose. Internal networks for Postgres/S3.
-- **Reverse proxy** (choice of the operator — Apache, Nginx, Caddy, …): any proxy works as long as it fulfills these requirements — TLS termination; request body limit ≥ max upload size; timeouts sized for large uploads (4G); response buffering disabled on `/mcp` — Streamable HTTP reacts badly to proxy buffering.
-- **CI**: GitHub Actions runs tests and build checks — no image publication.
+- **docker-compose** (development): services `app` (NestJS, serves API + MCP + PWA build), `postgres` and `minio` (asset storage, pinned by digest), Postgres and MinIO on the internal network only. In production the application is configured against an S3-compatible storage hosted outside the compose (`S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`); the reverse proxy exists outside the compose too.
+- **Reverse proxy** (choice of the operator — Apache, Nginx, Caddy, …): any proxy works as long as it fulfills these requirements — TLS termination; request body limit ≥ the instance's maximum upload size (`settings.max_upload_mb`); timeouts sized for large uploads (4G); response buffering disabled on `/mcp` — Streamable HTTP reacts badly to proxy buffering.
+- **CI**: GitHub Actions runs tests and build checks against service containers (Postgres, MinIO for the asset-gateway integration specs) — no image publication.
 - **Deploy**: on the instance, pulling the repo rebuilds the image and restarts the stack (GitOps — the repo is the source of truth, no registry).
 - **Backups**: daily `pg_dump` cron → S3 + periodic restore test. Non-negotiable.
 
@@ -122,4 +127,4 @@ settings         (key UNIQUE, value JSONB, updated_at)
 
 ## 11. Parking lot
 
-Clickable map markers (`markers(asset_id, x, y, target_slug)` + PWA overlay) · centralized OIDC · chunked upload (relayed S3 multipart) · 2FA · intercalary days · multiple moons · dice-roll formatting · record aliases.
+"Map source" file formats in the upload whitelist · clickable map markers (`markers(asset_id, x, y, target_slug)` + PWA overlay) · centralized OIDC · chunked upload (relayed S3 multipart) · 2FA · intercalary days · multiple moons · dice-roll formatting · record aliases.

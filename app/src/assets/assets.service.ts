@@ -1,0 +1,449 @@
+import { createReadStream, createWriteStream } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import {
+  Inject,
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from "@nestjs/common";
+import sharp from "sharp";
+import { asc, count, desc, eq } from "drizzle-orm";
+import type { Env } from "@dm/schemas";
+import type { Db } from "../database/database.module.js";
+import { DB } from "../database/database.module.js";
+import { assetReferences, assets, entities } from "../database/schema.js";
+import { ENV } from "../config/env.js";
+import { SettingsService } from "../settings/settings.service.js";
+import {
+  AssetIdTakenError,
+  AssetInUseError,
+  AssetNotFoundError,
+  AssetTooLargeError,
+  AssetTypeUnsupportedError,
+} from "./asset-errors.js";
+import { ByteLimiter } from "./byte-limiter.js";
+import { StorageService } from "./storage.service.js";
+
+/** The whitelist (ARCHITECTURE §6, DM decision of 2026-12-05): the raster
+ * images sharp decodes and can thumbnail. "Map sources" stay parked
+ * until a format is defined. */
+const ACCEPTED_FORMATS: Readonly<Record<string, string>> = {
+  png: "image/png",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+};
+
+/** Decompression-bomb guard: anything larger is refused, never decoded. */
+const MAX_PIXELS = 100_000_000;
+
+/** Thumbnails: longest edge at most this, never larger than the original. */
+const THUMBNAIL_EDGE = 1024;
+const THUMBNAIL_QUALITY = 80;
+
+const MB = 1024 * 1024;
+export const DEFAULT_PAGE_SIZE = 60;
+export const MAX_PAGE_SIZE = 200;
+
+export type AssetView = {
+  id: string;
+  fileName: string;
+  contentType: string;
+  size: number;
+  width: number;
+  height: number;
+  uploadedAt: string;
+  path: string;
+  thumbnailPath: string;
+  referenceCount: number;
+};
+
+export type AssetPage = {
+  items: AssetView[];
+  page: number;
+  pageSize: number;
+  total: number;
+};
+
+export type UploadInput = {
+  id: string;
+  fileName: string;
+  /** The raw request body — streamed to the store, never buffered. */
+  body: Readable;
+  contentLength?: number;
+  userId: string;
+};
+
+export type OpenedAsset = {
+  fileName: string;
+  contentType: string;
+  body: Readable;
+  etag: string | undefined;
+  /** Releases the S3 response (see StoredObject.close). */
+  close: () => void;
+};
+
+type AssetRow = {
+  id: string;
+  s3Key: string;
+  thumbnailKey: string;
+  fileName: string;
+  contentType: string;
+  size: number;
+  width: number;
+  height: number;
+  uploadedAt: Date | string;
+};
+
+type ViewRow = Omit<AssetRow, "s3Key" | "thumbnailKey">;
+
+const originalKey = (id: string): string => `assets/${id}/original`;
+const thumbnailKey = (id: string): string => `assets/${id}/thumbnail.webp`;
+
+/**
+ * The record of the DM's images (assets capability): upload, verify,
+ * thumbnail, serve, list, delete. The application stores files — it
+ * generates no content (charter rules 1 and 5): the only derived bytes
+ * are the thumbnail of an image the DM uploaded.
+ */
+@Injectable()
+export class AssetsService {
+  private readonly logger = new Logger(AssetsService.name);
+
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(ENV) private readonly env: Env,
+    private readonly storage: StorageService,
+    private readonly settings: SettingsService,
+  ) {}
+
+  /**
+   * Stream in, verify by decoding, thumbnail, then record. The row is
+   * written last: an upload that fails anywhere on the way leaves no
+   * asset and no object.
+   */
+  async upload(input: UploadInput): Promise<AssetView> {
+    const { id } = input;
+    await this.storage.ensureBucket(this.env.S3_BUCKET);
+    const taken = await this.db.select({ id: assets.id }).from(assets).where(eq(assets.id, id)).limit(1);
+    if (taken.length > 0) throw new AssetIdTakenError();
+
+    const maxBytes = (await this.settings.getMaxUploadMb()) * MB;
+    // A declared size above the cap is refused before any byte moves.
+    if (input.contentLength !== undefined && input.contentLength > maxBytes) {
+      throw new AssetTooLargeError();
+    }
+
+    const key = originalKey(id);
+    // The objects this upload wrote. Losing the id race sets it false:
+    // the winner owns assets/<id>/, and discarding them would destroy
+    // another upload's data.
+    let ours = true;
+    try {
+      // Verify by decoding what was actually stored, never what was declared.
+      const image = await this.storeOriginal(input, key, maxBytes);
+      const thumbnail = thumbnailKey(id);
+      await this.storage.put(this.env.S3_BUCKET, thumbnail, {
+        stream: Readable.from([image.thumbnail]),
+        contentLength: image.thumbnail.length,
+      });
+      const inserted = await this.db
+        .insert(assets)
+        .values({
+          id,
+          s3Key: key,
+          thumbnailKey: thumbnail,
+          fileName: sanitizeFileName(input.fileName),
+          contentType: ACCEPTED_FORMATS[image.format],
+          size: image.size,
+          width: image.width,
+          height: image.height,
+          uploadedBy: input.userId,
+        })
+        .onConflictDoNothing()
+        .returning();
+      // Lost a race against an upload of the same id: this one leaves.
+      if (inserted.length === 0) {
+        ours = false;
+        throw new AssetIdTakenError();
+      }
+      return this.toView(inserted[0]!, 0);
+    } catch (error) {
+      // Nothing of a failed upload stays behind — only its own objects.
+      if (ours) await this.discard([key, thumbnailKey(id)]);
+      if (this.isRefusal(error)) throw error;
+      this.logger.error(`Upload of "${id}" failed: ${String(error)}`);
+      throw new ServiceUnavailableException("asset_storage_unavailable");
+    }
+  }
+
+  /**
+   * The upload proper: the request body streams to the store through
+   * the limiter (zero in-memory buffering), then the stored object is
+   * read back once — bounded by the cap — and decoded.
+   * S3 takes a stream only against a declared length (the SDK refuses
+   * a body of unknown length), which browsers always send. A client
+   * that sends none is spooled to a temporary file first — on disk, so
+   * the memory story holds — and the file streams to the store.
+   */
+  private async storeOriginal(
+    input: UploadInput,
+    key: string,
+    maxBytes: number,
+  ): Promise<{ size: number; width: number; height: number; format: string; thumbnail: Buffer }> {
+    if (input.contentLength !== undefined) {
+      await this.streamToStore(input.body, key, input.contentLength, maxBytes);
+    } else {
+      const spool = await this.spool(input.body, maxBytes);
+      try {
+        await this.streamToStore(createReadStream(spool.path), key, spool.size, maxBytes);
+      } finally {
+        await rm(spool.directory, { recursive: true, force: true });
+      }
+    }
+    const bytes = await this.readBack(key, maxBytes);
+
+    let metadata: sharp.Metadata;
+    try {
+      metadata = await sharp(bytes, { limitInputPixels: MAX_PIXELS, failOn: "error" }).metadata();
+    } catch {
+      throw new AssetTypeUnsupportedError();
+    }
+    if (
+      metadata.format === undefined ||
+      !(metadata.format in ACCEPTED_FORMATS) ||
+      metadata.width === undefined ||
+      metadata.height === undefined
+    ) {
+      throw new AssetTypeUnsupportedError();
+    }
+    // Decoding happens here: a readable header over unreadable pixels
+    // (a truncated file, an image above the pixel limit) fails on this
+    // step. Animated inputs yield their first page.
+    let thumbnail: Buffer;
+    try {
+      thumbnail = await sharp(bytes, { limitInputPixels: MAX_PIXELS, failOn: "error" })
+        .rotate() // honor the EXIF orientation the browser applies to the original
+        .resize({
+          width: THUMBNAIL_EDGE,
+          height: THUMBNAIL_EDGE,
+          fit: "inside",
+          withoutEnlargement: true,
+        })
+        .webp({ quality: THUMBNAIL_QUALITY })
+        .toBuffer();
+    } catch {
+      throw new AssetTypeUnsupportedError();
+    }
+    return {
+      size: bytes.length,
+      width: metadata.width,
+      height: metadata.height,
+      format: metadata.format,
+      thumbnail,
+    };
+  }
+
+  /** The limiter sits on the transfer: crossing the cap aborts it. */
+  private async streamToStore(
+    body: Readable,
+    key: string,
+    contentLength: number,
+    maxBytes: number,
+  ): Promise<void> {
+    const limiter = new ByteLimiter(maxBytes);
+    try {
+      await this.storage.put(this.env.S3_BUCKET, key, {
+        stream: limiter.wrap(body),
+        contentLength,
+      });
+    } catch (error) {
+      if (limiter.exceeded) throw new AssetTooLargeError();
+      throw error;
+    }
+  }
+
+  /** A length-less body, landed on disk under the same cap. */
+  private async spool(
+    body: Readable,
+    maxBytes: number,
+  ): Promise<{ directory: string; path: string; size: number }> {
+    const directory = await mkdtemp(join(tmpdir(), "dm-assistant-upload-"));
+    const path = join(directory, "body");
+    const limiter = new ByteLimiter(maxBytes);
+    try {
+      await pipeline(limiter.wrap(body), createWriteStream(path));
+    } catch (error) {
+      await rm(directory, { recursive: true, force: true });
+      if (limiter.exceeded) throw new AssetTooLargeError();
+      throw error;
+    }
+    return { directory, path, size: limiter.bytesSeen };
+  }
+
+  /**
+   * The stored object as one buffer. sharp reads no stream (v0.35), so
+   * the verification pass holds one file at most — never more than the
+   * cap allows an upload to be.
+   */
+  private async readBack(key: string, maxBytes: number): Promise<Buffer> {
+    const object = await this.storage.get(this.env.S3_BUCKET, key);
+    if (object.size !== undefined && object.size > maxBytes) {
+      object.body.destroy();
+      throw new AssetTooLargeError();
+    }
+    const chunks: Buffer[] = [];
+    let total = 0;
+    try {
+      for await (const chunk of object.body) {
+        const part = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
+        total += part.length;
+        if (total > maxBytes) throw new AssetTooLargeError();
+        chunks.push(part);
+      }
+    } catch (error) {
+      if (this.isRefusal(error)) throw error;
+      throw new AssetTypeUnsupportedError();
+    }
+    return Buffer.concat(chunks, total);
+  }
+
+  /** The bytes and metadata to serve; streaming starts with the response. */
+  async open(id: string, variant: "original" | "thumbnail"): Promise<OpenedAsset> {
+    const row = await this.rowById(id);
+    const key = variant === "original" ? row.s3Key : row.thumbnailKey;
+    const object = await this.storage.get(this.env.S3_BUCKET, key).catch((error: unknown) => {
+      // A row without its object is a broken asset, not a missing key.
+      if (error instanceof AssetNotFoundError) throw new AssetNotFoundError(id);
+      throw error;
+    });
+    return {
+      fileName: row.fileName,
+      contentType: variant === "original" ? row.contentType : "image/webp",
+      body: object.body,
+      etag: object.etag,
+      close: object.close,
+    };
+  }
+
+  async list(page: number, pageSize: number): Promise<AssetPage> {
+    const [totals] = await this.db.select({ total: count() }).from(assets);
+    const rows = await this.db
+      .select({
+        id: assets.id,
+        fileName: assets.fileName,
+        contentType: assets.contentType,
+        size: assets.size,
+        width: assets.width,
+        height: assets.height,
+        uploadedAt: assets.uploadedAt,
+        referenceCount: count(assetReferences.entityId),
+      })
+      .from(assets)
+      .leftJoin(assetReferences, eq(assetReferences.assetId, assets.id))
+      .groupBy(assets.id)
+      .orderBy(desc(assets.uploadedAt), desc(assets.id))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize);
+    return {
+      items: rows.map((row) => this.toView(row, Number(row.referenceCount))),
+      page,
+      pageSize,
+      total: Number(totals!.total),
+    };
+  }
+
+  /**
+   * The in-use guard lives here for the useful answer (the records)
+   * and in the database for the guarantee (RESTRICT).
+   */
+  async delete(id: string): Promise<void> {
+    const row = await this.rowById(id);
+    const records = await this.referencingRecords(id);
+    if (records.length > 0) throw new AssetInUseError(records);
+    await this.db.delete(assets).where(eq(assets.id, id));
+    await this.discard([row.s3Key, row.thumbnailKey]);
+  }
+
+  async referencingRecords(id: string): Promise<Array<{ slug: string; title: string }>> {
+    return this.db
+      .select({ slug: entities.slug, title: entities.title })
+      .from(assetReferences)
+      .innerJoin(entities, eq(entities.id, assetReferences.entityId))
+      .where(eq(assetReferences.assetId, id))
+      .orderBy(asc(entities.title), asc(entities.slug));
+  }
+
+  private async rowById(id: string): Promise<AssetRow> {
+    const rows = await this.db
+      .select({
+        id: assets.id,
+        s3Key: assets.s3Key,
+        thumbnailKey: assets.thumbnailKey,
+        fileName: assets.fileName,
+        contentType: assets.contentType,
+        size: assets.size,
+        width: assets.width,
+        height: assets.height,
+        uploadedAt: assets.uploadedAt,
+      })
+      .from(assets)
+      .where(eq(assets.id, id))
+      .limit(1);
+    if (rows.length === 0) throw new AssetNotFoundError(id);
+    return rows[0]!;
+  }
+
+  /** Best effort: an object that resists deletion is logged, the caller goes on. */
+  private async discard(keys: string[]): Promise<void> {
+    const results = await Promise.allSettled(
+      keys.map((key) => this.storage.delete(this.env.S3_BUCKET, key)),
+    );
+    for (const result of results) {
+      if (result.status === "rejected") {
+        this.logger.error(`Could not discard object after a failed upload: ${String(result.reason)}`);
+      }
+    }
+  }
+
+  /** A refusal answers to the client as itself; anything else is a fault. */
+  private isRefusal(error: unknown): boolean {
+    return (
+      error instanceof AssetTooLargeError ||
+      error instanceof AssetTypeUnsupportedError ||
+      error instanceof AssetIdTakenError
+    );
+  }
+
+  private toView(row: ViewRow, referenceCount: number): AssetView {
+    return {
+      id: row.id,
+      fileName: row.fileName,
+      contentType: row.contentType,
+      size: row.size,
+      width: row.width,
+      height: row.height,
+      uploadedAt: new Date(row.uploadedAt).toISOString(),
+      path: `/api/assets/${row.id}`,
+      thumbnailPath: `/api/assets/${row.id}/thumbnail`,
+      referenceCount,
+    };
+  }
+}
+
+/** The name is display metadata only (Content-Disposition): keep its
+ * last path segment, drop control characters, bound its length. */
+export function sanitizeFileName(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? "";
+  // By code point rather than by regex: a control-character character
+  // class trips the no-control-regex lint rule for no benefit.
+  const clean = Array.from(base)
+    .filter((ch) => ch >= " " && ch !== "\u007f")
+    .join("")
+    .trim()
+    .slice(0, 200);
+  return clean.length > 0 ? clean : "image";
+}

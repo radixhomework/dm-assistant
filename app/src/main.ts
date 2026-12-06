@@ -8,6 +8,7 @@ import session from "express-session";
 import * as path from "node:path";
 import { envSchema, type Env } from "@dm/schemas";
 import { AppModule } from "./app.module.js";
+import { registerBodyParsers } from "./api/body-parsers.js";
 import { SessionStore } from "./auth/session.store.js";
 
 function loadEnv(): Env {
@@ -28,8 +29,10 @@ async function bootstrap(): Promise<void> {
   const logger = new Logger("bootstrap");
   const app = await NestFactory.create<NestExpressApplication>(
     AppModule.register(env),
-    { logger: ["log", "warn", "error"] },
+    { logger: ["log", "warn", "error"], bodyParser: false },
   );
+
+  registerBodyParsers(app);
 
   // Static shell + session middleware registered BEFORE init: Nest mounts
   // its routes (and its 404 handler) after, so /api and /mcp always win via

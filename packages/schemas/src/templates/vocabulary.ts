@@ -45,7 +45,45 @@ export type Recurrence = z.infer<typeof recurrenceSchema>;
 /** Free numeric string: numbers the DM enters as text (populations, weights). */
 export const numericStringSchema = z.string().min(1).max(60);
 
-/** Asset reference placeholder — replaced by the S3 gateway in P4. */
-export const assetReferenceSchema = z.string().max(400);
+/**
+ * True when a field value resolves onto this application's asset
+ * gateway — a relative path, an absolute URL of any origin whose
+ * pathname targets `/api/assets/`, dot segments included
+ * (`/api/./assets/x` normalizes to the gateway). Angle-bracketed and
+ * percent-encoded destinations are decoded first, as the Markdown
+ * parser and the browser would resolve them.
+ *
+ * Round 1 of the assets change: a value targeting the gateway is
+ * refused in record fields until reference tracking ships (round 2) —
+ * an untracked reference could outlive its asset and dangle. Round 2
+ * replaces this guard with the tracked reference form.
+ */
+export function targetsAssetGateway(value: string): boolean {
+  let candidate = value.trim();
+  if (candidate.startsWith("<") && candidate.endsWith(">")) {
+    candidate = candidate.slice(1, -1).trim();
+  }
+  try {
+    candidate = decodeURIComponent(candidate);
+  } catch {
+    // Keep the literal value: decodeURIComponent refuses stray %.
+  }
+  try {
+    // A parsing base only — the candidate is never fetched; https keeps
+    // the analysis clean and the semantics identical (only the pathname
+    // of the resolved URL is read).
+    const url = new URL(candidate, "https://dm-assistant.invalid");
+    return url.pathname === "/api/assets" || url.pathname.startsWith("/api/assets/");
+  } catch {
+    return false;
+  }
+}
+
+export const assetReferenceSchema = z
+  .string()
+  .max(400)
+  .refine((value) => !targetsAssetGateway(value), {
+    message: "asset references are not enabled yet",
+  });
 
 export const orderSchema = z.number().int().nonnegative().max(2147483647);

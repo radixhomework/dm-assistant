@@ -1,0 +1,131 @@
+# Assets
+
+An asset is an image the DM uploaded: a map, an illustration. Assets live in an internal S3-compatible store and reach the browser only through the application's own gateway — the storage is never exposed and never named in a URL (ARCHITECTURE §1, single door).
+
+## What is accepted
+
+- **Formats**: PNG, JPEG and WebP. The type is read from the file's bytes, never from what the client declares; a file that is not a decodable image of one of these types is refused.
+- **Size**: the instance's maximum upload size, 50 MB by default. An administrator changes it in **Admin > Instance** (*Maximum upload size*); the new value applies to the next upload, without a restart.
+- **Pixels**: at most 100 megapixels per image.
+- Every authenticated account can upload, list and delete assets.
+
+## Endpoints
+
+All endpoints require the session cookie and answer with a stable error code (`errors.<code>` in the UI catalogs).
+
+| Method | Path | Role |
+|---|---|---|
+| `PUT` | `/api/assets/:id/:fileName` | Upload. The body is the file's raw bytes. |
+| `GET` | `/api/assets/:id` | The original bytes. |
+| `GET` | `/api/assets/:id/thumbnail` | The WebP thumbnail (longest edge ≤ 1024 px, never upscaled). |
+| `GET` | `/api/assets?page=1&pageSize=60` | The library: newest first, with each asset's reference count. |
+| `DELETE` | `/api/assets/:id` | Delete an unreferenced asset with its objects. |
+
+`:id` is a UUID chosen by the client. It is never reused: uploading over an existing id is refused (`asset_id_taken`).
+
+### Upload
+
+```bash
+ID=$(uuidgen)
+curl -X PUT "http://localhost:3000/api/assets/$ID/north-realm.png" \
+  -b "dm.sid=<session cookie>" \
+  -H "Content-Type: image/png" \
+  --data-binary @north-realm.png
+```
+
+```json
+{
+  "asset": {
+    "id": "9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b",
+    "fileName": "north-realm.png",
+    "contentType": "image/png",
+    "size": 12582912,
+    "width": 4000,
+    "height": 2000,
+    "uploadedAt": "2026-12-06T10:00:00.000Z",
+    "path": "/api/assets/9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b",
+    "thumbnailPath": "/api/assets/9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b/thumbnail",
+    "referenceCount": 0
+  }
+}
+```
+
+Refusals:
+
+| Status | Code | Meaning |
+|---|---|---|
+| 400 | `asset_id_invalid` | The id is not a UUID. |
+| 409 | `asset_id_taken` | An asset already exists under this id. |
+| 413 | `asset_too_large` | The upload exceeds the maximum upload size. |
+| 415 | `asset_type_unsupported` | The bytes are not a decodable PNG, JPEG or WebP within the pixel limit. |
+
+A refused upload leaves nothing behind: no object in the store, no asset record.
+
+### Download
+
+```bash
+curl -b "dm.sid=<session cookie>" -D - -o north-realm.png \
+  "http://localhost:3000/api/assets/$ID"
+```
+
+The answer carries the exact `Content-Type`, `X-Content-Type-Options: nosniff`, a `Content-Disposition: inline` with the file name, the store's `ETag` and `Cache-Control: private, max-age=31536000, immutable`. An asset is never rewritten, so the browser may keep it for a year; presenting the `ETag` in `If-None-Match` answers `304 Not Modified` without the bytes.
+
+### Delete
+
+Deleting an asset that records reference is refused:
+
+```json
+{ "code": "asset_in_use", "records": [{ "slug": "north-realm", "title": "North Realm" }] }
+```
+
+Remove the reference from each record first. The guarantee also lives in the database: `asset_references.asset_id` is `ON DELETE RESTRICT`.
+
+## How an upload works
+
+1. The body streams from the request to the store through a byte counter — the original is never held in memory. Crossing the size cap aborts the transfer and deletes the partial object.
+2. The stored object is read back once and decoded with sharp: type, dimensions, decodability. This step holds one file at most, bounded by the size cap.
+3. The thumbnail is produced and stored next to the original.
+4. The asset record is written last.
+
+A client that sends no `Content-Length` (browsers always send one) is spooled to a temporary file before step 1: S3 accepts a stream only against a known length.
+
+## Referencing an asset from a record
+
+An asset reference is the asset's path, `/api/assets/<id>`, stored as a plain string: the value of the Illustration field, or the destination of an image in a prose field (`![North Realm](/api/assets/<id>)`). This is the only accepted image destination — an external image is referenced by a link, never embedded.
+
+**Until round 2 ships reference tracking, storing an asset path in a record is refused** (the save answers `fields_invalid` naming the field): the deletion guard can only protect tracked references, so the gateway accepts no untracked one. A link to the path stays fine.
+
+*(Reference tracking, the asset manager and the viewer are delivered in round 2 of the assets change.)*
+
+## Operator setup
+
+### Development
+
+`docker compose up` starts an internal MinIO (`minio` service, no published port). The application reaches it as `http://minio:9000` with the credentials of `.env` (`S3_ACCESS_KEY`, `S3_SECRET_KEY`; `minioadmin` / `minioadmin` by default). The MinIO project no longer publishes public images: the compose pins the community build `bitnamilegacy/minio` by digest.
+
+### Production
+
+Point the application at your own S3-compatible storage through the environment:
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `S3_ENDPOINT` | The storage's internal endpoint | `http://localhost:9000` |
+| `S3_REGION` | The signing region | `us-east-1` |
+| `S3_BUCKET` | The bucket (created on first use) | `dm-assistant` |
+| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | Credentials | `minioadmin` / `minioadmin` |
+
+The values are validated at startup (shape only — the storage need not be reachable). Set real credentials before exposing an instance. The reverse proxy's request body limit must be at least the instance's maximum upload size, and its timeouts sized for large uploads (ARCHITECTURE §9).
+
+### Running the integration specs locally
+
+The gateway specs (`app/src/assets/*.integration.spec.ts`) run against a real S3. CI provides a MinIO service container. Locally, start a throwaway MinIO and set `S3_TEST_ENDPOINT`:
+
+```bash
+docker run -d --name dm-test-minio -p 55900:9000 \
+  -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
+  bitnamilegacy/minio@sha256:451fe6858cb770cc9d0e77ba811ce287420f781c7c1b806a386f6896471a349c
+
+S3_TEST_ENDPOINT=http://localhost:55900 npm test -w app
+```
+
+Without `S3_TEST_ENDPOINT` the specs skip explicitly — they never silently pass.

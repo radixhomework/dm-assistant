@@ -1,0 +1,240 @@
+import type { Response } from "express";
+import { PassThrough, Readable } from "node:stream";
+import { BadRequestException, PayloadTooLargeException } from "@nestjs/common";
+import { PATH_METADATA } from "@nestjs/common/constants";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AssetsService, OpenedAsset } from "./assets.service.js";
+import { AssetsController } from "./assets.controller.js";
+import type { AuthedRequest } from "../auth/auth.guard.js";
+
+function makeService(): vi.Mocked<AssetsService> {
+  return {
+    upload: vi.fn(async (input: { id: string; fileName: string; contentLength?: number }) => ({
+      id: input.id,
+      fileName: input.fileName,
+      contentType: "image/png",
+      size: input.contentLength ?? 0,
+      width: 1,
+      height: 1,
+      uploadedAt: "2026-12-06T00:00:00.000Z",
+      path: `/api/assets/${input.id}`,
+      thumbnailPath: `/api/assets/${input.id}/thumbnail`,
+      referenceCount: 0,
+    })),
+    list: vi.fn(async (page: number, pageSize: number) => ({ items: [], page, pageSize, total: 0 })),
+    open: vi.fn(),
+    delete: vi.fn(async () => undefined),
+  } as unknown as vi.Mocked<AssetsService>;
+}
+
+/**
+ * A recording stand-in for the express response the gateway streams
+ * to: a real writable (the body is piped into it and discarded) carrying
+ * the response methods the controller uses.
+ */
+function makeResponse() {
+  const state: {
+    status: number;
+    headers: Record<string, string>;
+    ended: boolean;
+    destroyed: Error | undefined;
+    bytes: number;
+  } = { status: 0, headers: {}, ended: false, destroyed: undefined, bytes: 0 };
+  const stream = new PassThrough();
+  stream.on("data", (part: Buffer) => {
+    state.bytes += part.length;
+  });
+  const response = Object.assign(stream, {
+    status(code: number) {
+      state.status = code;
+      return response;
+    },
+    setHeader(name: string, value: string) {
+      state.headers[name.toLowerCase()] = value;
+      return response;
+    },
+    end() {
+      state.ended = true;
+      return response;
+    },
+    destroy(error?: Error) {
+      state.destroyed = error;
+      return response;
+    },
+  }) as unknown as Response;
+  return { response, state, stream };
+}
+
+const UUID = "9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b";
+
+describe("AssetsController", () => {
+  let service: vi.Mocked<AssetsService>;
+  let controller: AssetsController;
+
+  beforeEach(() => {
+    service = makeService();
+    controller = new AssetsController(service);
+  });
+
+  describe("upload", () => {
+    it("hands the raw request stream and the declared length to the service", async () => {
+      const request = { user: { id: "user-1" } } as unknown as AuthedRequest;
+      await controller.upload(UUID, "map.png", "1234", request);
+      expect(service.upload).toHaveBeenCalledWith({
+        id: UUID,
+        fileName: "map.png",
+        body: request,
+        contentLength: 1234,
+        userId: "user-1",
+      });
+    });
+
+    it("ignores a malformed Content-Length header", async () => {
+      await controller.upload(UUID, "map.png", "12, 34", { user: { id: "u" } } as unknown as AuthedRequest);
+      expect(service.upload).toHaveBeenCalledWith(expect.objectContaining({ contentLength: undefined }));
+    });
+
+    it("refuses an id that is not a UUID", async () => {
+      const request = {
+        user: { id: "u" },
+        readableEnded: false,
+        destroyed: false,
+        on: vi.fn(),
+        resume: vi.fn(),
+      } as unknown as AuthedRequest;
+      await expect(controller.upload("not-a-uuid", "map.png", undefined, request)).rejects.toMatchObject({
+        status: 400,
+      });
+      expect(service.upload).not.toHaveBeenCalled();
+    });
+
+    it("drains the unread body of a refused upload", async () => {
+      service.upload.mockRejectedValueOnce(new PayloadTooLargeException());
+      const request = {
+        user: { id: "u" },
+        readableEnded: false,
+        destroyed: false,
+        on: vi.fn(),
+        resume: vi.fn(),
+      } as unknown as AuthedRequest;
+      await expect(controller.upload(UUID, "map.png", undefined, request)).rejects.toThrow(
+        PayloadTooLargeException,
+      );
+      expect(request.resume).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not drain a body already consumed", async () => {
+      service.upload.mockRejectedValueOnce(new PayloadTooLargeException());
+      const request = {
+        user: { id: "u" },
+        readableEnded: true,
+        destroyed: false,
+        resume: vi.fn(),
+      } as unknown as AuthedRequest;
+      await expect(controller.upload(UUID, "map.png", undefined, request)).rejects.toThrow();
+      expect(request.resume).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("serving", () => {
+    const opened = (etag: string | undefined, close = vi.fn()): OpenedAsset => ({
+      fileName: "carte du nord.png",
+      contentType: "image/png",
+      body: Readable.from([]),
+      etag,
+      close,
+    });
+
+    it("streams the object with its type, the security headers and the immutable cache policy", async () => {
+      service.open.mockResolvedValueOnce(opened('"abc"'));
+      const { response, state } = makeResponse();
+      await controller.original(UUID, undefined, response);
+      expect(service.open).toHaveBeenCalledWith(UUID, "original");
+      expect(state.status).toBe(200);
+      expect(state.headers["content-type"]).toBe("image/png");
+      expect(state.headers["x-content-type-options"]).toBe("nosniff");
+      expect(state.headers["cache-control"]).toBe("private, max-age=31536000, immutable");
+      expect(state.headers.etag).toBe('"abc"');
+      expect(state.headers["content-disposition"]).toBe(
+        "inline; filename=\"carte du nord.png\"; filename*=UTF-8''carte%20du%20nord.png",
+      );
+      expect(state.bytes).toBe(0); // the empty test stream carried nothing
+    });
+
+    it("answers 304 without transferring the bytes on a matching If-None-Match", async () => {
+      // The unread S3 response is released, not just the wrapper.
+      const close = vi.fn();
+      service.open.mockResolvedValueOnce(opened('"abc"', close));
+      const { response, state } = makeResponse();
+      await controller.original(UUID, 'W/"abc"', response);
+      expect(state.status).toBe(304);
+      expect(state.ended).toBe(true);
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(state.headers["cache-control"]).toBe("private, max-age=31536000, immutable");
+    });
+
+    it("releases the storage response when the client cancels mid-transfer", async () => {
+      const close = vi.fn();
+      service.open.mockResolvedValueOnce(opened('"abc"', close));
+      const { response, stream } = makeResponse();
+      await controller.thumbnail(UUID, undefined, response);
+      expect(close).not.toHaveBeenCalled();
+      stream.emit("close");
+      expect(close).toHaveBeenCalledTimes(1);
+    });
+
+    it("serves the bytes when the entity tag does not match", async () => {
+      service.open.mockResolvedValueOnce(opened('"abc"'));
+      const { response, state } = makeResponse();
+      await controller.thumbnail(UUID, '"zzz"', response);
+      expect(state.status).toBe(200);
+      expect(service.open).toHaveBeenCalledWith(UUID, "thumbnail");
+    });
+
+    it("serves the thumbnail as WebP whatever the original type", async () => {
+      service.open.mockResolvedValueOnce({ ...opened('"abc"'), contentType: "image/webp" });
+      const { response, state } = makeResponse();
+      await controller.thumbnail(UUID, undefined, response);
+      expect(state.headers["content-type"]).toBe("image/webp");
+    });
+
+    it("keeps an ASCII-safe file name fallback for non-ASCII names", async () => {
+      service.open.mockResolvedValueOnce({ ...opened('"abc"'), fileName: 'ré"sumé\\.png' });
+      const { response, state } = makeResponse();
+      await controller.original(UUID, undefined, response);
+      expect(state.headers["content-disposition"]).toContain('filename="r__sum__.png"');
+      expect(state.headers["content-disposition"]).toContain("filename*=UTF-8''r%C3%A9%22sum%C3%A9%5C.png");
+    });
+
+    it("refuses an id that is not a UUID without reaching the service", async () => {
+      const { response } = makeResponse();
+      await expect(controller.thumbnail("nope", undefined, response)).rejects.toMatchObject({ status: 400 });
+      await expect(controller.remove("nope")).rejects.toMatchObject({ status: 400 });
+      expect(service.open).not.toHaveBeenCalled();
+      expect(service.delete).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("listing", () => {
+    it("defaults to the first page of the default size", async () => {
+      await controller.list(undefined, undefined);
+      expect(service.list).toHaveBeenCalledWith(1, 60);
+    });
+
+    it("passes the page parameters through", async () => {
+      await controller.list("3", "25");
+      expect(service.list).toHaveBeenCalledWith(3, 25);
+    });
+
+    it("refuses malformed or repeated page parameters", async () => {
+      await expect(controller.list("0", undefined)).rejects.toThrow(BadRequestException);
+      await expect(controller.list("1", "500")).rejects.toThrow(BadRequestException);
+      await expect(controller.list(["1", "2"], undefined)).rejects.toThrow(BadRequestException);
+      expect(service.list).toHaveBeenCalledTimes(0);
+    });
+  });
+
+  it("is mounted under /api/assets", () => {
+    expect(Reflect.getMetadata(PATH_METADATA, AssetsController)).toBe("api/assets");
+  });
+});

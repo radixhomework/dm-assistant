@@ -3,8 +3,10 @@ import {
   boolean,
   customType,
   index,
+  integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -151,6 +153,55 @@ export const entities = pgTable("entities", {
    */
   sourceId: uuid("source_id").references(() => catalogSources.id),
 }, (t) => [index("entities_search_vector_idx").using("gin", t.searchVector)]);
+
+/**
+ * Uploaded images (assets capability, ARCHITECTURE §5): one row per
+ * object pair in S3 — the original (never rewritten: the id is a random
+ * UUID, which licenses the immutable cache policy) and its WebP
+ * thumbnail. The type and dimensions come from decoding the bytes, not
+ * from the client's declarations.
+ */
+export const assets = pgTable("assets", {
+  id: uuid("id").primaryKey(),
+  s3Key: text("s3_key").notNull(),
+  thumbnailKey: text("thumbnail_key").notNull(),
+  fileName: text("file_name").notNull(),
+  contentType: text("content_type").notNull(),
+  size: integer("size").notNull(),
+  width: integer("width").notNull(),
+  height: integer("height").notNull(),
+  /** Authoring reference — who uploaded, like entities.created_by. */
+  uploadedBy: uuid("uploaded_by").references(() => users.id, {
+    onDelete: "set null",
+  }),
+  uploadedAt: timestamp("uploaded_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+/**
+ * Record → asset references (record-asset-references capability): the
+ * set is recomputed on every record save from the fields (illustration
+ * values and image destinations in prose), like mentions. RESTRICT makes
+ * "an asset in use is not deletable" a database invariant; CASCADE drops
+ * the rows with the record.
+ */
+export const assetReferences = pgTable(
+  "asset_references",
+  {
+    entityId: uuid("entity_id")
+      .notNull()
+      .references(() => entities.id, { onDelete: "cascade" }),
+    assetId: uuid("asset_id")
+      .notNull()
+      .references(() => assets.id, { onDelete: "restrict" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.entityId, t.assetId] }),
+    // The in-use check and the library counts look up by asset.
+    index("asset_references_asset_id_idx").on(t.assetId),
+  ],
+);
 
 /**
  * Typed relationships. Hierarchy kinds (`campaign`, `chapter`) carry the

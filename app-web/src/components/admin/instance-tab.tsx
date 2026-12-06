@@ -3,13 +3,18 @@ import { Field, inputClass } from "../form.js";
 import { formString } from "../../forms.js";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api } from "../../api/client.js";
+import { ApiError, api } from "../../api/client.js";
 import { fetchBootstrapState } from "../../api/auth.js";
 
+/** The upload size is optional in older stored settings: the default
+ * is the one the server applies. */
+const DEFAULT_MAX_UPLOAD_MB = 50;
+
 /**
- * The Instance tab (accounts-and-admin capability): world name and the
+ * The Instance tab (accounts-and-admin capability): world name, the
  * three unit selectors with the conversion barème as help — a labeling
- * preference, never a conversion engine (PRE-SPEC §2).
+ * preference, never a conversion engine (PRE-SPEC §2) — and the maximum
+ * upload size for assets, in MB.
  */
 export function InstanceTab() {
   const { t } = useTranslation();
@@ -25,12 +30,16 @@ export function InstanceTab() {
         distanceUnit: string | null;
         weightUnit: string | null;
         volumeUnit: string | null;
+        maxUploadMb: number | null;
       }>("/api/admin/settings"),
     retry: false,
   });
 
   async function onSaveSettings(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
+    // The field's own min/max/required speak first (the browser shows
+    // them); the request only leaves with a well-formed size.
+    if (!event.currentTarget.checkValidity()) return;
     setError(null);
     const form = new FormData(event.currentTarget);
     try {
@@ -41,6 +50,7 @@ export function InstanceTab() {
           distanceUnit: formString(form, "distanceUnit"),
           weightUnit: formString(form, "weightUnit"),
           volumeUnit: formString(form, "volumeUnit"),
+          maxUploadMb: Number(formString(form, "maxUploadMb")),
         },
       });
       setSaved(true);
@@ -52,7 +62,10 @@ export function InstanceTab() {
         .query({ queryKey: ["bootstrap"], queryFn: fetchBootstrapState, staleTime: 0 })
         .catch(() => undefined); // The settings save already succeeded.
     } catch (saveError) {
-      setError(String(saveError));
+      // A stable error code reads in the DM's language, like the other
+      // admin tabs; anything else is shown as it came.
+      const code = saveError instanceof ApiError ? saveError.code : undefined;
+      setError(code ? t(`errors.${code}`, { defaultValue: String(saveError) }) : String(saveError));
     }
   }
 
@@ -95,6 +108,23 @@ export function InstanceTab() {
             </select>
           </Field>
           <p className="text-xs text-muted">{t("admin.unitBareme")}</p>
+          <Field label={t("admin.maxUploadSize")}>
+            <span className="flex items-center gap-2">
+              <input
+                type="number"
+                name="maxUploadMb"
+                required
+                min={1}
+                max={4096}
+                step={1}
+                inputMode="numeric"
+                defaultValue={settings.data?.maxUploadMb ?? DEFAULT_MAX_UPLOAD_MB}
+                className={`${inputClass} w-24 tabular-nums`}
+              />
+              <span className="text-sm text-muted">{t("admin.megabyteUnit")}</span>
+            </span>
+          </Field>
+          <p className="text-xs text-muted">{t("admin.maxUploadHelp")}</p>
           <button type="submit" className="self-start rounded-md bg-primary px-4 py-2 text-sm text-background hover:bg-accent">
             {t("admin.save")}
           </button>

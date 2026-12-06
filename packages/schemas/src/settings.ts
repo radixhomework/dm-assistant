@@ -5,12 +5,23 @@ export const distanceUnits = ["m", "ft"] as const;
 export const weightUnits = ["kg", "lb"] as const;
 export const volumeUnits = ["L", "gal"] as const;
 
+/**
+ * Maximum upload size for assets (assets capability, DM decision of
+ * 2026-12-05): an instance setting in MB rather than an operator
+ * variable, so the DM changes it from the admin panel. The bounds keep
+ * a simple-PUT upload reasonable (multipart is parked).
+ */
+export const maxUploadMbSchema = z.number().int().min(1).max(4096);
+export const DEFAULT_MAX_UPLOAD_MB = 50;
+export type MaxUploadMb = z.infer<typeof maxUploadMbSchema>;
+
 export const updateSettingsSchema = z
   .object({
     worldName: z.string().min(1).max(80),
-      distanceUnit: z.enum(distanceUnits),
+    distanceUnit: z.enum(distanceUnits),
     weightUnit: z.enum(weightUnits),
     volumeUnit: z.enum(volumeUnits),
+    maxUploadMb: maxUploadMbSchema,
   })
   .partial();
 
