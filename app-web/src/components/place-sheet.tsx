@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { ProseSections, ReferenceGroups, SheetChips } from "./sheet-parts.js";
+import { IllustrationBanner, ProseSections, ReferenceGroups, SheetChips } from "./sheet-parts.js";
 import type { Entity } from "../types.js";
 
 /**
@@ -10,6 +10,7 @@ import type { Entity } from "../types.js";
 export function PlaceSheet(props: { readonly record: Entity }) {
   const { t } = useTranslation();
   const fields = (props.record.fields ?? {}) as {
+    illustration?: string;
     place_type?: string;
     population?: string;
     public_description?: string;
@@ -39,6 +40,7 @@ export function PlaceSheet(props: { readonly record: Entity }) {
 
   return (
     <div>
+      <IllustrationBanner record={props.record} src={fields.illustration} />
       <SheetChips chips={chips} />
       <ReferenceGroups groups={referenceGroups} references={references} className="mt-4" />
       <ProseSections

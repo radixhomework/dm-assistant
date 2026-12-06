@@ -78,5 +78,5 @@ Implementation rounds — one branch per round, merged to main at round end (the
 
 ## 12. R2 acceptance
 
-- [ ] 12.1 Through the PWA on the dev stack: upload a map from the Illustration manager of a Place record, save, open the sheet, activate the illustration, close the viewer; reuse the same map from the manager in a Scene's running notes; try to delete the map from the manager — verify the deletion is refused naming both records, then remove both references and verify the deletion succeeds; save a prose field holding an external image and verify it is refused — automated where the harness allows, manual checklist otherwise
+- [x] 12.1 Through the PWA on the dev stack: upload a map from the Illustration manager of a Place record, save, open the sheet, activate the illustration, close the viewer; reuse the same map from the manager in a Scene's running notes; try to delete the map from the manager — verify the deletion is refused naming both records, then remove both references and verify the deletion succeeds; save a prose field holding an external image and verify it is refused — automated where the harness allows, manual checklist otherwise
 - [ ] 12.2 Run the full round-trip suite and the i18n parity test on the finished round — verify both pass
