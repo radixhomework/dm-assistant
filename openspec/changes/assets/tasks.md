@@ -60,7 +60,7 @@ Implementation rounds — one branch per round, merged to main at round end (the
 
 ## 9. Editor and reading view (R2)
 
-- [ ] 9.1 `ProseEditor` gains `onPickImage`; the image button awaits it and inserts `setImage({ src, alt })` at the caret with the file name without extension as alt; `window.prompt` for images is removed — component tests: the chosen asset is inserted, an uploaded asset is inserted, cancelling inserts nothing, no prompt is shown
+- [x] 9.1 `ProseEditor` gains `onPickImage`; the image button awaits it and inserts `setImage({ src, alt })` at the caret with the file name without extension as alt; `window.prompt` for images is removed — component tests: the chosen asset is inserted, an uploaded asset is inserted, cancelling inserts nothing, no prompt is shown
 - [ ] 9.2 Reading-view markdown rendering: every image uses the thumbnail as `src` and is activatable; an image whose thumbnail fails to load shows its alternative text and is inert — component tests for the three cases
 - [ ] 9.3 `IllustrationBanner` shows the thumbnail and is activatable; no banner when the field is empty — component tests
 - [ ] 9.4 Rewrite the round-trip corpus fixture `images.md` with asset paths (block and inline, with titles) and add a composite carrying an asset image — verify the round-trip suite passes with an empty diff on it

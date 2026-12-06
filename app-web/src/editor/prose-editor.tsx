@@ -14,6 +14,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api } from "../api/client.js";
+import type { PickedAsset } from "../components/assets-manager.js";
 import type { Entity } from "../types.js";
 import { recordRoute } from "../urls.js";
 import { buildExtensions } from "./extensions.js";
@@ -130,11 +131,15 @@ function ToolButton({
 export function ProseEditor({
   markdown,
   onChange,
+  onPickImage,
   readonly = false,
   frame = true,
 }: {
   readonly markdown: string;
   readonly onChange?: (markdown: string) => void;
+  /** The image action awaits it and inserts the chosen asset at the
+   * caret — never a URL typed in a prompt (record-editor spec). */
+  readonly onPickImage?: () => Promise<PickedAsset | null>;
   readonly readonly?: boolean;
   /** false renders the prose without the boxed frame — the reading
    * sheet separates prose sections with headings instead. */
@@ -249,10 +254,16 @@ export function ProseEditor({
               if (href === "") { cmd().unsetLink().run(); return; }
               cmd().setLink({ href }).run();
             }} />
-            <ToolButton editor={editor} active={false} label="🖼" title={t("editor.image")} action={() => {
-              const src = window.prompt(t("editor.imagePrompt"));
-              if (src) cmd().setImage({ src }).run();
-            }} />
+            {onPickImage && (
+              <ToolButton editor={editor} active={false} label="🖼" title={t("editor.image")} action={() => {
+                void onPickImage().then((picked) => {
+                  if (!picked) return;
+                  // The file name without its extension is the alt text.
+                  const alt = picked.fileName.replace(/\.[^.]+$/, "");
+                  cmd().setImage({ src: picked.path, alt }).run();
+                });
+              }} />
+            )}
             <IconToolButton
               icon={TableIcon}
               label={t("editor.table")}

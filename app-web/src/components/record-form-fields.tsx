@@ -1,10 +1,11 @@
 import { useTranslation } from "react-i18next";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Field, inputClass } from "./form.js";
 import { classifyField, enumOptions } from "./field-classify.js";
 import { ProseEditor } from "../editor/prose-editor.js";
 import { ReferenceInput } from "./reference-input.js";
 import { AssetField } from "./asset-field.js";
+import { AssetManager, type PickedAsset } from "./assets-manager.js";
 import { diceAverage } from "../editor/dice.js";
 import { SRD_SKILLS } from "../stats/srd-skills.js";
 import { CONDITIONS, DAMAGE_TYPES } from "../stats/srd-lists.js";
@@ -20,11 +21,14 @@ import {
 
 type Fields = Record<string, unknown>;
 
-/** Prose fields use the full rich-text editor (toolbar + mentions). */
+/** Prose fields use the full rich-text editor (toolbar + mentions).
+ * `onPickImage` threads the asset manager down: the toolbar's image
+ * action awaits it instead of prompting for a URL. */
 function ProseControl(props: {
   readonly label: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
+  readonly onPickImage?: () => Promise<PickedAsset | null>;
 }) {
   // No <label> wrapper: a label forwards clicks to the first control,
   // which here is the toolbar's Bold button — clicking the field label
@@ -43,6 +47,7 @@ function ProseControl(props: {
           lastEmitted.current = markdown;
           props.onChange(markdown);
         }}
+        onPickImage={props.onPickImage}
       />
     </div>
   );
@@ -807,6 +812,14 @@ export function RecordFormFields(props: {
   const shape = (props.schema.fields as unknown as {
     shape: Record<string, unknown>;
   }).shape;
+  // The shared asset manager behind the editors' image action: opened
+  // as a promise the toolbar awaits (record-editor spec — never a URL
+  // prompt). It writes nothing itself: the editor inserts the choice.
+  const [imagePick, setImagePick] = useState<{
+    resolve: (picked: PickedAsset | null) => void;
+  } | null>(null);
+  const openImagePicker = (): Promise<PickedAsset | null> =>
+    new Promise((resolve) => setImagePick({ resolve }));
 
   const setField = (key: string, value: unknown) => {
     const next = { ...props.fields };
@@ -839,7 +852,13 @@ export function RecordFormFields(props: {
     switch (kind) {
       case "prose":
         controls.push(
-          <ProseControl key={key} label={label} value={asString} onChange={(v) => setField(key, v)} />,
+          <ProseControl
+            key={key}
+            label={label}
+            value={asString}
+            onChange={(v) => setField(key, v)}
+            onPickImage={openImagePicker}
+          />,
         );
         break;
       case "money":
@@ -922,6 +941,7 @@ export function RecordFormFields(props: {
     }
   }
 
+
   // Hierarchy parents are immutable: their pickers are hidden — the
   // parent was set at creation and never re-assigned.
   const hiddenRefs = new Set(props.hideReferenceFields ?? []);
@@ -931,6 +951,18 @@ export function RecordFormFields(props: {
   return (
     <div className="flex flex-col gap-4">
       {controls}
+      {imagePick !== null && (
+        <AssetManager
+          onPick={(picked) => {
+            imagePick.resolve(picked);
+            setImagePick(null);
+          }}
+          onClose={() => {
+            imagePick.resolve(null);
+            setImagePick(null);
+          }}
+        />
+      )}
       {referenceEntries.map(([field, declaration]) => {
         const current = props.references?.[field] ?? [];
         // A 0..1 field carries at most one value: once attached, the
