@@ -9,8 +9,8 @@ import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import {
   catalogTypes,
   dmAuthoredCatalogKeys,
+  parseAssetReferences,
   proseFieldKeys,
-  targetsAssetGateway,
   templateSchemaOf,
   type CreateEntityInput,
   type PlayStatus,
@@ -42,6 +42,7 @@ export function normalizeTags(tags: string[] | undefined | null): string[] {
   return normalized;
 }
 import { entities, mentions, relationships } from "../database/schema.js";
+import { assetReferences, assets } from "../database/schema.js";
 import { catalogSources } from "../database/schema.js";
 import { RelationshipsService } from "../relationships/relationships.service.js";
 
@@ -98,6 +99,7 @@ export class EntitiesService {
           })
           .returning();
         await this.replaceMentions(tx, row.id, fields);
+        await this.replaceAssetReferences(tx, row.id, fields);
         return row;
       });
     } catch (error) {
@@ -191,8 +193,13 @@ export class EntitiesService {
         .where(eq(entities.id, existing.id))
         .returning();
       // Mentions rebuild from the fields as saved (the payload always
-      // carries the full fields object when provided).
+      // carries the full fields object when provided). Asset references
+      // rebuild only when the fields are written — a title-only save
+      // leaves the stored reference set untouched.
       await this.replaceMentions(tx, row.id, row.fields as Record<string, unknown>);
+      if (fields !== undefined) {
+        await this.replaceAssetReferences(tx, row.id, fields);
+      }
       return row;
     });
   }
@@ -270,6 +277,42 @@ export class EntitiesService {
     await tx.delete(mentions).where(eq(mentions.entityId, entityId));
     if (slugs.length > 0) {
       await tx.insert(mentions).values(slugs.map((slug) => ({ entityId, targetSlug: slug })));
+    }
+  }
+
+  /**
+   * Replace-all (assets change, decision 7): the asset reference set of
+   * a record is exactly what its fields reference — asset-typed field
+   * values and image destinations in prose — parsed on every fields
+   * write, delete-then-insert like mentions, in the same transaction.
+   * The existence check runs first so an unknown id refuses the save
+   * with `asset_not_found` and the transaction rollback leaves the
+   * stored record unchanged (the FK RESTRICT is the backstop).
+   */
+  private async replaceAssetReferences(
+    tx: Tx,
+    entityId: string,
+    fields: Record<string, unknown>,
+  ): Promise<void> {
+    const { assetIds } = parseAssetReferences(fields);
+    if (assetIds.length > 0) {
+      const known = await tx
+        .select({ id: assets.id })
+        .from(assets)
+        .where(inArray(assets.id, assetIds));
+      const knownIds = new Set(known.map((row) => row.id));
+      if (assetIds.some((id) => !knownIds.has(id))) {
+        throw new BadRequestException({
+          code: "asset_not_found",
+          message: "asset_not_found",
+        });
+      }
+    }
+    await tx.delete(assetReferences).where(eq(assetReferences.entityId, entityId));
+    if (assetIds.length > 0) {
+      await tx
+        .insert(assetReferences)
+        .values(assetIds.map((assetId) => ({ entityId, assetId })));
     }
   }
 
@@ -530,20 +573,14 @@ export function parseMentionSlugs(text: string): string[] {
 }
 
 /**
- * Round-1 guard of the assets change: a gateway asset path must not
- * enter a record before reference tracking ships (round 2) — an
- * untracked reference could outlive its asset and dangle. Asset-typed
- * fields are refused at the schema level; prose is checked here, by
- * extracting every Markdown image destination (angle-bracketed forms
- * included) and resolving it like the renderer would. Links and
- * external images that do not target the gateway stay fine. Round 2
- * removes both in favour of the tracked reference form.
+ * The only accepted image destination (assets change, decision 7):
+ * asset-typed fields are validated by the strict reference schema; a
+ * prose field carrying an image whose destination is not an asset path
+ * refuses the save with the field named. Links to external sites are
+ * unaffected — an external image is referenced by a link, never
+ * embedded.
  */
-const MARKDOWN_IMAGE = /!\[[^\]]*\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+"[^"]*")?\s*\)/g;
-
-function proseImageDestinations(value: string): string[] {
-  return Array.from(value.matchAll(MARKDOWN_IMAGE), (match) => match[1] ?? "");
-}
+const ASSET_REFERENCE_MESSAGE = "an asset reference is the path /api/assets/<uuid>";
 
 function validateFields(
   type: string,
@@ -563,15 +600,16 @@ function validateFields(
     });
   }
   const result = parsed.data as Record<string, unknown>;
-  for (const [key, value] of Object.entries(result)) {
-    const prose = proseFieldKeys.has(key) && typeof value === "string";
-    if (prose && proseImageDestinations(value).some(targetsAssetGateway)) {
-      throw new BadRequestException({
-        code: "fields_invalid",
-        message: "fields_invalid",
-        issues: [{ path: key, message: "asset references are not enabled yet" }],
-      });
-    }
+  const { foreign } = parseAssetReferences(result);
+  if (foreign.length > 0) {
+    throw new BadRequestException({
+      code: "fields_invalid",
+      message: "fields_invalid",
+      issues: foreign.map(({ key }) => ({
+        path: key,
+        message: ASSET_REFERENCE_MESSAGE,
+      })),
+    });
   }
   return result;
 }
