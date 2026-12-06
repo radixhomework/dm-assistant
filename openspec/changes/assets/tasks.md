@@ -68,7 +68,7 @@ Implementation rounds — one branch per round, merged to main at round end (the
 
 ## 10. Scaled viewer (R2)
 
-- [ ] 10.1 `ImageViewer` dialog through the impeccable skills: original scaled to fit the viewport, natural-size toggle, close button, Escape and backdrop closing, focus returned to the triggering control, loading state — component tests for open, scaled/natural toggle, Escape, backdrop and focus return
+- [x] 10.1 `ImageViewer` dialog through the impeccable skills: original scaled to fit the viewport, natural-size toggle, close button, Escape and backdrop closing, focus returned to the triggering control, loading state — component tests for open, scaled/natural toggle, Escape, backdrop and focus return
 - [ ] 10.2 Wire the viewer into `IllustrationBanner` and reading-view prose images — component tests: activating an image opens the viewer with the original path
 
 ## 11. Reference counts and documentation (R2)

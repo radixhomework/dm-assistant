@@ -77,6 +77,31 @@
     "calendar": "Calendar",
     "search": "Search"
   },
+  "assets": {
+    "manager": {
+      "title": "Images",
+      "upload": "Upload an image",
+      "uploading": "Uploading… {{percent}}%",
+      "empty": "No image yet — upload the first one.",
+      "delete": "Delete",
+      "deleteConfirm": "Delete this image? This cannot be undone.",
+      "dimensions": "{{width}} × {{height}}",
+      "inUse": "This image is used by: {{records}}",
+      "references": "{{count}} record(s) use this image",
+      "chosen": "Chosen",
+      "loadError": "The image library could not be loaded."
+    },
+    "field": {
+      "choose": "Choose an image",
+      "replace": "Replace",
+      "remove": "Remove"
+    },
+    "viewer": {
+      "natural": "Natural size",
+      "fit": "Fit to screen"
+    },
+    "pickImage": "Choose an image"
+  },
   "common": {
     "loading": "Loading…",
     "error": "Something went wrong",

@@ -77,6 +77,31 @@
     "calendar": "Calendrier",
     "search": "Recherche"
   },
+  "assets": {
+    "manager": {
+      "title": "Images",
+      "upload": "Envoyer une image",
+      "uploading": "Envoi… {{percent}}%",
+      "empty": "Aucune image pour l'instant — envoyez la première.",
+      "delete": "Supprimer",
+      "deleteConfirm": "Supprimer cette image ? Cette action est irréversible.",
+      "dimensions": "{{width}} × {{height}}",
+      "inUse": "Cette image est utilisée par : {{records}}",
+      "references": "{{count}} fiche(s) utilisent cette image",
+      "chosen": "Choisie",
+      "loadError": "La bibliothèque d'images n'a pas pu être chargée."
+    },
+    "field": {
+      "choose": "Choisir une image",
+      "replace": "Remplacer",
+      "remove": "Retirer"
+    },
+    "viewer": {
+      "natural": "Taille réelle",
+      "fit": "Ajuster à l'écran"
+    },
+    "pickImage": "Choisir une image"
+  },
   "common": {
     "loading": "Chargement…",
     "error": "Une erreur est survenue",
