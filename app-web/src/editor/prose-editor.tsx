@@ -14,6 +14,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api } from "../api/client.js";
+import { ImageViewer } from "../components/image-viewer.js";
+import { ASSET_IMAGE_OPEN } from "./asset-image.js";
 import type { PickedAsset } from "../components/assets-manager.js";
 import type { Entity } from "../types.js";
 import { recordRoute } from "../urls.js";
@@ -152,6 +154,9 @@ export function ProseEditor({
   const [renderTick, setRenderTick] = useState(0);
   // The prose date picker anchors on the toolbar button that opened it.
   const [datePicker, setDatePicker] = useState<{ x: number; y: number } | null>(null);
+  // The scaled viewer behind reading-view asset images (the node view
+  // dispatches ASSET_IMAGE_OPEN with the original path and alt text).
+  const [viewer, setViewer] = useState<{ src: string; alt: string } | null>(null);
   // The Reference channel: lookup-only panel over the deep-link
   // catalogue — activating an entry never inserts into the content.
   const [referencePanel, setReferencePanel] = useState(false);
@@ -217,6 +222,18 @@ export function ProseEditor({
       dom.removeEventListener("click", onClick);
     };
   }, [editor, navigate, readonly]);
+
+  // Reading view: asset images open the scaled viewer (10.2).
+  useEffect(() => {
+    if (!editor || !readonly) return;
+    const dom = editor.view.dom;
+    const onOpen = (event: Event) => {
+      const detail = (event as CustomEvent<{ src: string; alt: string }>).detail;
+      if (detail?.src) setViewer(detail);
+    };
+    dom.addEventListener(ASSET_IMAGE_OPEN, onOpen);
+    return () => dom.removeEventListener(ASSET_IMAGE_OPEN, onOpen);
+  }, [editor, readonly]);
 
   if (!editor) return null;
 
@@ -399,6 +416,9 @@ export function ProseEditor({
             setReferencePanel(false);
           }}
         />
+      )}
+      {viewer !== null && (
+        <ImageViewer src={viewer.src} alt={viewer.alt} onClose={() => setViewer(null)} />
       )}
       <EditorContent
         editor={editor}

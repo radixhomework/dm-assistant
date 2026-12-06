@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ProseEditor } from "../editor/prose-editor.js";
+import { ImageViewer } from "./image-viewer.js";
 import { TitleLinks } from "./record-sheet.js";
 import type { Entity } from "../types.js";
 
@@ -11,15 +13,47 @@ import type { Entity } from "../types.js";
  * and the Sonar duplication gate stays quiet.
  */
 
-/** The record's illustration as a banner image, when it has one. */
+/**
+ * The record's illustration as a banner, when it has one: the asset's
+ * thumbnail, activatable to the scaled viewer with the original bytes
+ * (record-asset-references capability). An asset path shows its
+ * thumbnail; any other value (a legacy external URL of a pre-gateway
+ * record) renders as a plain image, as before.
+ */
 export function IllustrationBanner(props: { readonly record: Entity; readonly src?: string }) {
+  const [viewing, setViewing] = useState(false);
   if (props.src === undefined || props.src === "") return null;
+  const isAsset = /^\/api\/assets\/[0-9a-f-]{36}$/.test(props.src);
   return (
-    <img
-      src={props.src}
-      alt={props.record.title}
-      className="mb-4 max-h-64 w-full rounded-md border border-border object-cover"
-    />
+    <>
+      {isAsset ? (
+        <button
+          type="button"
+          onClick={() => setViewing(true)}
+          className="mb-4 block w-full overflow-hidden rounded-md border border-border"
+          aria-label={props.record.title}
+        >
+          <img
+            src={`${props.src}/thumbnail`}
+            alt={props.record.title}
+            className="max-h-64 w-full object-cover"
+          />
+        </button>
+      ) : (
+        <img
+          src={props.src}
+          alt={props.record.title}
+          className="mb-4 max-h-64 w-full rounded-md border border-border object-cover"
+        />
+      )}
+      {viewing && (
+        <ImageViewer
+          src={props.src}
+          alt={props.record.title}
+          onClose={() => setViewing(false)}
+        />
+      )}
+    </>
   );
 }
 

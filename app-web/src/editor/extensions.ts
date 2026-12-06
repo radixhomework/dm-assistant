@@ -1,5 +1,5 @@
 import { type AnyExtension } from "@tiptap/core";
-import Image from "@tiptap/extension-image";
+import { AssetImage } from "./asset-image.js";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import StarterKit from "@tiptap/starter-kit";
 import { AttentionPoint, DevelopBlock, ParaphraseBlock } from "./typed-blocks.js";
@@ -29,7 +29,7 @@ export function buildExtensions(): AnyExtension[] {
     TableRow,
     TableCell,
     TableHeader,
-    Image,
+    AssetImage,
     AttentionPoint,
     RecordMention.configure({ suggestion: mentionSuggestion }),
     ReferenceToken.configure({ suggestion: referenceSuggestion }),
