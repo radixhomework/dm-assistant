@@ -99,7 +99,7 @@ export const assetFieldKeys = new Set(["illustration"]);
  * optional title may use single or double quotes.
  */
 const MARKDOWN_IMAGE =
-  /!\[([^\[\]]*(?:\[[^\[\]]*\][^\[\]]*)*)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;
+  /!\[([^\][]*(?:\[[^\][]*\][^\][]*)*)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;
 
 /** Fenced and inline code: image-like text inside is not an image. */
 const FENCED_CODE = /```[\s\S]*?```/g;
