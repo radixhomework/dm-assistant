@@ -389,6 +389,9 @@ export class AssetsService {
     recordsScanned: number;
     rowsCreated: number;
     backfilled: Array<{ slug: string; assetId: string }>;
+    /** References naming an asset that no longer exists: corruption
+     * reported, never papered over (PR review of 2026-12-06). */
+    dangling: Array<{ slug: string; assetId: string }>;
   }> {
     const records = await this.db.select().from(entities);
     const tracked = await this.db
@@ -396,6 +399,7 @@ export class AssetsService {
       .from(assetReferences);
     const trackedKeys = new Set(tracked.map((row) => `${row.entityId}:${row.assetId}`));
     const backfilled: Array<{ slug: string; assetId: string }> = [];
+    const dangling: Array<{ slug: string; assetId: string }> = [];
     for (const record of records) {
       const { assetIds } = parseAssetReferences((record.fields ?? {}) as Record<string, unknown>);
       for (const assetId of assetIds) {
@@ -407,11 +411,18 @@ export class AssetsService {
           .from(assets)
           .where(eq(assets.id, assetId))
           .limit(1);
-        if (!asset) continue;
-        await this.db
+        if (!asset) {
+          dangling.push({ slug: record.slug, assetId });
+          continue;
+        }
+        // RETURNING skips the rows a conflict dropped: the report
+        // counts only what this call actually inserted.
+        const inserted = await this.db
           .insert(assetReferences)
           .values({ entityId: record.id, assetId })
-          .onConflictDoNothing();
+          .onConflictDoNothing()
+          .returning({ assetId: assetReferences.assetId });
+        if (inserted.length === 0) continue;
         backfilled.push({ slug: record.slug, assetId });
       }
     }
@@ -422,7 +433,14 @@ export class AssetsService {
           .join(", ")}`,
       );
     }
-    return { recordsScanned: records.length, rowsCreated: backfilled.length, backfilled };
+    if (dangling.length > 0) {
+      this.logger.error(
+        `Dangling asset references (records naming missing assets): ${dangling
+          .map(({ slug, assetId }) => `${slug} -> ${assetId}`)
+          .join(", ")}`,
+      );
+    }
+    return { recordsScanned: records.length, rowsCreated: backfilled.length, backfilled, dangling };
   }
 
   private async rowById(id: string): Promise<AssetRow> {

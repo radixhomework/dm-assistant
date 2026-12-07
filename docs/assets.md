@@ -112,6 +112,17 @@ On every save, the application recomputes the record's reference set from its fi
 
 An asset still referenced is not deletable — the service answers 409 with the referencing records, and `asset_references.asset_id` is `ON DELETE RESTRICT` at the database level. Remove the references (or delete the records) first.
 
+## Deployment sweep
+
+The R2 deployment runs a one-off **untracked-reference sweep**: over every stored record, the references parsed from the fields are compared with the tracked rows; a bypassed reference (an export/import, a manual write) is backfilled and reported, a record naming a missing asset is reported as an error. Run it after the migrated image is up, once per instance:
+
+```bash
+docker exec -w /repo/app <app container> node dist/assets/sweep.js
+# Swept 128 records: 0 reference(s) backfilled, 0 dangling reference(s).
+```
+
+The command exits non-zero when it backfilled anything or found dangling references — check the output before considering the deployment complete. Nothing to report is the expected steady state: the save path tracks on every write.
+
 Reading views show the thumbnail and open the **scaled viewer** (original fitted to the viewport, natural-size toggle); an image whose thumbnail cannot load shows its alternative text only.
 
 ## Operator setup
