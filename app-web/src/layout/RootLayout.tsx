@@ -8,6 +8,7 @@ import {
   FileQuestion,
   LogOut,
   Menu,
+  Images,
   Search,
   Shield,
   Swords,
@@ -232,6 +233,15 @@ export function RootLayout() {
                         {gapCount}
                       </span>
                     )}
+                  </Link>
+                  <Link
+                    to="/assets"
+                    aria-label={t("nav.assets")}
+                    title={t("nav.assets")}
+                    aria-current={currentOn(pathname === "/assets")}
+                    className={iconNavClass(pathname === "/assets")}
+                  >
+                    <Images className="size-5" aria-hidden />
                   </Link>
                   <Link
                     to="/search"

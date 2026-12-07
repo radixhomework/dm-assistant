@@ -75,7 +75,8 @@
     "logout": "Se déconnecter",
     "sidebar": "Fiches",
     "calendar": "Calendrier",
-    "search": "Recherche"
+    "search": "Recherche",
+    "assets": "Images"
   },
   "assets": {
     "manager": {
@@ -104,7 +105,20 @@
       "loadError": "L'image n'a pas pu être chargée.",
       "backdrop": "Fermer la visionneuse"
     },
-    "pickImage": "Choisir une image"
+    "pickImage": "Choisir une image",
+    "folders": {
+      "panel": "Dossiers",
+      "all": "Toutes les images",
+      "uncategorized": "Non classées",
+      "new": "Nouveau dossier",
+      "rename": "Renommer",
+      "delete": "Supprimer le dossier",
+      "deleteConfirm": "Supprimer ce dossier ? Ses images sont conservées et deviennent non classées.",
+      "moveTo": "Déplacer vers"
+    },
+    "page": {
+      "intro": "Organisez la bibliothèque : dossiers, envois, suppressions."
+    }
   },
   "common": {
     "loading": "Chargement…",

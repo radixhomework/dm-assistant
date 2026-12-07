@@ -33,6 +33,8 @@ export function Dialog(props: {
   readonly title: string;
   readonly onClose: () => void;
   readonly children: React.ReactNode;
+  /** Wide layout for two-pane bodies (the asset manager's folder panel). */
+  readonly wide?: boolean;
 }) {
   const { t } = useTranslation();
   const titleId = useId();
@@ -92,7 +94,7 @@ export function Dialog(props: {
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="dialog-panel w-full max-w-md rounded-lg border border-border bg-surface shadow-2xl focus:outline-none"
+        className={`dialog-panel w-full rounded-lg border border-border bg-surface shadow-2xl focus:outline-none ${props.wide ? "max-w-3xl" : "max-w-md"}`}
       >
         <header className="flex items-center justify-between border-b border-border px-5 py-3">
           <h2 id={titleId} className="font-display text-xl font-semibold text-ink">

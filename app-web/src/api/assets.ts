@@ -14,6 +14,9 @@ export type AssetView = {
   path: string;
   thumbnailPath: string;
   referenceCount: number;
+  /** Organization folder (asset-folders capability) — metadata only:
+   * the gateway path never carries it. */
+  folder: { id: string; name: string } | null;
 };
 
 export type AssetPage = {
@@ -33,13 +36,16 @@ export function assetThumbnailUrl(id: string): string {
   return `${assetUrl(id)}/thumbnail`;
 }
 
-/** The library, newest first, paged. */
+/** The library, newest first, paged. `folder` scopes the page: a
+ * folder id, or "none" for the uncategorized assets. */
 export async function listAssets(
   page = 1,
   pageSize = 60,
+  folder?: string,
 ): Promise<AssetPage> {
+  const suffix = folder === undefined ? "" : `&folder=${encodeURIComponent(folder)}`;
   const res = await fetch(
-    `/api/assets?page=${page}&pageSize=${pageSize}`,
+    `/api/assets?page=${page}&pageSize=${pageSize}${suffix}`,
     { credentials: "same-origin" },
   );
   if (res.status === 401) throw new UnauthorizedError();
@@ -78,6 +84,9 @@ export type UploadAssetInput = {
   onProgress?: (percent: number) => void;
   /** Aborts the in-flight transfer. */
   signal?: AbortSignal;
+  /** Optional destination folder — refused before any byte moves if
+   * unknown (`folder_not_found`). */
+  folderId?: string;
 };
 
 /** Upload error payload shape: the translated code, or a bare message. */
@@ -98,9 +107,10 @@ function uploadErrorFrom(status: number, payload: UploadErrorPayload): Error {
 export function uploadAsset(input: UploadAssetInput): Promise<AssetView> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    const folderQuery = input.folderId === undefined ? "" : `?folder=${encodeURIComponent(input.folderId)}`;
     xhr.open(
       "PUT",
-      `${assetUrl(input.id)}/${encodeURIComponent(input.fileName)}`,
+      `${assetUrl(input.id)}/${encodeURIComponent(input.fileName)}${folderQuery}`,
       true,
     );
     xhr.withCredentials = true;

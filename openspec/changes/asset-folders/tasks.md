@@ -23,18 +23,18 @@ Implementation rounds — one branch per round, merged to main at round end (the
 
 ## 5. Shared manager surface (R2)
 
-- [ ] 5.1 Typed client functions in `app-web/src/api/folders.ts` (list with counts, create, rename, delete, move-asset) — unit tests for URL building and error mapping (`ApiError` codes)
-- [ ] 5.2 `AssetManager` gains the folder panel (all assets / per folder with counts / uncategorized), folder CRUD controls and per-asset move, in both dialog and page variants — component tests: filtering by folder, creating, renaming, deleting a folder keeps its assets listed as uncategorized, moving an asset updates its folder chip
-- [ ] 5.3 Upload flow per the modified spec: a completed upload lands at the top of the current view **and the manager stays open**; choosing remains an explicit activation that closes the dialog — rewrite the R2 component tests (upload keeps open, upload passes the selected folder, choosing still closes), keeping the unsaved-edits-preserved test green
+- [x] 5.1 Typed client functions in `app-web/src/api/folders.ts` (list with counts, create, rename, delete, move-asset) — unit tests for URL building and error mapping (`ApiError` codes)
+- [x] 5.2 `AssetManager` gains the folder panel (all assets / per folder with counts / uncategorized), folder CRUD controls and per-asset move, in both dialog and page variants — component tests: filtering by folder, creating, renaming, deleting a folder keeps its assets listed as uncategorized, moving an asset updates its folder chip
+- [x] 5.3 Upload flow per the modified spec: a completed upload lands at the top of the current view **and the manager stays open**; choosing remains an explicit activation that closes the dialog — rewrite the R2 component tests (upload keeps open, upload passes the selected folder, choosing still closes), keeping the unsaved-edits-preserved test green
 
 ## 6. Standalone page and header entry (R2)
 
-- [ ] 6.1 `/assets` route hosting the manager in its page variant (no choosing action), designed through the impeccable skills on the inherited theme — component tests: the page lists, uploads (folder goes to uncategorized), moves and deletes without any choosing affordance
-- [ ] 6.2 Header icon next to the existing quick links navigating to `/assets` (i18n label fr/en) — component test: the icon is rendered on every page and navigates
+- [x] 6.1 `/assets` route hosting the manager in its page variant (no choosing action), designed through the impeccable skills on the inherited theme — component tests: the page lists, uploads (folder goes to uncategorized), moves and deletes without any choosing affordance
+- [x] 6.2 Header icon next to the existing quick links navigating to `/assets` (i18n label fr/en) — component test: the icon is rendered on every page and navigates
 
 ## 7. i18n and error translations (R2)
 
-- [ ] 7.1 Every new label, empty state and error message (`folder_name_taken`, `folder_name_invalid`, `folder_not_found`) in `en.json` and `fr.json` — verify the parity test passes and a grep finds each new key in both catalogs
+- [x] 7.1 Every new label, empty state and error message (`folder_name_taken`, `folder_name_invalid`, `folder_not_found`) in `en.json` and `fr.json` — verify the parity test passes and a grep finds each new key in both catalogs
 
 ## 8. R2 acceptance
 

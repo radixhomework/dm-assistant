@@ -28,6 +28,7 @@ describe("AssetField", () => {
           path: "/api/assets/a1",
           thumbnailPath: "/api/assets/a1/thumbnail",
           referenceCount: 0,
+    folder: null,
         },
       ],
       page: 1,

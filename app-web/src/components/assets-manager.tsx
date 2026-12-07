@@ -1,5 +1,5 @@
-import { Trash2, Upload } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import {
   deleteAsset,
@@ -8,6 +8,14 @@ import {
   type AssetView,
   type ReferencingRecords,
 } from "../api/assets.js";
+import {
+  createFolder,
+  deleteFolder,
+  listFolders,
+  moveAsset,
+  renameFolder,
+  type FolderView,
+} from "../api/folders.js";
 import { ApiError } from "../api/client.js";
 import { Dialog } from "./dialog.js";
 
@@ -17,56 +25,69 @@ export type PickedAsset = { path: string; fileName: string };
 
 type UploadState = { fileName: string; percent: number };
 
+/** Which assets the library shows right now. */
+type FolderScope = { kind: "all" } | { kind: "folder"; id: string; name: string } | { kind: "none" };
+
 /**
- * The asset manager (record-asset-references capability): one dialog on
- * the library — newest first, scrollable by pages — with upload from
- * inside it. Reuse is the first gesture: activating a thumbnail chooses
- * the asset and closes; a completed upload lands at the top, already
- * chosen. The dialog writes nothing to the form or editor it was
- * opened from — unsaved edits are untouched.
+ * The shared manager surface (record-asset-references + asset-folders):
+ * a folder-panel library — all assets / per folder / uncategorized,
+ * newest first, scrollable by pages — with upload, per-asset delete and
+ * move, and folder CRUD. Uploading lands the new asset at the top of
+ * the current view and keeps the manager open: choosing (when the host
+ * offers it) is an explicit activation that closes.
  */
-export function AssetManager(props: {
-  readonly onPick: (asset: PickedAsset) => void;
-  readonly onClose: () => void;
+export function AssetManagerBody(props: {
+  readonly onPick?: (asset: PickedAsset) => void;
+  /** The upload ownership of a dialog host: closing releases it before
+   * the host unmounts the surface. */
+  readonly alive?: RefObject<boolean>;
 }) {
   const { t } = useTranslation();
   // The library: null = loading, otherwise the accumulated pages.
   const [items, setItems] = useState<AssetView[] | null>(null);
+  const [folders, setFolders] = useState<FolderView[] | null>(null);
+  const [scope, setScope] = useState<FolderScope>({ kind: "all" });
   const [loadError, setLoadError] = useState(false);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [uploadState, setUploadState] = useState<UploadState | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  // The in-use refusal message (records' titles), cleared by the next action.
   const [inUseRecords, setInUseRecords] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [folderError, setFolderError] = useState<string | null>(null);
+  const [newFolderName, setNewFolderName] = useState("");
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Upload ownership (PR review of 2026-12-06): once the manager is
-  // closed or unmounted, a still-running upload no longer resolves the
-  // pick or touches the state.
-  const aliveRef = useRef(true);
+  // closed or unmounted, a still-running upload no longer touches the
+  // state.
+  const ownAlive = useRef(true);
+  const aliveRef = props.alive ?? ownAlive;
   // StrictMode replays mount effects in development: the setup re-arms
   // the ownership so the replayed mount keeps working (PR review of
   // 2026-12-07). A real unmount leaves it false for good.
   useEffect(() => {
     aliveRef.current = true;
     return () => { aliveRef.current = false; };
-  }, []);
-  const close = useCallback(() => {
-    aliveRef.current = false;
-    props.onClose();
-  }, [props]);
+  }, [aliveRef]);
+
+  const folderParam =
+    scope.kind === "folder" ? scope.id : scope.kind === "none" ? "none" : undefined;
 
   // One page request at a time: overlapping "Load more" activations
   // could append pages out of order and break the newest-first order
   // (PR review of 2026-12-06).
   const pendingLoad = useRef(false);
   // A list response that started before the last successful deletion
-  // is stale: it would resurrect the deleted card (PR review of
-  // 2026-12-07). Each deletion bumps the generation.
-  const deletionGeneration = useRef(0);
-  // A deletion requested while a page request is in flight re-runs the
-  // first page once the request settles (PR review of 2026-12-07).
+  // or before the last scope change is stale: it would resurrect the
+  // deleted card or show the previous scope under the new one (PR
+  // review of 2026-12-07). Each of them bumps the generation.
+  const listGeneration = useRef(0);
+  // A first-page reload requested while a page request is in flight —
+  // after a deletion or a scope change — runs once the request settles
+  // (PR review of 2026-12-07).
   const refreshQueued = useRef(false);
   // The queued refresh re-enters load from its own finally: the call
   // goes through a ref to break the initializer cycle.
@@ -74,10 +95,10 @@ export function AssetManager(props: {
   const load = useCallback(async (targetPage: number): Promise<void> => {
     if (pendingLoad.current) return;
     pendingLoad.current = true;
-    const generation = deletionGeneration.current;
+    const generation = listGeneration.current;
     try {
-      const result = await listAssets(targetPage);
-      if (generation !== deletionGeneration.current) return;
+      const result = await listAssets(targetPage, 60, folderParam);
+      if (generation !== listGeneration.current) return;
       // The page counter and the list move only once the request
       // succeeded: a failure keeps the loaded pages and the failed
       // page stays retryable (PR review of 2026-12-06).
@@ -99,6 +120,14 @@ export function AssetManager(props: {
         void loadRef.current(1);
       }
     }
+  }, [folderParam]);
+
+  const refreshFolders = useCallback(async () => {
+    try {
+      setFolders(await listFolders());
+    } catch {
+      setFolders([]);
+    }
   }, []);
 
   // Keep the ref pointed at the latest load (the queued refresh uses it).
@@ -106,15 +135,26 @@ export function AssetManager(props: {
     loadRef.current = load;
   }, [load]);
 
-  // First page on mount; a dialog re-open refetches.
+  // First page on mount, and again on every scope change: the previous
+  // scope's assets make way for the loading state. A request still in
+  // flight belongs to the previous scope — its response is stale, and
+  // the new first page queues behind it.
   useEffect(() => {
-    void load(1);
+    listGeneration.current += 1;
+    setItems(null);
+    if (pendingLoad.current) refreshQueued.current = true;
+    else void load(1);
   }, [load]);
 
-  /** The accepted extensions (DM decision 4): the raster whitelist. */
+  useEffect(() => {
+    void refreshFolders();
+  }, [refreshFolders]);
+
   const ACCEPTED_EXTENSIONS = ".png,.jpg,.jpeg,.webp";
 
-  /** Uploads one file; success prepends the asset and chooses it. */
+  /** Uploads one file into the current folder. The manager stays open:
+   * the new asset lands at the top of the current view; choosing is a
+   * separate, explicit activation. */
   async function handleFile(file: File): Promise<void> {
     setInUseRecords(null);
     setUploadError(null);
@@ -125,6 +165,7 @@ export function AssetManager(props: {
         id,
         fileName: file.name,
         file,
+        folderId: scope.kind === "folder" ? scope.id : undefined,
         onProgress: (percent) => {
           if (!aliveRef.current) return;
           setUploadState((current) =>
@@ -136,10 +177,8 @@ export function AssetManager(props: {
       setItems((prev) => [created, ...(prev ?? [])]);
       setTotal((value) => value + 1);
       setUploadState(null);
-      props.onPick({ path: created.path, fileName: created.fileName });
-      close();
+      void refreshFolders();
     } catch (error) {
-      // Refusals keep the manager open with the translated reason.
       setUploadState(null);
       const apiError = error instanceof ApiError ? error : null;
       setUploadError(
@@ -158,7 +197,7 @@ export function AssetManager(props: {
     setDeletingId(asset.id);
     try {
       await deleteAsset(asset.id);
-      deletionGeneration.current += 1;
+      listGeneration.current += 1;
       // The card leaves the local list first: even if the page-1
       // refresh fails, the deleted asset is not selectable. Offset
       // pagination without a snapshot shifts the next asset into page
@@ -169,6 +208,7 @@ export function AssetManager(props: {
       if (pendingLoad.current) refreshQueued.current = true;
       else await load(1);
       setDeletingId(null);
+      void refreshFolders();
     } catch (error) {
       setDeletingId(null);
       if (error instanceof ApiError && error.code === "asset_in_use") {
@@ -183,6 +223,97 @@ export function AssetManager(props: {
     }
   }
 
+  /** Moves an asset into the chosen folder (or uncategorized). */
+  async function handleMove(asset: AssetView, folderId: string | null): Promise<void> {
+    setUploadError(null);
+    try {
+      await moveAsset(asset.id, folderId);
+      // Out of the current scope: drop the card; within it, update it.
+      setItems((prev) => {
+        const next = (prev ?? []).filter((a) => a.id !== asset.id);
+        if (scope.kind === "all") {
+          const target =
+            folderId === null
+              ? null
+              : (folders ?? []).find((folder) => folder.id === folderId) ?? null;
+          return (prev ?? []).map((a) =>
+            a.id === asset.id
+              ? { ...a, folder: target ? { id: target.id, name: target.name } : null }
+              : a,
+          );
+        }
+        if (scope.kind === "folder" && folderId === scope.id) {
+          const target = (folders ?? []).find((folder) => folder.id === folderId);
+          return (prev ?? []).map((a) =>
+            a.id === asset.id
+              ? { ...a, folder: target ? { id: target.id, name: target.name } : null }
+              : a,
+          );
+        }
+        return next;
+      });
+      void refreshFolders();
+    } catch {
+      setUploadError(t("common.error"));
+    }
+  }
+
+  async function handleCreateFolder(): Promise<void> {
+    const name = newFolderName.trim();
+    if (name === "") return;
+    setFolderError(null);
+    try {
+      const created = await createFolder(name);
+      setNewFolderName("");
+      setCreatingFolder(false);
+      await refreshFolders();
+      setScope({ kind: "folder", id: created.id, name: created.name });
+    } catch (error) {
+      const apiError = error instanceof ApiError ? error : null;
+      setFolderError(
+        apiError?.code
+          ? t(`errors.${apiError.code}`, { defaultValue: apiError.message })
+          : t("common.error"),
+      );
+    }
+  }
+
+  async function handleRenameFolder(id: string): Promise<void> {
+    const name = renameValue.trim();
+    if (name === "") return;
+    setFolderError(null);
+    try {
+      const renamed = await renameFolder(id, name);
+      setRenamingId(null);
+      await refreshFolders();
+      setScope((current) =>
+        current.kind === "folder" && current.id === id
+          ? { kind: "folder", id, name: renamed.name }
+          : current,
+      );
+    } catch (error) {
+      const apiError = error instanceof ApiError ? error : null;
+      setFolderError(
+        apiError?.code
+          ? t(`errors.${apiError.code}`, { defaultValue: apiError.message })
+          : t("common.error"),
+      );
+    }
+  }
+
+  async function handleDeleteFolder(id: string): Promise<void> {
+    if (!confirm(t("assets.folders.deleteConfirm"))) return;
+    setFolderError(null);
+    try {
+      await deleteFolder(id);
+      await refreshFolders();
+      setScope((current) =>
+        current.kind === "folder" && current.id === id ? { kind: "all" } : current,
+      );
+    } catch {
+      setFolderError(t("common.error"));
+    }
+  }
 
   const uploading = uploadState !== null;
   // The one-line status: upload progress wins, then the latest refusal
@@ -197,8 +328,112 @@ export function AssetManager(props: {
   }
 
   return (
-    <Dialog title={t("assets.manager.title")} onClose={close}>
-      <div className="flex max-h-[70vh] flex-col gap-4 overflow-y-auto">
+    <div className="flex gap-4">
+      <nav aria-label={t("assets.folders.panel")} className="flex w-40 shrink-0 flex-col gap-1">
+        <button
+          type="button"
+          onClick={() => setScope({ kind: "all" })}
+          aria-current={scope.kind === "all"}
+          className={`rounded-md px-2 py-1 text-left text-sm transition-colors duration-200 hover:bg-surface ${scope.kind === "all" ? "bg-surface font-medium text-ink" : "text-muted"}`}
+        >
+          {t("assets.folders.all")}
+        </button>
+        {(folders ?? []).map((folder) =>
+          renamingId === folder.id ? (
+            <form
+              key={folder.id}
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleRenameFolder(folder.id);
+              }}
+            >
+              <input
+                value={renameValue}
+                onChange={(event) => setRenameValue(event.target.value)}
+                onBlur={() => setRenamingId(null)}
+                autoFocus
+                aria-label={`${t("assets.folders.rename")} — ${folder.name}`}
+                className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm"
+              />
+            </form>
+          ) : (
+            <div
+              key={folder.id}
+              className={`group flex items-center justify-between gap-1 rounded-md px-2 py-1 ${scope.kind === "folder" && scope.id === folder.id ? "bg-surface" : ""}`}
+            >
+              <button
+                type="button"
+                onClick={() => setScope({ kind: "folder", id: folder.id, name: folder.name })}
+                aria-current={scope.kind === "folder" && scope.id === folder.id}
+                className={`min-w-0 flex-1 truncate text-left text-sm transition-colors duration-200 hover:text-ink ${scope.kind === "folder" && scope.id === folder.id ? "font-medium text-ink" : "text-muted"}`}
+              >
+                {folder.name}
+                <span className="text-xs"> ({folder.assetCount})</span>
+              </button>
+              <span className="flex shrink-0 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+                <button
+                  type="button"
+                  aria-label={`${t("assets.folders.rename")} — ${folder.name}`}
+                  onClick={() => {
+                    setRenamingId(folder.id);
+                    setRenameValue(folder.name);
+                  }}
+                  className="rounded p-0.5 text-muted transition-colors duration-200 hover:text-ink"
+                >
+                  <Pencil className="size-3" aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`${t("assets.folders.delete")} — ${folder.name}`}
+                  onClick={() => void handleDeleteFolder(folder.id)}
+                  className="rounded p-0.5 text-muted transition-colors duration-200 hover:text-radish"
+                >
+                  <Trash2 className="size-3" aria-hidden />
+                </button>
+              </span>
+            </div>
+          ),
+        )}
+        {creatingFolder ? (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleCreateFolder();
+            }}
+          >
+            <input
+              value={newFolderName}
+              onChange={(event) => setNewFolderName(event.target.value)}
+              onBlur={() => setCreatingFolder(false)}
+              autoFocus
+              aria-label={t("assets.folders.new")}
+              className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm"
+            />
+          </form>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setCreatingFolder(true)}
+            className="flex items-center gap-1 rounded-md px-2 py-1 text-left text-sm text-accent transition-colors duration-200 hover:underline"
+          >
+            <Plus className="size-3.5" aria-hidden />
+            {t("assets.folders.new")}
+          </button>
+        )}
+        {folderError !== null && (
+          <p className="px-2 text-xs text-radish">{folderError}</p>
+        )}
+        <button
+          type="button"
+          onClick={() => setScope({ kind: "none" })}
+          aria-current={scope.kind === "none"}
+          className={`rounded-md px-2 py-1 text-left text-sm transition-colors duration-200 hover:bg-surface ${scope.kind === "none" ? "bg-surface font-medium text-ink" : "text-muted"}`}
+        >
+          {t("assets.folders.uncategorized")}
+        </button>
+      </nav>
+
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
           <p className="min-w-0 truncate text-sm text-muted" aria-live="polite">
             {statusMessage}
@@ -243,13 +478,11 @@ export function AssetManager(props: {
               >
                 <button
                   type="button"
-                  onClick={() => {
-                    props.onPick({ path: asset.path, fileName: asset.fileName });
-                    props.onClose();
-                  }}
+                  disabled={props.onPick === undefined}
+                  onClick={() => props.onPick?.({ path: asset.path, fileName: asset.fileName })}
                   title={asset.fileName}
                   aria-label={asset.fileName}
-                  className="overflow-hidden rounded-md border border-border bg-surface transition-transform duration-200 hover:scale-[1.02]"
+                  className="overflow-hidden rounded-md border border-border bg-surface transition-transform duration-200 hover:scale-[1.02] disabled:hover:scale-100"
                 >
                   <img
                     src={asset.thumbnailPath}
@@ -265,6 +498,21 @@ export function AssetManager(props: {
                   {" · "}
                   <span>{t("assets.manager.references", { count: asset.referenceCount })}</span>
                 </p>
+                <select
+                  value={asset.folder?.id ?? ""}
+                  onChange={(event) =>
+                    void handleMove(asset, event.target.value === "" ? null : event.target.value)
+                  }
+                  aria-label={`${t("assets.folders.moveTo")} — ${asset.fileName}`}
+                  className="w-full rounded-md border border-border bg-surface px-1 py-0.5 text-xs text-ink"
+                >
+                  <option value="">{t("assets.folders.uncategorized")}</option>
+                  {(folders ?? []).map((folder) => (
+                    <option key={folder.id} value={folder.id}>
+                      {folder.name}
+                    </option>
+                  ))}
+                </select>
                 <button
                   type="button"
                   onClick={() => void handleDelete(asset)}
@@ -293,6 +541,39 @@ export function AssetManager(props: {
             {t("assets.manager.loadMore")}
           </button>
         )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The manager as a dialog, hosted by the record form and the editor:
+ * the same surface with the choosing action. Choosing (an explicit
+ * activation of a thumbnail) resolves the pick and closes; uploading
+ * never does.
+ */
+export function AssetManager(props: {
+  readonly onPick: (asset: PickedAsset) => void;
+  readonly onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  // Upload ownership (PR review of 2026-12-06): the dialog releases it
+  // as soon as it closes, before the host unmounts the surface.
+  const aliveRef = useRef(true);
+  const close = useCallback(() => {
+    aliveRef.current = false;
+    props.onClose();
+  }, [props]);
+  return (
+    <Dialog title={t("assets.manager.title")} onClose={close} wide>
+      <div className="max-h-[70vh] overflow-y-auto">
+        <AssetManagerBody
+          alive={aliveRef}
+          onPick={(picked) => {
+            props.onPick(picked);
+            props.onClose();
+          }}
+        />
       </div>
     </Dialog>
   );

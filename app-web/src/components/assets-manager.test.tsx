@@ -13,6 +13,14 @@ vi.mock("../api/assets.js", () => ({
   assetThumbnailUrl: (id: string) => `/api/assets/${id}/thumbnail`,
 }));
 
+vi.mock("../api/folders.js", () => ({
+  listFolders: vi.fn(async () => []),
+  createFolder: vi.fn(),
+  renameFolder: vi.fn(),
+  deleteFolder: vi.fn(),
+  moveAsset: vi.fn(),
+}));
+
 function asset(overrides: Partial<assetsApi.AssetView> = {}): assetsApi.AssetView {
   return {
     id: "a1",
@@ -25,6 +33,7 @@ function asset(overrides: Partial<assetsApi.AssetView> = {}): assetsApi.AssetVie
     path: "/api/assets/a1",
     thumbnailPath: "/api/assets/a1/thumbnail",
     referenceCount: 0,
+    folder: null,
     ...overrides,
   };
 }
@@ -50,7 +59,7 @@ describe("AssetManager", () => {
 
   it("lists the library newest first with file names and reference counts", async () => {
     vi.mocked(assetsApi.listAssets).mockResolvedValue({
-      items: [asset({ id: "a2", fileName: "newest.png", referenceCount: 2 }), asset({ id: "a1", fileName: "older.png" })],
+      items: [asset({ id: "a2", fileName: "newest.png", referenceCount: 2, folder: null }), asset({ id: "a1", fileName: "older.png" })],
       page: 1,
       pageSize: 60,
       total: 2,
@@ -78,7 +87,7 @@ describe("AssetManager", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("uploads, puts the new asset at the top already chosen, and closes", async () => {
+  it("uploads, puts the new asset at the top, and keeps the manager open", async () => {
     const onPick = vi.fn();
     const onClose = vi.fn();
     vi.mocked(assetsApi.uploadAsset).mockResolvedValue(asset({ id: "new", fileName: "fresh.png", path: "/api/assets/new" }));
@@ -86,9 +95,58 @@ describe("AssetManager", () => {
     fireEvent.change(await waitFor(() => screen.getByLabelText("Upload an image")), {
       target: { files: [new File(["x"], "fresh.png", { type: "image/png" })] },
     });
-    await waitFor(() => expect(onPick).toHaveBeenCalled());
+    await waitFor(() => expect(assetsApi.uploadAsset).toHaveBeenCalled());
+    // The upload is not a choice: nothing is picked, the manager stays.
+    expect(onPick).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "fresh.png" })).toBeDefined();
+    // Choosing is the explicit activation of a thumbnail.
+    fireEvent.click(screen.getByRole("button", { name: "fresh.png" }));
     expect(onPick).toHaveBeenCalledWith({ path: "/api/assets/new", fileName: "fresh.png" });
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("uploads into the selected folder", async () => {
+    const { createFolder, listFolders } = await import("../api/folders.js");
+    vi.mocked(listFolders).mockResolvedValue([
+      { id: "f1", name: "Maps", assetCount: 0 },
+    ]);
+    vi.mocked(createFolder).mockResolvedValue({ id: "f1", name: "Maps", assetCount: 0 });
+    vi.mocked(assetsApi.uploadAsset).mockResolvedValue(asset({ id: "new", fileName: "fresh.png", path: "/api/assets/new", folder: { id: "f1", name: "Maps" } }));
+    const onPick = vi.fn();
+    const onClose = vi.fn();
+    render(<AssetManager onPick={onPick} onClose={onClose} />);
+    // Create a folder and switch to it.
+    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "New folder" })));
+    const nameInput = await waitFor(() => screen.getByLabelText("New folder"));
+    fireEvent.change(nameInput, { target: { value: "Maps" } });
+    fireEvent.submit(nameInput.closest("form")!);
+    // The new folder becomes the scope; upload from inside it.
+    await waitFor(() => expect(assetsApi.listAssets).toHaveBeenCalledWith(1, 60, "f1"));
+    vi.mocked(assetsApi.listAssets).mockClear();
+    fireEvent.change(await waitFor(() => screen.getByLabelText("Upload an image")), {
+      target: { files: [new File(["x"], "fresh.png", { type: "image/png" })] },
+    });
+    await waitFor(() => expect(assetsApi.uploadAsset).toHaveBeenCalled());
+    expect(assetsApi.uploadAsset).toHaveBeenCalledWith(expect.objectContaining({ folderId: "f1" }));
+  });
+
+  it("moves an asset to a folder from the move select", async () => {
+    const { moveAsset, listFolders } = await import("../api/folders.js");
+    vi.mocked(listFolders).mockResolvedValue([{ id: "f1", name: "Maps", assetCount: 0 }]);
+    vi.mocked(moveAsset).mockResolvedValue(undefined);
+    vi.mocked(assetsApi.listAssets).mockResolvedValue({
+      items: [asset()],
+      page: 1,
+      pageSize: 60,
+      total: 1,
+    });
+    render(<AssetManager onPick={picked} onClose={() => {}} />);
+    const select = await waitFor(() =>
+      screen.getByRole("combobox", { name: "Move to folder — map.png" }),
+    );
+    fireEvent.change(select, { target: { value: "f1" } });
+    await waitFor(() => expect(moveAsset).toHaveBeenCalledWith("a1", "f1"));
   });
 
   it("keeps the unsaved edits of the form it was opened from", async () => {
@@ -181,7 +239,30 @@ describe("AssetManager", () => {
     vi.mocked(assetsApi.listAssets).mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Load more" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "older.png" })).toBeDefined());
-    expect(assetsApi.listAssets).toHaveBeenCalledWith(2);
+    expect(assetsApi.listAssets).toHaveBeenCalledWith(2, 60, undefined);
+  });
+
+  it("loads the scope opened while a page request is still in flight", async () => {
+    // Page 2 of "all" is slow. Its response belongs to the previous
+    // scope once "uncategorized" is open: it is discarded, and the new
+    // scope's first page waits for the request to settle.
+    let settle: (page: assetsApi.AssetPage) => void = () => {};
+    vi.mocked(assetsApi.listAssets)
+      .mockResolvedValueOnce({ items: [asset()], page: 1, pageSize: 60, total: 2 })
+      .mockImplementationOnce(
+        () => new Promise<assetsApi.AssetPage>((resolve) => { settle = resolve; }),
+      );
+    render(<AssetManager onPick={picked} onClose={() => {}} />);
+    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Load more" })));
+    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Uncategorized" })));
+    // The previous scope's assets leave the screen at once; the new
+    // first page is not requested before the pending one settles.
+    expect(screen.queryByRole("button", { name: "map.png" })).toBeNull();
+    expect(assetsApi.listAssets).toHaveBeenCalledTimes(2);
+    settle({ items: [asset({ id: "a2", fileName: "stale.png" })], page: 2, pageSize: 60, total: 2 });
+    await waitFor(() => expect(assetsApi.listAssets).toHaveBeenCalledWith(1, 60, "none"));
+    expect(screen.queryByRole("button", { name: "stale.png" })).toBeNull();
+    expect(screen.getByText("No image yet — upload the first one.")).toBeDefined();
   });
 
   it("refuses to delete an in-use asset, naming the records", async () => {

@@ -75,7 +75,8 @@
     "logout": "Log out",
     "sidebar": "Records",
     "calendar": "Calendar",
-    "search": "Search"
+    "search": "Search",
+    "assets": "Images"
   },
   "assets": {
     "manager": {
@@ -104,7 +105,20 @@
       "loadError": "The image could not be loaded.",
       "backdrop": "Close the image viewer"
     },
-    "pickImage": "Choose an image"
+    "pickImage": "Choose an image",
+    "folders": {
+      "panel": "Folders",
+      "all": "All images",
+      "uncategorized": "Uncategorized",
+      "new": "New folder",
+      "rename": "Rename",
+      "delete": "Delete folder",
+      "deleteConfirm": "Delete this folder? Its images are kept and become uncategorized.",
+      "moveTo": "Move to folder"
+    },
+    "page": {
+      "intro": "Organize the library: folders, uploads, deletions."
+    }
   },
   "common": {
     "loading": "Loading…",
