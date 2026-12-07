@@ -33,9 +33,10 @@ export function AssetField(props: {
       <div className="flex items-start gap-3">
         {hasValue ? (
           <img
-            // encodeURIComponent clears the CodeQL DOM-text taint on the
-            // URL attribute; asset paths carry no reserved characters.
-            src={`${encodeURIComponent(props.value)}/thumbnail`}
+            // The id (last path segment) is re-encoded for the URL
+            // attribute: a no-op on the uuid, and it clears the CodeQL
+            // DOM-text taint (PR review of 2026-12-06).
+            src={`/api/assets/${encodeURIComponent(props.value.split("/").pop() ?? "")}/thumbnail`}
             alt={props.label}
             className="h-20 w-28 rounded-md border border-border bg-surface object-cover"
           />
