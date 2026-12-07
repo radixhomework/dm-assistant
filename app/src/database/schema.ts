@@ -170,6 +170,15 @@ export const assets = pgTable("assets", {
   size: integer("size").notNull(),
   width: integer("width").notNull(),
   height: integer("height").notNull(),
+  /**
+   * Organization folder (asset-folders capability): pure metadata —
+   * the gateway path never changes, so record references survive any
+   * move. SET NULL returns the assets to uncategorized when their
+   * folder is deleted; a folder deletion never deletes assets.
+   */
+  folderId: uuid("folder_id").references(() => folders.id, {
+    onDelete: "set null",
+  }),
   /** Authoring reference — who uploaded, like entities.created_by. */
   uploadedBy: uuid("uploaded_by").references(() => users.id, {
     onDelete: "set null",
@@ -178,6 +187,19 @@ export const assets = pgTable("assets", {
     .notNull()
     .defaultNow(),
 });
+
+/**
+ * Organization folders for the asset library (asset-folders capability):
+ * flat, named, unique per instance case-insensitively. Pure grouping —
+ * the stored objects and the reference paths never depend on them.
+ */
+export const folders = pgTable("folders", {
+  id: uuid("id").primaryKey(),
+  name: text("name").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+}, (t) => [uniqueIndex("folders_name_key").on(sql`lower(${t.name})`)]);
 
 /**
  * Record → asset references (record-asset-references capability): the
