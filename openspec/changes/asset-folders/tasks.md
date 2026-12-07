@@ -18,8 +18,8 @@ Implementation rounds — one branch per round, merged to main at round end (the
 
 ## 4. Documentation and R1 acceptance (R1)
 
-- [ ] 4.1 Update `docs/assets.md` with the folder endpoints, the upload `folder` parameter, the move endpoint and the keep-assets deletion semantics — verify the documented create/move/delete examples succeed against the dev stack
-- [ ] 4.2 Update `ARCHITECTURE.md` §5 (`folders` table, `assets.folder_id`) and §6 (folder = metadata, path unchanged) — verify a grep of §6 still promises "delete = refused while referenced" and now documents the folder behaviour
+- [x] 4.1 Update `docs/assets.md` with the folder endpoints, the upload `folder` parameter, the move endpoint and the keep-assets deletion semantics — verify the documented create/move/delete examples succeed against the dev stack
+- [x] 4.2 Update `ARCHITECTURE.md` §5 (`folders` table, `assets.folder_id`) and §6 (folder = metadata, path unchanged) — verify a grep of §6 still promises "delete = refused while referenced" and now documents the folder behaviour
 
 ## 5. Shared manager surface (R2)
 
