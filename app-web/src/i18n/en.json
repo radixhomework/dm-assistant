@@ -99,7 +99,10 @@
     },
     "viewer": {
       "natural": "Natural size",
-      "fit": "Fit to screen"
+      "fit": "Fit to screen",
+      "image": "Image",
+      "loadError": "The image could not be loaded.",
+      "backdrop": "Close the image viewer"
     },
     "pickImage": "Choose an image"
   },

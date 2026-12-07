@@ -99,7 +99,10 @@
     },
     "viewer": {
       "natural": "Taille réelle",
-      "fit": "Ajuster à l'écran"
+      "fit": "Ajuster à l'écran",
+      "image": "Image",
+      "loadError": "L'image n'a pas pu être chargée.",
+      "backdrop": "Fermer la visionneuse"
     },
     "pickImage": "Choisir une image"
   },

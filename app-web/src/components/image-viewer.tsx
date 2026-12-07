@@ -20,6 +20,8 @@ export function ImageViewer(props: {
   const panelRef = useRef<HTMLDivElement>(null);
   const [natural, setNatural] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   // Focus the close button (the dialog's primary action); restore the
   // trigger's focus on close.
@@ -38,34 +40,51 @@ export function ImageViewer(props: {
     return () => document.removeEventListener("keydown", onKey);
   }, [props.onClose]);
 
+  // Tab cycles between the viewer's controls (toggle, close), wrapping
+  // at the boundaries — the same pattern as the shared Dialog, so
+  // keyboard users reach every control (PR review of 2026-12-06).
+  function onKeyDown(event: React.KeyboardEvent) {
+    if (event.key !== "Tab") return;
+    const focusables = Array.from(
+      panelRef.current?.querySelectorAll<HTMLElement>("button:not([disabled])") ?? [],
+    );
+    if (focusables.length === 0) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    const atPanel = active === panelRef.current;
+    if (event.shiftKey && (active === first || atPanel)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (active === last || atPanel)) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
   return (
-    <div
-      className="image-viewer-overlay fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/80 p-4 md:p-8"
-      onKeyDown={(event) => {
-        // Tab wraps between the two toolbar controls: the overlay is
-        // the trap (nothing behind it is reachable while open).
-        if (event.key === "Tab") event.preventDefault();
-      }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) props.onClose();
-      }}
-    >
+    <div className="image-viewer-overlay fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 p-4 md:p-8">
+      {/* The backdrop is a real button: a native, keyboard-reachable way
+       * to close (click only — it stays out of the Tab cycle). */}
+      <button
+        type="button"
+        aria-label={t("assets.viewer.backdrop")}
+        tabIndex={-1}
+        onClick={props.onClose}
+        className="absolute inset-0 cursor-default bg-black/80"
+      />
       <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
+        onKeyDown={onKeyDown}
         className={
           natural
-            ? "flex max-h-full max-w-full flex-col gap-3 overflow-auto rounded-lg focus:outline-none"
-            : "flex max-h-full max-w-full flex-col gap-3 rounded-lg focus:outline-none"
+            ? "relative z-10 flex max-h-full max-w-full flex-col gap-3 overflow-auto rounded-lg focus:outline-none"
+            : "relative z-10 flex max-h-full max-w-full flex-col gap-3 rounded-lg focus:outline-none"
         }
-        onClick={(event) => {
-          // Clicks landing on the panel's empty corners close too —
-          // only the image itself and the toolbar swallow them.
-          if (event.target === event.currentTarget) props.onClose();
-        }}
       >
         <div className="flex items-center justify-between gap-4">
           <h2
@@ -110,18 +129,40 @@ export function ImageViewer(props: {
               : "flex min-h-0 flex-1 items-center justify-center"
           }
         >
-          {!loaded && (
-            <div
-              aria-hidden
-              className="absolute flex flex-col items-center gap-2 text-white/70"
-            >
-              <ImageIcon className="size-8 animate-pulse" />
+          {failed ? (
+            <div className="flex flex-col items-center gap-2 rounded-md border border-white/25 bg-black/40 px-4 py-3 text-white">
+              <p className="text-sm">{t("assets.viewer.loadError")}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setFailed(false);
+                  setAttempt((value) => value + 1);
+                }}
+                className="rounded-md border border-white/25 px-2.5 py-1.5 text-sm transition-colors duration-200 hover:bg-white/15"
+              >
+                {t("common.retry")}
+              </button>
             </div>
+          ) : (
+            !loaded && (
+              <div
+                aria-hidden
+                className="absolute flex flex-col items-center gap-2 text-white/70"
+              >
+                <ImageIcon className="size-8 animate-pulse" />
+              </div>
+            )
           )}
+          {!failed && (
           <img
+            key={attempt}
             src={props.src}
             alt={props.alt}
             onLoad={() => setLoaded(true)}
+            onError={() => {
+              setLoaded(false);
+              setFailed(true);
+            }}
             aria-busy={!loaded}
             className={
               natural
@@ -129,6 +170,7 @@ export function ImageViewer(props: {
                 : `max-h-[82vh] max-w-full rounded-md object-contain transition-opacity duration-300 ${loaded ? "opacity-100" : "opacity-0"}`
             }
           />
+          )}
         </div>
       </div>
     </div>

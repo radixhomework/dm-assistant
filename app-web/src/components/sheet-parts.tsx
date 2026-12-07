@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ProseEditor } from "../editor/prose-editor.js";
 import { ImageViewer } from "./image-viewer.js";
@@ -22,11 +22,14 @@ import type { Entity } from "../types.js";
  */
 export function IllustrationBanner(props: { readonly record: Entity; readonly src?: string }) {
   const [viewing, setViewing] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // A new illustration resets the failure: the banner is usable again.
+  useEffect(() => setFailed(false), [props.src]);
   if (props.src === undefined || props.src === "") return null;
   const isAsset = /^\/api\/assets\/[0-9a-f-]{36}$/.test(props.src);
   return (
     <>
-      {isAsset ? (
+      {isAsset && !failed ? (
         <button
           type="button"
           onClick={() => setViewing(true)}
@@ -36,9 +39,16 @@ export function IllustrationBanner(props: { readonly record: Entity; readonly sr
           <img
             src={`${props.src}/thumbnail`}
             alt={props.record.title}
+            onError={() => setFailed(true)}
             className="max-h-64 w-full object-cover"
           />
         </button>
+      ) : isAsset ? (
+        // The failed thumbnail shows its alternative text only and
+        // opens no viewer (record-asset-references requirement).
+        <p className="mb-4 rounded-md border border-border bg-surface px-3 py-2 text-sm text-muted">
+          {props.record.title}
+        </p>
       ) : (
         <img
           src={props.src}

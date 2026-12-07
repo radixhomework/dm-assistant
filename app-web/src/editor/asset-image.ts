@@ -1,4 +1,5 @@
 import Image from "@tiptap/extension-image";
+import i18n from "../i18n/index.js";
 
 /** An asset path: the gateway form of one stored image. */
 const ASSET_PATH = /^\/api\/assets\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -33,31 +34,42 @@ export const AssetImage = Image.extend({
         dom.style.display = "inline-block";
         dom.style.cursor = "pointer";
         dom.setAttribute("role", "button");
-        dom.setAttribute("aria-label", alt);
+        // An empty alt (valid Markdown) still names the control and
+        // the viewer (PR review of 2026-12-06).
+        const name = alt !== "" ? alt : i18n.t("assets.viewer.image");
+        dom.setAttribute("aria-label", name);
         dom.tabIndex = 0;
+        let failed = false;
         img.onerror = () => {
-          // Thumbnail unavailable: the alternative text only, inert.
-          dom.textContent = alt;
+          // Thumbnail unavailable: the alternative text only — the
+          // activation listener goes with the button semantics, so the
+          // fallback is truly inert (PR review of 2026-12-06).
+          failed = true;
+          dom.textContent = name;
           dom.removeAttribute("role");
           dom.removeAttribute("tabindex");
           dom.style.cursor = "default";
+          dom.removeEventListener("click", activate);
+          dom.removeEventListener("keydown", onKey);
         };
         const activate = () => {
+          if (failed) return;
           if (editor.isEditable) return; // edit mode: clicks select the node
           dom.dispatchEvent(
             new CustomEvent(ASSET_IMAGE_OPEN, {
               bubbles: true,
-              detail: { src, alt },
+              detail: { src, alt: name },
             }),
           );
         };
-        dom.addEventListener("click", activate);
-        dom.addEventListener("keydown", (event) => {
+        const onKey = (event: KeyboardEvent) => {
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             activate();
           }
-        });
+        };
+        dom.addEventListener("click", activate);
+        dom.addEventListener("keydown", onKey);
       } else {
         img.src = src;
       }

@@ -41,14 +41,42 @@ describe("ImageViewer", () => {
 
   it("closes on Escape, backdrop click and the close button", () => {
     const onClose = vi.fn();
-    const { container } = render(<ViewerHarness onClose={onClose} />);
+    render(<ViewerHarness onClose={onClose} />);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
-    // Backdrop: the overlay element itself.
-    fireEvent.click(container.firstChild as Element);
+    // Backdrop: the dedicated full-screen button.
+    fireEvent.click(screen.getByRole("button", { name: "Close the image viewer" }));
     expect(onClose).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalledTimes(3);
+  });
+
+  it("cycles Tab between the toolbar controls instead of cancelling it", () => {
+    render(<ViewerHarness onClose={() => {}} />);
+    const toggle = screen.getByRole("button", { name: "Natural size" });
+    const close = screen.getByRole("button", { name: "Close" });
+    // Forward from the panel: focus enters the cycle at the first control.
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Tab" });
+    expect(document.activeElement).toBe(toggle);
+    // Forward from the last control wraps to the first.
+    fireEvent.keyDown(close, { key: "Tab" });
+    expect(document.activeElement).toBe(toggle);
+    // Backward from the first wraps to the last.
+    fireEvent.keyDown(toggle, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(close);
+  });
+
+  it("recovers from a failed original-image load through retry", () => {
+    render(<ViewerHarness onClose={() => {}} />);
+    const img = screen.getByAltText("The North Realm map");
+    fireEvent.error(img);
+    expect(screen.getByText("The image could not be loaded.")).toBeDefined();
+    // The retry re-mounts a fresh img element.
+    const retry = screen.getByText("Retry");
+    expect(retry.tagName).toBe("BUTTON");
+    fireEvent.click(retry);
+    expect(screen.getByAltText("The North Realm map")).toBeDefined();
+    expect(screen.queryByText("Retry")).toBeNull();
   });
 
   it("returns focus to the trigger on close", () => {
