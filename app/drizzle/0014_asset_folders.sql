@@ -4,7 +4,7 @@
 -- asset updates only this metadata and every record reference keeps
 -- resolving. Names are unique per instance case-insensitively.
 CREATE TABLE "folders" (
-	"id" uuid PRIMARY KEY NOT NULL,
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"name" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );

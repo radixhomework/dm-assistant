@@ -1,10 +1,12 @@
 import type { Response } from "express";
 import { PassThrough, Readable } from "node:stream";
 import { BadRequestException, PayloadTooLargeException } from "@nestjs/common";
+import "reflect-metadata";
 import { PATH_METADATA } from "@nestjs/common/constants";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AssetsService, OpenedAsset } from "./assets.service.js";
 import { AssetsController } from "./assets.controller.js";
+import { FoldersController } from "./folders.controller.js";
 import type { AuthedRequest } from "../auth/auth.guard.js";
 
 function makeService(): vi.Mocked<AssetsService> {
@@ -228,12 +230,12 @@ describe("AssetsController", () => {
   describe("listing", () => {
     it("defaults to the first page of the default size", async () => {
       await controller.list(undefined, undefined);
-      expect(service.list).toHaveBeenCalledWith(1, 60);
+      expect(service.list).toHaveBeenCalledWith(1, 60, undefined);
     });
 
     it("passes the page parameters through", async () => {
       await controller.list("3", "25");
-      expect(service.list).toHaveBeenCalledWith(3, 25);
+      expect(service.list).toHaveBeenCalledWith(3, 25, undefined);
     });
 
     it("refuses malformed or repeated page parameters", async () => {
@@ -246,5 +248,94 @@ describe("AssetsController", () => {
 
   it("is mounted under /api/assets", () => {
     expect(Reflect.getMetadata(PATH_METADATA, AssetsController)).toBe("api/assets");
+  });
+});
+
+/** The folder endpoints (asset-folders capability): the controller is
+ * a thin mapper — parse, delegate, wrap. The service stands in. */
+describe("folder endpoints", () => {
+  let foldersService: { create: ReturnType<typeof vi.fn>; rename: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn>; list: ReturnType<typeof vi.fn> };
+  let controller: FoldersController;
+
+  beforeEach(() => {
+    foldersService = {
+      create: vi.fn(async (name: string) => ({ id: UUID, name, assetCount: 0 })),
+      rename: vi.fn(async () => ({ id: UUID, name: "Renamed", assetCount: 2 })),
+      delete: vi.fn(async () => ({ moved: 3 })),
+      list: vi.fn(async () => [{ id: UUID, name: "Maps", assetCount: 1 }]),
+    };
+    controller = new FoldersController(foldersService as never);
+  });
+
+  it("creates a folder and wraps it", async () => {
+    const answer = await controller.create({ name: "  Maps  " });
+    expect(foldersService.create).toHaveBeenCalledWith("Maps");
+    expect(answer).toEqual({ folder: { id: UUID, name: "Maps", assetCount: 0 } });
+  });
+
+  it("lists folders", async () => {
+    await expect(controller.list()).resolves.toEqual({
+      folders: [{ id: UUID, name: "Maps", assetCount: 1 }],
+    });
+  });
+
+  it("renames a folder", async () => {
+    const answer = await controller.rename(UUID, { name: "Renamed" });
+    expect(foldersService.rename).toHaveBeenCalledWith(UUID, "Renamed");
+    expect(answer).toEqual({ folder: { id: UUID, name: "Renamed", assetCount: 2 } });
+  });
+
+  it("deletes a folder answering with the moved count", async () => {
+    await expect(controller.delete(UUID)).resolves.toEqual({ moved: 3 });
+    expect(foldersService.delete).toHaveBeenCalledWith(UUID);
+  });
+});
+
+describe("AssetsController folder routes", () => {
+  let service: vi.Mocked<AssetsService>;
+  let controller: AssetsController;
+  const request = { user: { id: "8fcf0d98-7a53-40ad-b33d-9a2743a58559" }, readableEnded: true } as unknown as AuthedRequest;
+
+  beforeEach(() => {
+    service = makeService();
+    controller = new AssetsController(service);
+  });
+
+  it("maps the upload folder query onto the upload input", async () => {
+    await controller.upload(UUID, "map.png", "10", request);
+    expect(service.upload).toHaveBeenCalledWith(expect.objectContaining({ folderId: undefined }));
+    await controller.upload(UUID, "map.png", "10", request, UUID);
+    expect(service.upload).toHaveBeenLastCalledWith(expect.objectContaining({ folderId: UUID }));
+  });
+
+  it("maps the folder listing filter", async () => {
+    await controller.list("1", "60", "none");
+    expect(service.list).toHaveBeenLastCalledWith(1, 60, "none");
+    await controller.list("1", "60", UUID);
+    expect(service.list).toHaveBeenLastCalledWith(1, 60, { id: UUID });
+    await controller.list("1", "60", undefined);
+    expect(service.list).toHaveBeenLastCalledWith(1, 60, undefined);
+  });
+
+  it("refuses a malformed folder filter and an unknown upload folder with the stable codes", async () => {
+    await expect(controller.list("1", "60", "not-a-uuid")).rejects.toMatchObject({
+      response: { statusCode: 400 },
+    });
+    await expect(controller.upload(UUID, "map.png", "10", request, "not-a-uuid")).rejects.toMatchObject({
+      response: { code: "folder_not_found" },
+    });
+  });
+
+  it("moves an asset through PATCH with the folder id or null", async () => {
+    service.move = vi.fn(async () => ({ folder: null })) as never;
+    await controller.move(UUID, { folderId: null });
+    expect(service.move).toHaveBeenCalledWith(UUID, null);
+    await controller.move(UUID, { folderId: UUID });
+    expect(service.move).toHaveBeenCalledWith(UUID, UUID);
+  });
+
+  it("exposes the folder routes under api/folders", () => {
+    const path = Reflect.getMetadata(PATH_METADATA, FoldersController);
+    expect(path).toBe("api/folders");
   });
 });

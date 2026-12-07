@@ -33,5 +33,11 @@ export const errorCodes = [
   "asset_type_unsupported",
   "asset_not_found",
   "asset_in_use",
+  // Asset folders (asset-folders capability): name uniqueness and
+  // shape, and the unknown-folder answer shared by the CRUD and the
+  // upload destination.
+  "folder_name_taken",
+  "folder_name_invalid",
+  "folder_not_found",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];

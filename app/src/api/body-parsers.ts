@@ -2,8 +2,14 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import express from "express";
 import type { NextFunction, Request, Response } from "express";
 
-/** The asset gateway owns its bodies: uploads are raw streams. */
-export function isAssetRoute(path: string): boolean {
+/**
+ * The asset gateway owns its upload bodies: the raw request stream
+ * reaches the controller untouched (zero in-memory buffering,
+ * ARCHITECTURE §6). Only the PUT upload needs this — the folder move
+ * (PATCH) is a normal JSON route.
+ */
+export function isAssetRoute(path: string, method: string): boolean {
+  if (method !== "PUT") return false;
   return path === "/api/assets" || path.startsWith("/api/assets/");
 }
 
@@ -19,7 +25,7 @@ export function registerBodyParsers(app: NestExpressApplication): void {
   const jsonParser = express.json();
   const urlencodedParser = express.urlencoded({ extended: false });
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (isAssetRoute(req.path)) {
+    if (isAssetRoute(req.path, req.method)) {
       next();
       return;
     }

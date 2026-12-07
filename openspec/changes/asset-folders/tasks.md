@@ -7,14 +7,14 @@ Implementation rounds — one branch per round, merged to main at round end (the
 
 ## 2. Folder endpoints (R1)
 
-- [ ] 2.1 Folder service + controller: `POST /api/folders`, `PATCH /api/folders/:id` (rename), `DELETE /api/folders/:id` (assets returned to uncategorized, answer carries the moved count), `GET /api/folders` (with per-folder asset counts), session auth — service tests for create/rename/delete/list, name normalization (trim + case-fold) and each refusal (`folder_name_taken`, `folder_name_invalid`, `folder_not_found`), controller specs for the statuses
-- [ ] 2.2 Add `folder_name_taken`, `folder_name_invalid`, `folder_not_found` to `errorCodes` — verify the list's unit test covers the new codes
+- [x] 2.1 Folder service + controller: `POST /api/folders`, `PATCH /api/folders/:id` (rename), `DELETE /api/folders/:id` (assets returned to uncategorized, answer carries the moved count), `GET /api/folders` (with per-folder asset counts), session auth — service tests for create/rename/delete/list, name normalization (trim + case-fold) and each refusal (`folder_name_taken`, `folder_name_invalid`, `folder_not_found`), controller specs for the statuses
+- [x] 2.2 Add `folder_name_taken`, `folder_name_invalid`, `folder_not_found` to `errorCodes` — verify the list's unit test covers the new codes
 
 ## 3. Asset listing and upload folder (R1)
 
-- [ ] 3.1 `GET /api/assets` carries `folder: { id, name } | null` per asset and accepts `?folder=<id>` and `?folder=none` — controller spec for the filter values, integration spec for the carried folder
-- [ ] 3.2 `PUT /api/assets/:id/:fileName?folder=<id>`: the folder is validated before the transfer starts (unknown id answers `folder_not_found` with no object stored) and the created row lands in the folder — controller and integration specs (valid folder, unknown folder, no parameter), plus a moved-asset spec for `PATCH /api/assets/:id` accepting `{ folderId: string | null }` and refusing a non-folder field
-- [ ] 3.3 Moving an asset never touches its references: upload → reference from a record → move → the reference row and the record's rendering path are unchanged — integration test
+- [x] 3.1 `GET /api/assets` carries `folder: { id, name } | null` per asset and accepts `?folder=<id>` and `?folder=none` — controller spec for the filter values, integration spec for the carried folder
+- [x] 3.2 `PUT /api/assets/:id/:fileName?folder=<id>`: the folder is validated before the transfer starts (unknown id answers `folder_not_found` with no object stored) and the created row lands in the folder — controller and integration specs (valid folder, unknown folder, no parameter), plus a moved-asset spec for `PATCH /api/assets/:id` accepting `{ folderId: string | null }` and refusing a non-folder field
+- [x] 3.3 Moving an asset never touches its references: upload → reference from a record → move → the reference row and the record's rendering path are unchanged — integration test
 
 ## 4. Documentation and R1 acceptance (R1)
 

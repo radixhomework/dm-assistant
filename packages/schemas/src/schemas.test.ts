@@ -8,6 +8,8 @@ import {
 import { loginSchema, wizardSchema } from "./auth.js";
 import { updateSettingsSchema } from "./settings.js";
 import { assetIdOfDestination, assetReferenceSchema } from "./templates/vocabulary.js";
+import { errorCodes } from "./error-codes.js";
+import { createFolderSchema, folderNameSchema, moveAssetSchema } from "./folders.js";
 
 describe("entity schemas", () => {
   it("accepts a valid entity creation with defaults", () => {
@@ -77,6 +79,36 @@ describe("settings schemas", () => {
     expect(updateSettingsSchema.safeParse({ distanceUnit: "miles" }).success).toBe(
       false,
     );
+  });
+});
+
+describe("error codes contract", () => {
+  it("covers the folder codes", () => {
+    for (const code of ["folder_name_taken", "folder_name_invalid", "folder_not_found"]) {
+      expect(errorCodes).toContain(code);
+    }
+  });
+
+  it("keeps every code stable-shaped and unique", () => {
+    expect(new Set(errorCodes).size).toBe(errorCodes.length);
+    for (const code of errorCodes) {
+      expect(code).toMatch(/^[a-z0-9]+(_[a-z0-9]+)*$/);
+    }
+  });
+});
+
+describe("folder schemas", () => {
+  it("trims the name and refuses an empty one", () => {
+    expect(folderNameSchema.parse("  Maps  ")).toBe("Maps");
+    expect(folderNameSchema.safeParse("   ").success).toBe(false);
+    expect(createFolderSchema.parse({ name: " Maps " })).toEqual({ name: "Maps" });
+  });
+
+  it("accepts a null folderId for a move to uncategorized", () => {
+    expect(moveAssetSchema.safeParse({ folderId: null }).success).toBe(true);
+    expect(moveAssetSchema.safeParse({ folderId: "9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b" }).success).toBe(true);
+    expect(moveAssetSchema.safeParse({ folderId: "not-a-uuid" }).success).toBe(false);
+    expect(moveAssetSchema.safeParse({}).success).toBe(false);
   });
 });
 

@@ -1,0 +1,112 @@
+import { Inject, Injectable } from "@nestjs/common";
+import { asc, eq, sql } from "drizzle-orm";
+import { isUniqueViolation } from "../database/unique-violation.js";
+import type { Db } from "../database/database.module.js";
+import { DB } from "../database/database.module.js";
+import { assets, folders } from "../database/schema.js";
+import {
+  FolderNameInvalidError,
+  FolderNameTakenError,
+  FolderNotFoundError,
+} from "./folder-errors.js";
+
+export type FolderView = {
+  id: string;
+  name: string;
+  assetCount: number;
+};
+
+/**
+ * Organization folders for the asset library (asset-folders
+ * capability): flat, named, unique per instance case-insensitively.
+ * Pure grouping — a folder deletion never deletes assets (SET NULL
+ * returns them to uncategorized), and the assets' gateway path never
+ * depends on the folder, so record references survive any move.
+ */
+@Injectable()
+export class FoldersService {
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  async create(rawName: string): Promise<FolderView> {
+    const name = normalizeName(rawName);
+    try {
+      const [row] = await this.db.insert(folders).values({ name }).returning();
+      return this.toView(row!, 0);
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new FolderNameTakenError();
+      throw error;
+    }
+  }
+
+  async rename(id: string, rawName: string): Promise<FolderView> {
+    const name = normalizeName(rawName);
+    await this.assertExists(id);
+    try {
+      const [row] = await this.db
+        .update(folders)
+        .set({ name })
+        .where(eq(folders.id, id))
+        .returning();
+      const count = await this.assetCount(id);
+      return this.toView(row!, count);
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new FolderNameTakenError();
+      throw error;
+    }
+  }
+
+  /**
+   * Deletes the folder only: its assets return to uncategorized (the
+   * SET NULL foreign key), never deleted. The answer carries how many
+   * moved.
+   */
+  async delete(id: string): Promise<{ moved: number }> {
+    await this.assertExists(id);
+    const moved = await this.assetCount(id);
+    await this.db.delete(folders).where(eq(folders.id, id));
+    return { moved };
+  }
+
+  async list(): Promise<FolderView[]> {
+    const rows = await this.db
+      .select({
+        id: folders.id,
+        name: folders.name,
+        assetCount: sql<number>`count(${assets.id})::int`,
+      })
+      .from(folders)
+      .leftJoin(assets, eq(assets.folderId, folders.id))
+      .groupBy(folders.id, folders.name, folders.createdAt)
+      .orderBy(asc(folders.name));
+    return rows.map((row) => this.toView(row, Number(row.assetCount)));
+  }
+
+  /** The existence check the upload destination and moves rely on. */
+  async assertExists(id: string): Promise<void> {
+    const [row] = await this.db
+      .select({ id: folders.id })
+      .from(folders)
+      .where(eq(folders.id, id))
+      .limit(1);
+    if (!row) throw new FolderNotFoundError();
+  }
+
+  private async assetCount(id: string): Promise<number> {
+    const rows = await this.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(assets)
+      .where(eq(assets.folderId, id));
+    return Number(rows[0]?.n ?? 0);
+  }
+
+  private toView(row: { id: string; name: string }, assetCount: number): FolderView {
+    return { id: row.id, name: row.name, assetCount };
+  }
+}
+
+/** Trim + case-fold for the uniqueness rule (unique index on lower). */
+export function normalizeName(raw: string): string {
+  const name = raw.trim();
+  if (name.length === 0 || name.length > 80) throw new FolderNameInvalidError();
+  return name;
+}

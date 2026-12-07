@@ -11,15 +11,16 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import sharp from "sharp";
-import { asc, count, desc, eq, inArray } from "drizzle-orm";
+import { asc, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Env } from "@dm/schemas";
 import type { Db } from "../database/database.module.js";
 import { DB } from "../database/database.module.js";
 import { isForeignKeyViolation } from "../database/foreign-key-violation.js";
-import { assetReferences, assets, entities } from "../database/schema.js";
+import { assetReferences, assets, entities, folders } from "../database/schema.js";
 import { ENV } from "../config/env.js";
 import { SettingsService } from "../settings/settings.service.js";
 import { parseAssetReferences } from "./asset-references.js";
+import { FoldersService } from "./folders.service.js";
 import {
   AssetIdTakenError,
   AssetInUseError,
@@ -61,7 +62,13 @@ export type AssetView = {
   path: string;
   thumbnailPath: string;
   referenceCount: number;
+  /** Organization folder (asset-folders capability) — metadata only:
+   * the gateway path never carries it. */
+  folder: { id: string; name: string } | null;
 };
+
+/** A listing scope: everything, one folder, or the uncategorized. */
+export type FolderFilter = { id: string } | "none";
 
 export type AssetPage = {
   items: AssetView[];
@@ -77,6 +84,8 @@ export type UploadInput = {
   body: Readable;
   contentLength?: number;
   userId: string;
+  /** Optional destination folder — validated before any byte moves. */
+  folderId?: string;
 };
 
 export type OpenedAsset = {
@@ -101,6 +110,8 @@ type AssetRow = {
   width: number;
   height: number;
   uploadedAt: Date | string;
+  folderId: string | null;
+  folderName: string | null;
 };
 
 type ViewRow = Omit<AssetRow, "s3Key" | "thumbnailKey">;
@@ -205,6 +216,7 @@ export class AssetsService {
     @Inject(ENV) private readonly env: Env,
     private readonly storage: StorageService,
     private readonly settings: SettingsService,
+    private readonly foldersService: FoldersService,
   ) {}
 
   /**
@@ -214,6 +226,11 @@ export class AssetsService {
    */
   async upload(input: UploadInput): Promise<AssetView> {
     const { id } = input;
+    // The destination folder is checked before anything else — before
+    // the bucket, before any byte of the upload moves.
+    if (input.folderId !== undefined) {
+      await this.foldersService.assertExists(input.folderId);
+    }
     await this.storage.ensureBucket(this.env.S3_BUCKET);
     const taken = await this.db.select({ id: assets.id }).from(assets).where(eq(assets.id, id)).limit(1);
     if (taken.length > 0) throw new AssetIdTakenError();
@@ -248,6 +265,7 @@ export class AssetsService {
           size: image.size,
           width: image.width,
           height: image.height,
+          folderId: input.folderId ?? null,
           uploadedBy: input.userId,
         })
         .onConflictDoNothing()
@@ -257,7 +275,16 @@ export class AssetsService {
         ours = false;
         throw new AssetIdTakenError();
       }
-      return this.toView(inserted[0]!, 0);
+      return this.toView(
+        {
+          ...inserted[0]!,
+          folderName:
+            input.folderId === undefined
+              ? null
+              : ((await this.folderNameOf(input.folderId)) ?? null),
+        },
+        0,
+      );
     } catch (error) {
       // Nothing of a failed upload stays behind — only its own objects.
       if (ours) await this.discard([key, thumbnailKey(id)]);
@@ -416,8 +443,17 @@ export class AssetsService {
     };
   }
 
-  async list(page: number, pageSize: number): Promise<AssetPage> {
-    const [totals] = await this.db.select({ total: count() }).from(assets);
+  async list(page: number, pageSize: number, folder?: FolderFilter): Promise<AssetPage> {
+    const folderCondition =
+      folder === undefined
+        ? undefined
+        : folder === "none"
+          ? isNull(assets.folderId)
+          : eq(assets.folderId, folder.id);
+    const [totals] = await this.db
+      .select({ total: count() })
+      .from(assets)
+      .where(folderCondition);
     const rows = await this.db
       .select({
         id: assets.id,
@@ -427,11 +463,15 @@ export class AssetsService {
         width: assets.width,
         height: assets.height,
         uploadedAt: assets.uploadedAt,
+        folderId: assets.folderId,
+        folderName: folders.name,
         referenceCount: count(assetReferences.entityId),
       })
       .from(assets)
       .leftJoin(assetReferences, eq(assetReferences.assetId, assets.id))
-      .groupBy(assets.id)
+      .leftJoin(folders, eq(assets.folderId, folders.id))
+      .where(folderCondition)
+      .groupBy(assets.id, folders.name)
       .orderBy(desc(assets.uploadedAt), desc(assets.id))
       .limit(pageSize)
       .offset((page - 1) * pageSize);
@@ -441,6 +481,25 @@ export class AssetsService {
       pageSize,
       total: Number(totals!.total),
     };
+  }
+
+  /**
+   * The folder move (asset-folders capability): the only mutable field
+   * of an asset. The gateway path and the objects are untouched — every
+   * record reference keeps resolving across the move.
+   */
+  async move(id: string, folderId: string | null): Promise<AssetView> {
+    if (folderId !== null) await this.foldersService.assertExists(folderId);
+    await this.rowById(id);
+    const [row] = await this.db
+      .update(assets)
+      .set({ folderId })
+      .where(eq(assets.id, id))
+      .returning();
+    return this.toView(
+      { ...row!, folderName: folderId === null ? null : ((await this.folderNameOf(folderId)) ?? null) },
+      (await this.referenceCountOf(id)),
+    );
   }
 
   /**
@@ -537,12 +596,32 @@ export class AssetsService {
         width: assets.width,
         height: assets.height,
         uploadedAt: assets.uploadedAt,
+        folderId: assets.folderId,
+        folderName: folders.name,
       })
       .from(assets)
+      .leftJoin(folders, eq(assets.folderId, folders.id))
       .where(eq(assets.id, id))
       .limit(1);
     if (rows.length === 0) throw new AssetNotFoundError(id);
     return rows[0]!;
+  }
+
+  private async folderNameOf(id: string): Promise<string | undefined> {
+    const [row] = await this.db
+      .select({ name: folders.name })
+      .from(folders)
+      .where(eq(folders.id, id))
+      .limit(1);
+    return row?.name;
+  }
+
+  private async referenceCountOf(id: string): Promise<number> {
+    const [row] = await this.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(assetReferences)
+      .where(eq(assetReferences.assetId, id));
+    return Number(row?.n ?? 0);
   }
 
   /** Best effort: an object that resists deletion is logged, the caller goes on. */
@@ -578,6 +657,10 @@ export class AssetsService {
       path: `/api/assets/${row.id}`,
       thumbnailPath: `/api/assets/${row.id}/thumbnail`,
       referenceCount,
+      folder:
+        row.folderId !== null && row.folderName !== null
+          ? { id: row.folderId, name: row.folderName }
+          : null,
     };
   }
 }

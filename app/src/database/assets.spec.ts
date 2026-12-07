@@ -63,6 +63,9 @@ describe("0013_assets migration", () => {
       "height",
       "uploaded_by",
       "uploaded_at",
+      // The asset-folders round appends the organization folder
+      // (ALTER TABLE lands it after the R1 columns).
+      "folder_id",
     ]);
   });
 

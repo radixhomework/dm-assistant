@@ -194,7 +194,7 @@ export const assets = pgTable("assets", {
  * the stored objects and the reference paths never depend on them.
  */
 export const folders = pgTable("folders", {
-  id: uuid("id").primaryKey(),
+  id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
