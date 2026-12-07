@@ -41,19 +41,41 @@ export function AssetManager(props: {
   const [inUseRecords, setInUseRecords] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Upload ownership (PR review of 2026-12-06): once the manager is
+  // closed or unmounted, a still-running upload no longer resolves the
+  // pick or touches the state.
+  const aliveRef = useRef(true);
+  useEffect(() => () => { aliveRef.current = false; }, []);
+  const close = useCallback(() => {
+    aliveRef.current = false;
+    props.onClose();
+  }, [props]);
 
+  // One page request at a time: overlapping "Load more" activations
+  // could append pages out of order and break the newest-first order
+  // (PR review of 2026-12-06).
+  const pendingLoad = useRef(false);
   const load = useCallback(async (targetPage: number) => {
-    if (targetPage === 1) setItems(null);
+    if (pendingLoad.current) return;
+    pendingLoad.current = true;
     try {
       const result = await listAssets(targetPage);
-      setItems((prev) =>
-        targetPage === 1 ? result.items : [...(prev ?? []), ...result.items],
-      );
+      // The page counter and the list move only once the request
+      // succeeded: a failure keeps the loaded pages and the failed
+      // page stays retryable (PR review of 2026-12-06).
+      setItems((prev) => {
+        if (targetPage === 1) return result.items;
+        const known = new Set((prev ?? []).map((item) => item.id));
+        return [...(prev ?? []), ...result.items.filter((item) => !known.has(item.id))];
+      });
       setTotal(result.total);
+      setPage(targetPage);
       setLoadError(false);
     } catch {
-      setItems([]);
+      // Loaded pages stay; the error surfaces without wiping them.
       setLoadError(true);
+    } finally {
+      pendingLoad.current = false;
     }
   }, []);
 
@@ -76,16 +98,19 @@ export function AssetManager(props: {
         id,
         fileName: file.name,
         file,
-        onProgress: (percent) =>
+        onProgress: (percent) => {
+          if (!aliveRef.current) return;
           setUploadState((current) =>
             current === null ? current : { ...current, percent },
-          ),
+          );
+        },
       });
+      if (!aliveRef.current) return;
       setItems((prev) => [created, ...(prev ?? [])]);
       setTotal((value) => value + 1);
       setUploadState(null);
       props.onPick({ path: created.path, fileName: created.fileName });
-      props.onClose();
+      close();
     } catch (error) {
       // Refusals keep the manager open with the translated reason.
       setUploadState(null);
@@ -106,8 +131,11 @@ export function AssetManager(props: {
     setDeletingId(asset.id);
     try {
       await deleteAsset(asset.id);
-      setItems((prev) => (prev ?? []).filter((a) => a.id !== asset.id));
-      setTotal((value) => value - 1);
+      // Offset pagination without a server-side snapshot: a deletion
+      // shifts the next asset into page 1, so the loaded pages reload
+      // from the current order instead of drifting past the end
+      // (PR review of 2026-12-06).
+      await load(1);
       setDeletingId(null);
     } catch (error) {
       setDeletingId(null);
@@ -127,8 +155,8 @@ export function AssetManager(props: {
   const uploading = uploadState !== null;
 
   return (
-    <Dialog title={t("assets.manager.title")} onClose={props.onClose}>
-      <div className="flex flex-col gap-4">
+    <Dialog title={t("assets.manager.title")} onClose={close}>
+      <div className="flex max-h-[70vh] flex-col gap-4 overflow-y-auto">
         <div className="flex items-center justify-between gap-3">
           <p className="min-w-0 truncate text-sm text-muted" aria-live="polite">
             {uploadState !== null
@@ -221,11 +249,9 @@ export function AssetManager(props: {
         {items !== null && items.length < total && (
           <button
             type="button"
-            onClick={() => {
-              const next = page + 1;
-              setPage(next);
-              void load(next);
-            }}
+            // The committed page advances inside load() once the
+            // request succeeded — a retry asks for the same page.
+            onClick={() => void load(page + 1)}
             className="self-center rounded-md border border-border px-3 py-1.5 text-sm text-ink transition-colors duration-200 hover:bg-surface"
           >
             {t("assets.manager.loadMore")}

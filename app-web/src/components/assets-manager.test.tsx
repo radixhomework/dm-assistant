@@ -126,12 +126,11 @@ describe("AssetManager", () => {
   });
 
   it("deletes an unused asset after confirmation and removes the card", async () => {
-    vi.mocked(assetsApi.listAssets).mockResolvedValue({
-      items: [asset()],
-      page: 1,
-      pageSize: 60,
-      total: 1,
-    });
+    // The deletion reloads the first page (offset pagination): the
+    // refetched library no longer carries the deleted asset.
+    vi.mocked(assetsApi.listAssets)
+      .mockResolvedValueOnce({ items: [asset()], page: 1, pageSize: 60, total: 1 })
+      .mockResolvedValue({ items: [], page: 1, pageSize: 60, total: 0 });
     vi.mocked(assetsApi.deleteAsset).mockResolvedValue(undefined);
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     render(<AssetManager onPick={picked} onClose={() => {}} />);
@@ -159,6 +158,30 @@ describe("AssetManager", () => {
     );
     expect(assetsApi.deleteAsset).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "map.png" })).toBeDefined();
+  });
+
+  it("keeps the loaded pages and retries the failed page", async () => {
+    vi.mocked(assetsApi.listAssets)
+      .mockResolvedValueOnce({ items: [asset()], page: 1, pageSize: 60, total: 2 })
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce({
+        items: [asset({ id: "a2", fileName: "older.png" })],
+        page: 2,
+        pageSize: 60,
+        total: 2,
+      });
+    render(<AssetManager onPick={picked} onClose={() => {}} />);
+    // Page 1 loaded; activate Load more (fails), page 1 stays.
+    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Load more" })));
+    await waitFor(() =>
+      expect(screen.getByText("The image library could not be loaded.")).toBeDefined(),
+    );
+    expect(screen.getByRole("button", { name: "map.png" })).toBeDefined();
+    // Retry: the same page (2) is requested again, not page 3.
+    vi.mocked(assetsApi.listAssets).mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "older.png" })).toBeDefined());
+    expect(assetsApi.listAssets).toHaveBeenCalledWith(2);
   });
 
   it("refuses to delete an in-use asset, naming the records", async () => {
