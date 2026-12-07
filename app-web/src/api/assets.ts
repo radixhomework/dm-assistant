@@ -17,6 +17,8 @@ export type AssetView = {
   /** Organization folder (asset-folders capability) — metadata only:
    * the gateway path never carries it. */
   folder: { id: string; name: string } | null;
+  /** The display name: the stored file name without its extension. */
+  displayName: string;
 };
 
 export type AssetPage = {

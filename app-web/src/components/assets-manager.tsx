@@ -1,4 +1,4 @@
-import { Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { Eye, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -13,11 +13,13 @@ import {
   deleteFolder,
   listFolders,
   moveAsset,
+  renameAsset,
   renameFolder,
   type FolderView,
 } from "../api/folders.js";
 import { ApiError } from "../api/client.js";
 import { Dialog } from "./dialog.js";
+import { ImageViewer } from "./image-viewer.js";
 
 /** What choosing produces: the gateway path plus the file name the
  * editor turns into the inserted image's alt text. */
@@ -26,7 +28,11 @@ export type PickedAsset = { path: string; fileName: string };
 type UploadState = { fileName: string; percent: number };
 
 /** Which assets the library shows right now. */
-type FolderScope = { kind: "all" } | { kind: "folder"; id: string; name: string } | { kind: "none" };
+type FolderScope =
+  | { kind: "tiles" }
+  | { kind: "all" }
+  | { kind: "folder"; id: string; name: string }
+  | { kind: "none" };
 
 /**
  * The shared manager surface (record-asset-references + asset-folders):
@@ -46,7 +52,9 @@ export function AssetManagerBody(props: {
   // The library: null = loading, otherwise the accumulated pages.
   const [items, setItems] = useState<AssetView[] | null>(null);
   const [folders, setFolders] = useState<FolderView[] | null>(null);
-  const [scope, setScope] = useState<FolderScope>({ kind: "all" });
+  // The manager opens on the tiles: one per folder plus the
+  // uncategorized and all-assets tiles (manager ergonomics round).
+  const [scope, setScope] = useState<FolderScope>({ kind: "tiles" });
   const [loadError, setLoadError] = useState(false);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -72,6 +80,12 @@ export function AssetManagerBody(props: {
     aliveRef.current = true;
     return () => { aliveRef.current = false; };
   }, [aliveRef]);
+
+  // The scaled viewer over a library image (without choosing it).
+  const [viewing, setViewing] = useState<{ path: string; name: string } | null>(null);
+  // The asset rename: the id being renamed and its prefilled name.
+  const [renamingAssetId, setRenamingAssetId] = useState<string | null>(null);
+  const [assetNameValue, setAssetNameValue] = useState("");
 
   const folderParam =
     scope.kind === "folder" ? scope.id : scope.kind === "none" ? "none" : undefined;
@@ -258,6 +272,32 @@ export function AssetManagerBody(props: {
     }
   }
 
+  /** Renames an asset: display metadata only — path and references
+   * untouched (manager ergonomics round). */
+  async function handleRenameAsset(asset: AssetView): Promise<void> {
+    const name = assetNameValue.trim();
+    if (name === "") return;
+    setUploadError(null);
+    try {
+      await renameAsset(asset.id, name);
+      setRenamingAssetId(null);
+      const dot = asset.fileName.lastIndexOf(".");
+      const extension = dot > 0 ? asset.fileName.slice(dot) : "";
+      const stored = name.toLowerCase().endsWith(extension.toLowerCase()) && extension !== ""
+        ? name.slice(0, name.length - extension.length) + extension
+        : name + extension;
+      setItems((prev) =>
+        (prev ?? []).map((a) =>
+          a.id === asset.id
+            ? { ...a, fileName: stored, displayName: name }
+            : a,
+        ),
+      );
+    } catch {
+      setUploadError(t("common.error"));
+    }
+  }
+
   async function handleCreateFolder(): Promise<void> {
     const name = newFolderName.trim();
     if (name === "") return;
@@ -327,8 +367,90 @@ export function AssetManagerBody(props: {
     statusMessage = t("assets.manager.inUse", { records: inUseRecords });
   }
 
+  // The tiles landing: one tile per folder plus the uncategorized and
+  // all-assets tiles; activating a tile opens its scope.
+  if (scope.kind === "tiles") {
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <button
+            type="button"
+            onClick={() => setScope({ kind: "all" })}
+            className="flex flex-col items-start gap-1 rounded-lg border border-border bg-background p-4 text-left transition-colors duration-200 hover:bg-surface"
+          >
+            <span className="font-display text-lg text-ink">{t("assets.folders.all")}</span>
+            <span className="text-sm text-muted">{t("assets.folders.tilesHint")}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setScope({ kind: "none" })}
+            className="flex flex-col items-start gap-1 rounded-lg border border-border bg-background p-4 text-left transition-colors duration-200 hover:bg-surface"
+          >
+            <span className="font-display text-lg text-ink">{t("assets.folders.uncategorized")}</span>
+            <span className="text-sm text-muted">{t("assets.folders.tilesHint")}</span>
+          </button>
+          {(folders ?? []).map((folder) => (
+            <button
+              key={folder.id}
+              type="button"
+              onClick={() => setScope({ kind: "folder", id: folder.id, name: folder.name })}
+              className="flex flex-col items-start gap-1 rounded-lg border border-border bg-background p-4 text-left transition-colors duration-200 hover:bg-surface"
+            >
+              <span className="font-display text-lg text-ink">{folder.name}</span>
+              <span className="text-sm text-muted">
+                {t("assets.manager.references", { count: folder.assetCount })}
+              </span>
+            </button>
+          ))}
+        </div>
+        <div>
+          {creatingFolder ? (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleCreateFolder();
+              }}
+            >
+              <input
+                value={newFolderName}
+                onChange={(event) => setNewFolderName(event.target.value)}
+                onBlur={() => setCreatingFolder(false)}
+                autoFocus
+                aria-label={t("assets.folders.new")}
+                className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm"
+              />
+            </form>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setCreatingFolder(true)}
+              className="flex items-center gap-1 rounded-md px-2 py-1 text-left text-sm text-accent transition-colors duration-200 hover:underline"
+            >
+              <Plus className="size-3.5" aria-hidden />
+              {t("assets.folders.new")}
+            </button>
+          )}
+          {folderError !== null && (
+            <p className="text-xs text-radish">{folderError}</p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex gap-4">
+      {/* Back to the tiles when a scope is open. */}
+      <button
+        type="button"
+        onClick={() => {
+          setScope({ kind: "tiles" });
+          void refreshFolders();
+        }}
+        className="self-start rounded-md px-1 text-sm text-accent transition-colors duration-200 hover:underline"
+      >
+        ← {t("assets.folders.tilesBack")}
+      </button>
       <nav aria-label={t("assets.folders.panel")} className="flex w-40 shrink-0 flex-col gap-1">
         <button
           type="button"
@@ -480,8 +602,8 @@ export function AssetManagerBody(props: {
                   type="button"
                   disabled={props.onPick === undefined}
                   onClick={() => props.onPick?.({ path: asset.path, fileName: asset.fileName })}
-                  title={asset.fileName}
-                  aria-label={asset.fileName}
+                  title={asset.displayName}
+                  aria-label={asset.displayName}
                   className="overflow-hidden rounded-md border border-border bg-surface transition-transform duration-200 hover:scale-[1.02] disabled:hover:scale-100"
                 >
                   <img
@@ -492,18 +614,59 @@ export function AssetManagerBody(props: {
                     className="aspect-[4/3] w-full object-cover"
                   />
                 </button>
-                <p className="truncate text-sm text-ink">{asset.fileName}</p>
+                {renamingAssetId === asset.id ? (
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void handleRenameAsset(asset);
+                    }}
+                  >
+                    <input
+                      value={assetNameValue}
+                      onChange={(event) => setAssetNameValue(event.target.value)}
+                      onBlur={() => setRenamingAssetId(null)}
+                      autoFocus
+                      aria-label={`${t("assets.manager.rename")} — ${asset.displayName}`}
+                      className="w-full rounded-md border border-border bg-surface px-1 py-0.5 text-sm"
+                    />
+                  </form>
+                ) : (
+                  <p className="truncate text-sm text-ink">{asset.displayName}</p>
+                )}
                 <p className="text-xs text-muted">
                   {t("assets.manager.dimensions", { width: asset.width, height: asset.height })}
                   {" · "}
                   <span>{t("assets.manager.references", { count: asset.referenceCount })}</span>
                 </p>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setViewing({ path: asset.path, name: asset.displayName })}
+                    aria-label={`${t("assets.manager.view")} — ${asset.displayName}`}
+                    title={t("assets.manager.view")}
+                    className="rounded-md p-1 text-muted transition-colors duration-200 hover:bg-surface hover:text-ink"
+                  >
+                    <Eye className="size-4" aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRenamingAssetId(asset.id);
+                      setAssetNameValue(asset.displayName);
+                    }}
+                    aria-label={`${t("assets.manager.rename")} — ${asset.displayName}`}
+                    title={t("assets.manager.rename")}
+                    className="rounded-md p-1 text-muted transition-colors duration-200 hover:bg-surface hover:text-ink"
+                  >
+                    <Pencil className="size-4" aria-hidden />
+                  </button>
+                </div>
                 <select
                   value={asset.folder?.id ?? ""}
                   onChange={(event) =>
                     void handleMove(asset, event.target.value === "" ? null : event.target.value)
                   }
-                  aria-label={`${t("assets.folders.moveTo")} — ${asset.fileName}`}
+                  aria-label={`${t("assets.folders.moveTo")} — ${asset.displayName}`}
                   className="w-full rounded-md border border-border bg-surface px-1 py-0.5 text-xs text-ink"
                 >
                   <option value="">{t("assets.folders.uncategorized")}</option>
@@ -516,7 +679,7 @@ export function AssetManagerBody(props: {
                 <button
                   type="button"
                   onClick={() => void handleDelete(asset)}
-                  aria-label={`${t("assets.manager.delete")} — ${asset.fileName}`}
+                  aria-label={`${t("assets.manager.delete")} — ${asset.displayName}`}
                   className="self-start rounded-md p-1.5 text-muted transition-colors duration-200 hover:bg-surface hover:text-radish"
                 >
                   <Trash2 className="size-4" aria-hidden />
@@ -540,6 +703,13 @@ export function AssetManagerBody(props: {
           >
             {t("assets.manager.loadMore")}
           </button>
+        )}
+        {viewing !== null && (
+          <ImageViewer
+            src={viewing.path}
+            alt={viewing.name}
+            onClose={() => setViewing(null)}
+          />
         )}
       </div>
     </div>
@@ -578,3 +748,4 @@ export function AssetManager(props: {
     </Dialog>
   );
 }
+

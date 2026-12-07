@@ -19,8 +19,21 @@ export type CreateFolderInput = z.infer<typeof createFolderSchema>;
 export const renameFolderSchema = z.object({ name: folderNameSchema });
 export type RenameFolderInput = z.infer<typeof renameFolderSchema>;
 
-/** A folder move: the only mutable field of an asset. */
-export const moveAssetSchema = z.object({
-  folderId: z.uuid().nullable(),
-});
+/**
+ * The mutable metadata of an asset: its folder and/or its display
+ * name (trimmed, non-empty; the stored extension is preserved
+ * server-side). At least one field must be present.
+ */
+export const moveAssetSchema = z
+  .object({
+    folderId: z.uuid().nullable().optional(),
+    fileName: z
+      .string()
+      .transform((value) => value.trim())
+      .pipe(z.string().min(1).max(120))
+      .optional(),
+  })
+  .refine((input) => input.folderId !== undefined || input.fileName !== undefined, {
+    message: "nothing to update",
+  });
 export type MoveAssetInput = z.infer<typeof moveAssetSchema>;

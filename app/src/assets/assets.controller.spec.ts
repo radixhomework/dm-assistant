@@ -326,12 +326,18 @@ describe("AssetsController folder routes", () => {
     });
   });
 
-  it("moves an asset through PATCH with the folder id or null", async () => {
+  it("moves and renames through PATCH", async () => {
     service.move = vi.fn(async () => ({ folder: null })) as never;
-    await controller.move(UUID, { folderId: null });
+    service.rename = vi.fn(async () => ({ displayName: "north keep" })) as never;
+    await controller.patch(UUID, { folderId: null });
     expect(service.move).toHaveBeenCalledWith(UUID, null);
-    await controller.move(UUID, { folderId: UUID });
+    await controller.patch(UUID, { folderId: UUID });
     expect(service.move).toHaveBeenCalledWith(UUID, UUID);
+    // The rename goes through the same route, as its own metadata write.
+    await controller.patch(UUID, { fileName: "north keep" });
+    expect(service.rename).toHaveBeenCalledWith(UUID, "north keep");
+    // Nothing to update is refused by the schema.
+    await expect(controller.patch(UUID, {})).rejects.toThrow();
   });
 
   it("exposes the folder routes under api/folders", () => {

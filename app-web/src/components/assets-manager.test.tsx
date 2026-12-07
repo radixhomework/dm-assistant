@@ -19,12 +19,15 @@ vi.mock("../api/folders.js", () => ({
   renameFolder: vi.fn(),
   deleteFolder: vi.fn(),
   moveAsset: vi.fn(),
+  renameAsset: vi.fn(),
 }));
 
 function asset(overrides: Partial<assetsApi.AssetView> = {}): assetsApi.AssetView {
+  const fileName = overrides.fileName ?? "map.png";
   return {
     id: "a1",
-    fileName: "map.png",
+    fileName,
+    displayName: fileName.replace(/\.[^.]+$/, ""),
     contentType: "image/png",
     size: 10,
     width: 100,
@@ -65,10 +68,12 @@ describe("AssetManager", () => {
       total: 2,
     });
     render(<AssetManager onPick={picked} onClose={() => {}} />);
-    const names = await waitFor(() => screen.getAllByRole("button", { name: "newest.png" }));
+    await waitFor(() => screen.getByText("All images"));
+    fireEvent.click(screen.getByText("All images"));
+    const names = await waitFor(() => screen.getAllByRole("button", { name: "newest" }));
     expect(names).toHaveLength(1);
     expect(screen.getByText("2 record(s) use this image")).toBeDefined();
-    expect(screen.getByText("older.png")).toBeDefined();
+    expect(screen.getByText("older")).toBeDefined();
   });
 
   it("chooses an asset on activation and closes", async () => {
@@ -81,7 +86,9 @@ describe("AssetManager", () => {
       total: 1,
     });
     render(<AssetManager onPick={onPick} onClose={onClose} />);
-    const thumb = await waitFor(() => screen.getByRole("button", { name: "map.png" }));
+    await waitFor(() => screen.getByText("All images"));
+    fireEvent.click(screen.getByText("All images"));
+    const thumb = await waitFor(() => screen.getByRole("button", { name: "map" }));
     fireEvent.click(thumb);
     expect(onPick).toHaveBeenCalledWith({ path: "/api/assets/a1", fileName: "map.png" });
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -92,6 +99,8 @@ describe("AssetManager", () => {
     const onClose = vi.fn();
     vi.mocked(assetsApi.uploadAsset).mockResolvedValue(asset({ id: "new", fileName: "fresh.png", path: "/api/assets/new" }));
     render(<AssetManager onPick={onPick} onClose={onClose} />);
+    await waitFor(() => screen.getByText("All images"));
+    fireEvent.click(screen.getByText("All images"));
     fireEvent.change(await waitFor(() => screen.getByLabelText("Upload an image")), {
       target: { files: [new File(["x"], "fresh.png", { type: "image/png" })] },
     });
@@ -99,9 +108,9 @@ describe("AssetManager", () => {
     // The upload is not a choice: nothing is picked, the manager stays.
     expect(onPick).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "fresh.png" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "fresh" })).toBeDefined();
     // Choosing is the explicit activation of a thumbnail.
-    fireEvent.click(screen.getByRole("button", { name: "fresh.png" }));
+    fireEvent.click(screen.getByRole("button", { name: "fresh" }));
     expect(onPick).toHaveBeenCalledWith({ path: "/api/assets/new", fileName: "fresh.png" });
     expect(onClose).toHaveBeenCalled();
   });
@@ -112,10 +121,12 @@ describe("AssetManager", () => {
       { id: "f1", name: "Maps", assetCount: 0 },
     ]);
     vi.mocked(createFolder).mockResolvedValue({ id: "f1", name: "Maps", assetCount: 0 });
-    vi.mocked(assetsApi.uploadAsset).mockResolvedValue(asset({ id: "new", fileName: "fresh.png", path: "/api/assets/new", folder: { id: "f1", name: "Maps" } }));
+    vi.mocked(assetsApi.uploadAsset).mockResolvedValue(asset({ id: "new", fileName: "fresh.png", path: "/api/assets/new", folder: { id: "f1", name: "Maps" }, displayName: "fresh" }));
     const onPick = vi.fn();
     const onClose = vi.fn();
     render(<AssetManager onPick={onPick} onClose={onClose} />);
+    await waitFor(() => screen.getByText("All images"));
+    fireEvent.click(screen.getByText("All images"));
     // Create a folder and switch to it.
     fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "New folder" })));
     const nameInput = await waitFor(() => screen.getByLabelText("New folder"));
@@ -142,8 +153,10 @@ describe("AssetManager", () => {
       total: 1,
     });
     render(<AssetManager onPick={picked} onClose={() => {}} />);
+    await waitFor(() => screen.getByText("All images"));
+    fireEvent.click(screen.getByText("All images"));
     const select = await waitFor(() =>
-      screen.getByRole("combobox", { name: "Move to folder — map.png" }),
+      screen.getByRole("combobox", { name: "Move to folder — map" }),
     );
     fireEvent.change(select, { target: { value: "f1" } });
     await waitFor(() => expect(moveAsset).toHaveBeenCalledWith("a1", "f1"));
@@ -162,7 +175,9 @@ describe("AssetManager", () => {
     render(<Harness />);
     const field = screen.getByLabelText("Unsaved field") as HTMLInputElement;
     fireEvent.change(field, { target: { value: "edited by the DM" } });
-    fireEvent.change(screen.getByLabelText("Upload an image"), {
+    // The tiles landing: open the all-assets scope first.
+    fireEvent.click(await waitFor(() => screen.getByText("All images")));
+    fireEvent.change(await waitFor(() => screen.getByLabelText("Upload an image")), {
       target: { files: [new File(["x"], "fresh.png", { type: "image/png" })] },
     });
     await waitFor(() => expect(assetsApi.uploadAsset).toHaveBeenCalled());
@@ -174,13 +189,15 @@ describe("AssetManager", () => {
       new ApiError("asset_too_large", "asset_too_large"),
     );
     render(<AssetManager onPick={picked} onClose={() => {}} />);
+    await waitFor(() => screen.getByText("All images"));
+    fireEvent.click(screen.getByText("All images"));
     fireEvent.change(await waitFor(() => screen.getByLabelText("Upload an image")), {
       target: { files: [new File(["x"], "big.png", { type: "image/png" })] },
     });
     await waitFor(() =>
       expect(screen.getByText("This file exceeds the maximum upload size.")).toBeDefined(),
     );
-    expect(screen.queryByRole("button", { name: "map.png" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "map" })).toBeNull();
   });
 
   it("deletes an unused asset after confirmation and removes the card", async () => {
@@ -192,13 +209,15 @@ describe("AssetManager", () => {
     vi.mocked(assetsApi.deleteAsset).mockResolvedValue(undefined);
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     render(<AssetManager onPick={picked} onClose={() => {}} />);
+    await waitFor(() => screen.getByText("All images"));
+    fireEvent.click(screen.getByText("All images"));
     fireEvent.click(
-      await waitFor(() => screen.getByRole("button", { name: "Delete — map.png" })),
+      await waitFor(() => screen.getByRole("button", { name: "Delete — map" })),
     );
     await waitFor(() => expect(assetsApi.deleteAsset).toHaveBeenCalledWith("a1"));
     expect(confirm).toHaveBeenCalled();
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "map.png" })).toBeNull(),
+      expect(screen.queryByRole("button", { name: "map" })).toBeNull(),
     );
   });
 
@@ -211,11 +230,85 @@ describe("AssetManager", () => {
     });
     vi.spyOn(window, "confirm").mockReturnValue(false);
     render(<AssetManager onPick={picked} onClose={() => {}} />);
+    await waitFor(() => screen.getByText("All images"));
+    fireEvent.click(screen.getByText("All images"));
     fireEvent.click(
-      await waitFor(() => screen.getByRole("button", { name: "Delete — map.png" })),
+      await waitFor(() => screen.getByRole("button", { name: "Delete — map" })),
     );
     expect(assetsApi.deleteAsset).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "map.png" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "map" })).toBeDefined();
+  });
+
+  it("opens on the folder tiles, and a tile opens its scope", async () => {
+    const { listFolders } = await import("../api/folders.js");
+    vi.mocked(listFolders).mockResolvedValue([{ id: "f1", name: "Maps", assetCount: 1 }]);
+    vi.mocked(assetsApi.listAssets).mockResolvedValue({
+      items: [asset({ folder: { id: "f1", name: "Maps" } })],
+      page: 1,
+      pageSize: 60,
+      total: 1,
+    });
+    render(<AssetManager onPick={picked} onClose={() => {}} />);
+    // Tiles landing: the folder tile with its count, no grid yet.
+    await waitFor(() => screen.getByText("Maps"));
+    expect(screen.queryByRole("button", { name: "map" })).toBeNull();
+    // The tile opens the folder's grid.
+    fireEvent.click(screen.getByText("Maps"));
+    await waitFor(() => expect(assetsApi.listAssets).toHaveBeenCalledWith(1, 60, "f1"));
+    expect(screen.getByRole("button", { name: "map" })).toBeDefined();
+    // Back returns to the tiles.
+    fireEvent.click(screen.getByText("← Folders"));
+    await waitFor(() => expect(screen.getByText("All images")).toBeDefined());
+  });
+
+  it("views an image without choosing it or closing the manager", async () => {
+    const onPick = vi.fn();
+    const onClose = vi.fn();
+    vi.mocked(assetsApi.listAssets).mockResolvedValue({
+      items: [asset()],
+      page: 1,
+      pageSize: 60,
+      total: 1,
+    });
+    render(<AssetManager onPick={onPick} onClose={onClose} />);
+    fireEvent.click(await waitFor(() => screen.getByText("All images")));
+    // The grid (mounted load or the click's own) — wait for the card.
+    await waitFor(() => screen.getByRole("button", { name: "map" }));
+    fireEvent.click(
+      await waitFor(() => screen.getByRole("button", { name: "View — map" })),
+    );
+    const viewer = await waitFor(() => screen.getByRole("dialog", { name: "map" }));
+    expect(viewer).toBeDefined();
+    expect(onPick).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    // Closing the viewer returns to the open manager.
+    fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "map" })).toBeNull());
+    expect(screen.getByRole("button", { name: "map" })).toBeDefined();
+  });
+
+  it("renames an image and shows the name without extension", async () => {
+    const { renameAsset, listFolders } = await import("../api/folders.js");
+    vi.mocked(listFolders).mockResolvedValue([]);
+    vi.mocked(renameAsset).mockResolvedValue();
+    vi.mocked(assetsApi.listAssets).mockResolvedValue({
+      items: [asset()],
+      page: 1,
+      pageSize: 60,
+      total: 1,
+    });
+    render(<AssetManager onPick={picked} onClose={() => {}} />);
+    fireEvent.click(await waitFor(() => screen.getByText("All images")));
+    // The card shows the display name: no extension.
+    await waitFor(() => expect(screen.getByText("map")).toBeDefined());
+    expect(screen.queryByText("map.png")).toBeNull();
+    // The pencil prefills without the extension; renaming updates the card.
+    fireEvent.click(screen.getByRole("button", { name: "Rename image — map" }));
+    const input = await waitFor(() => screen.getByDisplayValue("map"));
+    fireEvent.change(input, { target: { value: "north keep" } });
+    fireEvent.submit(input.closest("form")!);
+    await waitFor(() => expect(renameAsset).toHaveBeenCalledWith("a1", "north keep"));
+    await waitFor(() => expect(screen.getByText("north keep")).toBeDefined());
   });
 
   it("keeps the loaded pages and retries the failed page", async () => {
@@ -229,16 +322,19 @@ describe("AssetManager", () => {
         total: 2,
       });
     render(<AssetManager onPick={picked} onClose={() => {}} />);
+    // The tiles landing: open the all-assets scope first (its grid is
+    // the mounted load's, no request of its own).
+    fireEvent.click(await waitFor(() => screen.getByText("All images")));
     // Page 1 loaded; activate Load more (fails), page 1 stays.
     fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Load more" })));
     await waitFor(() =>
       expect(screen.getByText("The image library could not be loaded.")).toBeDefined(),
     );
-    expect(screen.getByRole("button", { name: "map.png" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "map" })).toBeDefined();
     // Retry: the same page (2) is requested again, not page 3.
     vi.mocked(assetsApi.listAssets).mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Load more" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "older.png" })).toBeDefined());
+    await waitFor(() => expect(screen.getByRole("button", { name: "older" })).toBeDefined());
     expect(assetsApi.listAssets).toHaveBeenCalledWith(2, 60, undefined);
   });
 
@@ -253,15 +349,16 @@ describe("AssetManager", () => {
         () => new Promise<assetsApi.AssetPage>((resolve) => { settle = resolve; }),
       );
     render(<AssetManager onPick={picked} onClose={() => {}} />);
+    fireEvent.click(await waitFor(() => screen.getByText("All images")));
     fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Load more" })));
     fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Uncategorized" })));
     // The previous scope's assets leave the screen at once; the new
     // first page is not requested before the pending one settles.
-    expect(screen.queryByRole("button", { name: "map.png" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "map" })).toBeNull();
     expect(assetsApi.listAssets).toHaveBeenCalledTimes(2);
     settle({ items: [asset({ id: "a2", fileName: "stale.png" })], page: 2, pageSize: 60, total: 2 });
     await waitFor(() => expect(assetsApi.listAssets).toHaveBeenCalledWith(1, 60, "none"));
-    expect(screen.queryByRole("button", { name: "stale.png" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "stale" })).toBeNull();
     expect(screen.getByText("No image yet — upload the first one.")).toBeDefined();
   });
 
@@ -278,12 +375,14 @@ describe("AssetManager", () => {
     vi.mocked(assetsApi.deleteAsset).mockRejectedValue(refusal);
     vi.spyOn(window, "confirm").mockReturnValue(true);
     render(<AssetManager onPick={picked} onClose={() => {}} />);
+    await waitFor(() => screen.getByText("All images"));
+    fireEvent.click(screen.getByText("All images"));
     fireEvent.click(
-      await waitFor(() => screen.getByRole("button", { name: "Delete — map.png" })),
+      await waitFor(() => screen.getByRole("button", { name: "Delete — map" })),
     );
     await waitFor(() =>
       expect(screen.getByText("This image is used by: The North Realm")).toBeDefined(),
     );
-    expect(screen.getByRole("button", { name: "map.png" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "map" })).toBeDefined();
   });
 });

@@ -29,6 +29,7 @@ describe("AssetField", () => {
           thumbnailPath: "/api/assets/a1/thumbnail",
           referenceCount: 0,
     folder: null,
+    displayName: "map",
         },
       ],
       page: 1,
@@ -49,7 +50,9 @@ describe("AssetField", () => {
     const onChange = vi.fn();
     render(<AssetField label="Illustration" value="" onChange={onChange} />);
     fireEvent.click(screen.getByRole("button", { name: "Choose an image" }));
-    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "map.png" })));
+    // The manager opens on the tiles; open the all-assets scope.
+    fireEvent.click(await waitFor(() => screen.getByText("All images")));
+    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "map" })));
     expect(onChange).toHaveBeenCalledWith("/api/assets/a1");
   });
 
@@ -59,7 +62,8 @@ describe("AssetField", () => {
       <AssetField label="Illustration" value="/api/assets/a1" onChange={onChange} />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Replace" }));
-    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "map.png" })));
+    fireEvent.click(await waitFor(() => screen.getByText("All images")));
+    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "map" })));
     expect(onChange).toHaveBeenCalledWith("/api/assets/a1");
   });
 

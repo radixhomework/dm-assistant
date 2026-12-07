@@ -91,7 +91,9 @@
       "references": "{{count}} record(s) use this image",
       "chosen": "Chosen",
       "loadError": "The image library could not be loaded.",
-      "loadMore": "Load more"
+      "loadMore": "Load more",
+      "view": "View",
+      "rename": "Rename image"
     },
     "field": {
       "choose": "Choose an image",
@@ -114,7 +116,9 @@
       "rename": "Rename",
       "delete": "Delete folder",
       "deleteConfirm": "Delete this folder? Its images are kept and become uncategorized.",
-      "moveTo": "Move to folder"
+      "moveTo": "Move to folder",
+      "tilesBack": "Folders",
+      "tilesHint": "Open"
     },
     "page": {
       "intro": "Organize the library: folders, uploads, deletions."

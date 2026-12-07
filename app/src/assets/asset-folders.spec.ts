@@ -132,6 +132,31 @@ describe("asset folders (service)", () => {
     expect(rows[0]?.folderId).toBeNull();
   });
 
+  it("renames an image keeping path, references and stored extension", async () => {
+    await seedAsset(ASSET_A, null);
+    await entitiesService.create({
+      slug: "renamed-place",
+      type: "places",
+      perimeter: "world" as const,
+      title: "Renamed Place",
+      fields: { illustration: `/api/assets/${ASSET_A}` },
+    });
+    const renamed = await assetsService.rename(ASSET_A, "north keep");
+    expect(renamed.fileName).toBe("north keep.png");
+    expect(renamed.displayName).toBe("north keep");
+    expect(renamed.path).toBe(`/api/assets/${ASSET_A}`);
+    // The reference survives untouched.
+    const refs = await testDb
+      .select({ assetId: assetReferences.assetId })
+      .from(assetReferences);
+    expect(refs).toEqual([{ assetId: ASSET_A }]);
+    // A name already carrying the extension is stored as-is.
+    const again = await assetsService.rename(ASSET_A, "north keep.png");
+    expect(again.fileName).toBe("north keep.png");
+    // An empty display name is refused.
+    await expect(assetsService.rename(ASSET_A, "   ")).rejects.toThrow();
+  });
+
   it("refuses a move naming an unknown folder or asset", async () => {
     await seedAsset(ASSET_A, null);
     await expect(

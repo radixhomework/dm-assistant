@@ -182,11 +182,20 @@ export class AssetsController {
     return this.assets.list(parsePage(page), parsePageSize(pageSize), parseFolderFilter(folder));
   }
 
-  /** The folder move: the only mutable field of an asset. */
+  /** The mutable metadata of an asset: its folder and/or its display
+   * name (the manager ergonomics round). */
   @Patch(":id")
-  async move(@Param("id") id: string, @Body() body: MoveAssetInput) {
+  async patch(@Param("id") id: string, @Body() body: MoveAssetInput) {
     const input = moveAssetSchema.parse(body);
-    return { asset: await this.assets.move(parseAssetId(id), input.folderId) };
+    const assetId = parseAssetId(id);
+    let asset;
+    if (input.folderId !== undefined) {
+      asset = await this.assets.move(assetId, input.folderId);
+    }
+    if (input.fileName !== undefined) {
+      asset = await this.assets.rename(assetId, input.fileName);
+    }
+    return { asset };
   }
 
   @Get(":id")

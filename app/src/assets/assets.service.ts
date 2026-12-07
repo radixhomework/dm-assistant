@@ -22,6 +22,7 @@ import { SettingsService } from "../settings/settings.service.js";
 import { parseAssetReferences } from "./asset-references.js";
 import { FoldersService } from "./folders.service.js";
 import {
+  AssetIdInvalidError,
   AssetIdTakenError,
   AssetInUseError,
   AssetNotFoundError,
@@ -65,6 +66,9 @@ export type AssetView = {
   /** Organization folder (asset-folders capability) — metadata only:
    * the gateway path never carries it. */
   folder: { id: string; name: string } | null;
+  /** The display name: the stored file name without its extension
+   * (the extension stays on the stored name for downloads). */
+  displayName: string;
 };
 
 /** A listing scope: everything, one folder, or the uncategorized. */
@@ -503,6 +507,35 @@ export class AssetsService {
   }
 
   /**
+   * The display rename (manager ergonomics round): only the display
+   * name changes — the gateway path, the objects and the references
+   * keep working untouched. The stored name keeps the file's
+   * extension (downloads name themselves after it); a display name
+   * typed without the extension gets it back on the stored name.
+   */
+  async rename(id: string, displayName: string): Promise<AssetView> {
+    const row = await this.rowById(id);
+    const trimmed = displayName.trim();
+    if (trimmed === "") throw new AssetIdInvalidError();
+    const stored = row.fileName;
+    const dot = stored.lastIndexOf(".");
+    const extension = dot > 0 ? stored.slice(dot) : "";
+    const nextName =
+      trimmed.toLowerCase().endsWith(extension.toLowerCase()) && extension !== ""
+        ? trimmed.slice(0, trimmed.length - extension.length) + extension
+        : trimmed + extension;
+    const [updated] = await this.db
+      .update(assets)
+      .set({ fileName: nextName })
+      .where(eq(assets.id, id))
+      .returning();
+    return this.toView(
+      { ...updated!, folderName: updated!.folderId === null ? null : ((await this.folderNameOf(updated!.folderId)) ?? null) },
+      await this.referenceCountOf(id),
+    );
+  }
+
+  /**
    * The in-use guard lives here for the useful answer (the records)
    * and in the database for the guarantee (RESTRICT).
    */
@@ -661,6 +694,7 @@ export class AssetsService {
         row.folderId !== null && row.folderName !== null
           ? { id: row.folderId, name: row.folderName }
           : null,
+      displayName: row.fileName.replace(/\.[^.]+$/, ""),
     };
   }
 }

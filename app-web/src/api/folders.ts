@@ -71,3 +71,15 @@ export async function moveAsset(id: string, folderId: string | null): Promise<vo
   });
   if (!res.ok) throw await folderError(res);
 }
+
+/** Renames an asset (display name; the stored extension is kept
+ * server-side, the path never changes). */
+export async function renameAsset(id: string, name: string): Promise<void> {
+  const res = await fetch(`/api/assets/${id}`, {
+    method: "PATCH",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fileName: name }),
+  });
+  if (!res.ok) throw await folderError(res);
+}

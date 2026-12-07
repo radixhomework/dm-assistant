@@ -4,6 +4,35 @@ Lets the DM organize uploaded images into flat folders, from a standalone asset 
 
 ## ADDED Requirements
 
+### Requirement: Folder tiles landing
+The manager (dialog and page) SHALL open on a tiles view of the organization: one tile per folder (name and asset count), a tile for the uncategorized assets, and a tile for all assets. Activating a tile SHALL open that scope's asset grid; a back control SHALL return to the tiles. The folder panel stays available for direct scope switches.
+
+#### Scenario: Opening the manager shows the tiles
+- **WHEN** the DM opens the asset manager
+- **THEN** the folder tiles are shown, one per folder with its count, plus the uncategorized and all-assets tiles
+
+#### Scenario: A tile opens its folder
+- **WHEN** the DM activates the tile "Maps"
+- **THEN** the grid lists the assets of "Maps" and a back control returns to the tiles
+
+### Requirement: Viewing images from the manager
+The manager SHALL let the DM open an image of the library in the scaled viewer (the original bytes fitted to the viewport, natural-size toggle), from the dialog and from the page, without choosing the asset for a field. A failed thumbnail SHALL keep the image non-viewable, as in reading views.
+
+#### Scenario: Viewing an image from the library
+- **WHEN** the DM activates the view action of a listed image
+- **THEN** the viewer opens with the original, without closing the manager and without changing any field's draft
+
+### Requirement: Renaming an image
+The application SHALL let the DM rename a listed image. A rename SHALL change only the display name — the gateway path, the objects and the references keep working untouched. The stored name keeps the file's extension for downloads; the displayed name SHALL omit it. Renaming to an empty display name SHALL be refused.
+
+#### Scenario: Renaming an image keeps its references
+- **WHEN** a record references asset A and the DM renames asset A from "map.png" to "north keep"
+- **THEN** the library lists it as "north keep", the reference count is unchanged, and the record sheet still displays the image
+
+#### Scenario: Displayed names carry no extension
+- **WHEN** an image was uploaded as "north-realm-map.png"
+- **THEN** the library lists it as "north-realm-map"
+
 ### Requirement: Folder management
 The application SHALL let every authenticated account create, rename and delete folders from the asset manager (dialog and standalone page alike). Folder names SHALL be trimmed and unique per instance, case-insensitively; a duplicate or empty name SHALL be refused with a stable error code. Deleting a folder SHALL NOT delete its assets — its contents become uncategorized.
 

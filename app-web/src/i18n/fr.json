@@ -91,7 +91,9 @@
       "references": "{{count}} fiche(s) utilisent cette image",
       "chosen": "Choisie",
       "loadError": "La bibliothèque d'images n'a pas pu être chargée.",
-      "loadMore": "Charger plus"
+      "loadMore": "Charger plus",
+      "view": "Voir",
+      "rename": "Renommer l'image"
     },
     "field": {
       "choose": "Choisir une image",
@@ -114,7 +116,9 @@
       "rename": "Renommer",
       "delete": "Supprimer le dossier",
       "deleteConfirm": "Supprimer ce dossier ? Ses images sont conservées et deviennent non classées.",
-      "moveTo": "Déplacer vers"
+      "moveTo": "Déplacer vers",
+      "tilesBack": "Dossiers",
+      "tilesHint": "Ouvrir"
     },
     "page": {
       "intro": "Organisez la bibliothèque : dossiers, envois, suppressions."

@@ -40,3 +40,12 @@ Implementation rounds — one branch per round, merged to main at round end (the
 
 - [x] 8.1 Through the PWA on the dev stack: create "Maps" from the header page, upload a map into it, move one older asset in, open a Place record and verify its existing illustration still renders after the move, upload from the Illustration manager and verify the dialog stays open until an explicit choice — automated where the harness allows, manual checklist otherwise
 - [x] 8.2 Run the full round-trip suite and the i18n parity test on the finished round — verify both pass
+
+## 9. Manager ergonomics round (R3, on this branch)
+
+- [x] 9.1 `PATCH /api/assets/:id` accepts the display rename `{ fileName }` (trimmed, non-empty, extension preserved on the stored name; path, objects and references untouched) — service tests: rename keeps the path and references, refuses empty, preserves the stored extension; the folders branch also ports the sweep reporting fixes of the PR13 review (RETURNING backfill counts, dangling ids reported)
+- [x] 9.2 Tiles landing view in `AssetManagerBody`: folder tiles with counts, uncategorized tile, all-assets tile, back control — component tests: tiles shown on open, a tile opens its scope, back returns
+- [x] 9.3 View action per asset opening the scaled viewer from the manager (dialog and page), without choosing or closing — component tests: the viewer opens with the original path, the manager stays open, no pick happens
+- [x] 9.4 Rename action per asset (prefilled without extension, stored extension preserved) — component tests: renaming updates the displayed name, an empty name is refused
+- [x] 9.5 Displayed names carry no extension anywhere in the manager — component test on the upload flow (the card shows "fresh", not "fresh.png")
+- [x] 9.6 Port the PR13 review manager fixes into the tiles UI (failed-page retry, concurrent-load guard, delete reloads page 1, bounded scroll height, upload ownership)

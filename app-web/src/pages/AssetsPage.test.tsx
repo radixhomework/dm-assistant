@@ -22,9 +22,11 @@ vi.mock("../api/folders.js", () => ({
 }));
 
 function asset(overrides: Partial<assetsApi.AssetView> = {}): assetsApi.AssetView {
+  const fileName = overrides.fileName ?? "map.png";
   return {
     id: "a1",
-    fileName: "map.png",
+    fileName,
+    displayName: fileName.replace(/\.[^.]+$/, ""),
     contentType: "image/png",
     size: 1,
     width: 10,
@@ -51,7 +53,9 @@ describe("AssetsPage (standalone manager)", () => {
 
   it("lists the library with the folder panel", async () => {
     render(<AssetsPage />);
-    expect(await waitFor(() => screen.getByRole("button", { name: "map.png" }))).toBeDefined();
+    await waitFor(() => screen.getByText("All images"));
+    fireEvent.click(screen.getByText("All images"));
+    expect(await waitFor(() => screen.getByRole("button", { name: "map" }))).toBeDefined();
     expect(screen.getByRole("navigation", { name: "Folders" })).toBeDefined();
     expect(screen.getByRole("button", { name: "All images" })).toBeDefined();
     expect(screen.getByRole("button", { name: "Uncategorized" })).toBeDefined();
@@ -59,15 +63,19 @@ describe("AssetsPage (standalone manager)", () => {
 
   it("offers no choosing affordance: thumbnails are not activatable", async () => {
     render(<AssetsPage />);
+    await waitFor(() => screen.getByText("All images"));
+    fireEvent.click(screen.getByText("All images"));
     // A disabled button leaves the accessibility tree; the title
     // attribute still finds it.
-    const thumb = (await waitFor(() => screen.getByTitle("map.png"))) as HTMLButtonElement;
+    const thumb = (await waitFor(() => screen.getByTitle("map"))) as HTMLButtonElement;
     expect(thumb.disabled).toBe(true);
   });
 
   it("uploads land in uncategorized from the page", async () => {
     vi.mocked(assetsApi.uploadAsset).mockResolvedValue(asset({ id: "new", folder: null }));
     render(<AssetsPage />);
+    await waitFor(() => screen.getByText("All images"));
+    fireEvent.click(screen.getByText("All images"));
     fireEvent.change(await waitFor(() => screen.getByLabelText("Upload an image")), {
       target: { files: [new File(["x"], "fresh.png", { type: "image/png" })] },
     });
@@ -83,8 +91,10 @@ describe("AssetsPage (standalone manager)", () => {
     ]);
     vi.mocked(foldersApi.moveAsset).mockResolvedValue();
     render(<AssetsPage />);
+    await waitFor(() => screen.getByText("All images"));
+    fireEvent.click(screen.getByText("All images"));
     const select = await waitFor(() =>
-      screen.getByRole("combobox", { name: "Move to folder — map.png" }),
+      screen.getByRole("combobox", { name: "Move to folder — map" }),
     );
     fireEvent.change(select, { target: { value: "f1" } });
     await waitFor(() => expect(foldersApi.moveAsset).toHaveBeenCalledWith("a1", "f1"));
@@ -99,12 +109,14 @@ describe("AssetsPage (standalone manager)", () => {
     vi.mocked(assetsApi.deleteAsset).mockResolvedValue();
     vi.spyOn(window, "confirm").mockReturnValue(true);
     render(<AssetsPage />);
+    await waitFor(() => screen.getByText("All images"));
+    fireEvent.click(screen.getByText("All images"));
     fireEvent.click(
-      await waitFor(() => screen.getByRole("button", { name: "Delete — map.png" })),
+      await waitFor(() => screen.getByRole("button", { name: "Delete — map" })),
     );
     await waitFor(() => expect(assetsApi.deleteAsset).toHaveBeenCalledWith("a1"));
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "map.png" })).toBeNull(),
+      expect(screen.queryByRole("button", { name: "map" })).toBeNull(),
     );
   });
 });
