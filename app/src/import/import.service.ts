@@ -19,7 +19,10 @@ import { DB } from "../database/database.module.js";
 import { isUniqueViolation } from "../database/unique-violation.js";
 import { catalogSources, entities, mentions, relationships } from "../database/schema.js";
 import { buildSearchVector, extractSearchableText } from "../search/search-index.js";
-import { parseMentionSlugs } from "../entities/entities.service.js";
+import {
+  parseMentionSlugs,
+  writeAssetReferences,
+} from "../entities/entities.service.js";
 import { CatalogSourcesService } from "../catalog-sources/sources.service.js";
 import type { SourceView } from "../catalog-sources/sources.service.js";
 import { SettingsService } from "../settings/settings.service.js";
@@ -341,6 +344,10 @@ export class ImportService {
         })
         .returning();
       await this.replaceMentions(tx, row.id, fields);
+      // The reference set follows the written fields, like mentions —
+      // the import path and the save path stay equally truthful
+      // (PR review of 2026-12-06).
+      await writeAssetReferences(tx, row.id, fields);
     } catch (error) {
       if (isUniqueViolation(error)) {
         // A record created between preview and confirm holds the slug.
@@ -387,6 +394,10 @@ export class ImportService {
       })
       .where(eq(entities.id, existingId));
     await this.replaceMentions(tx, existingId, fields);
+    // Source-derived fields are overwritten, DM-authored ones kept:
+    // the set is recomputed from the merged fields so an overwritten
+    // description releases its assets (PR review of 2026-12-06).
+    await writeAssetReferences(tx, existingId, fields);
   }
 
   /**

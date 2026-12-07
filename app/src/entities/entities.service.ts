@@ -285,35 +285,13 @@ export class EntitiesService {
    * a record is exactly what its fields reference — asset-typed field
    * values and image destinations in prose — parsed on every fields
    * write, delete-then-insert like mentions, in the same transaction.
-   * The existence check runs first so an unknown id refuses the save
-   * with `asset_not_found` and the transaction rollback leaves the
-   * stored record unchanged (the FK RESTRICT is the backstop).
    */
   private async replaceAssetReferences(
     tx: Tx,
     entityId: string,
     fields: Record<string, unknown>,
   ): Promise<void> {
-    const { assetIds } = parseAssetReferences(fields);
-    if (assetIds.length > 0) {
-      const known = await tx
-        .select({ id: assets.id })
-        .from(assets)
-        .where(inArray(assets.id, assetIds));
-      const knownIds = new Set(known.map((row) => row.id));
-      if (assetIds.some((id) => !knownIds.has(id))) {
-        throw new BadRequestException({
-          code: "asset_not_found",
-          message: "asset_not_found",
-        });
-      }
-    }
-    await tx.delete(assetReferences).where(eq(assetReferences.entityId, entityId));
-    if (assetIds.length > 0) {
-      await tx
-        .insert(assetReferences)
-        .values(assetIds.map((assetId) => ({ entityId, assetId })));
-    }
+    await writeAssetReferences(tx, entityId, fields);
   }
 
   /**
@@ -551,6 +529,43 @@ function childKindOf(type: string): "campaign" | "chapter" | null {
   if (type === "campaign") return "campaign";
   if (type === "chapter") return "chapter";
   return null;
+}
+
+/**
+ * Replace-all (assets change, decision 7): the asset reference set of
+ * a record is exactly what its fields reference — delete-then-insert in
+ * the caller's transaction. The existence check runs first so an
+ * unknown id refuses with `asset_not_found` and the rollback leaves the
+ * stored record unchanged (the FK RESTRICT is the backstop). Shared by
+ * the record save path and the catalog import writer, which replaces
+ * the descriptions and mentions of an imported record and must keep the
+ * reference set exactly as truthful.
+ */
+export async function writeAssetReferences(
+  tx: Tx,
+  entityId: string,
+  fields: Record<string, unknown>,
+): Promise<void> {
+  const { assetIds } = parseAssetReferences(fields);
+  if (assetIds.length > 0) {
+    const known = await tx
+      .select({ id: assets.id })
+      .from(assets)
+      .where(inArray(assets.id, assetIds));
+    const knownIds = new Set(known.map((row) => row.id));
+    if (assetIds.some((id) => !knownIds.has(id))) {
+      throw new BadRequestException({
+        code: "asset_not_found",
+        message: "asset_not_found",
+      });
+    }
+  }
+  await tx.delete(assetReferences).where(eq(assetReferences.entityId, entityId));
+  if (assetIds.length > 0) {
+    await tx
+      .insert(assetReferences)
+      .values(assetIds.map((assetId) => ({ entityId, assetId })));
+  }
 }
 
 /**

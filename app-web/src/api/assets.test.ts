@@ -175,7 +175,7 @@ describe("uploadAsset", () => {
     expect(xhr.body).toBe(file);
   });
 
-  it("reports progress percentages, then resolves with the created asset", async () => {
+  it("reports progress percentages, then resolves with the unwrapped asset", async () => {
     const state = stubXhr();
     const percents: number[] = [];
     const promise = uploadAsset({
@@ -187,10 +187,20 @@ describe("uploadAsset", () => {
     const xhr = await inFlight(state);
     xhr.upload.onprogress?.({ lengthComputable: true, loaded: 50, total: 100 });
     xhr.upload.onprogress?.({ lengthComputable: true, loaded: 100, total: 100 });
-    xhr.status = 200;
-    xhr.response = { id: "a1", fileName: "map.png" };
+    xhr.status = 201;
+    // The server envelope: { asset: AssetView }.
+    xhr.response = {
+      asset: {
+        id: "a1",
+        fileName: "map.png",
+        path: "/api/assets/a1",
+        thumbnailPath: "/api/assets/a1/thumbnail",
+      },
+    };
     xhr.onload?.();
-    expect(await promise).toMatchObject({ id: "a1" });
+    const created = await promise;
+    expect(created.path).toBe("/api/assets/a1");
+    expect(created.fileName).toBe("map.png");
     expect(percents).toEqual([50, 100]);
   });
 

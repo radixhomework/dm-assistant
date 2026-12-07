@@ -1,3 +1,5 @@
+import { eq } from "drizzle-orm";
+import { assetReferences, assets, entities } from "../database/schema.js";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import {
@@ -63,6 +65,42 @@ describe("ImportService (database)", () => {
       status: "skipped",
       reason: "invalid_element",
     });
+  });
+
+  it("recomputes asset references when an overwrite replaces the description", async () => {
+    // The import writer joins the reference maintenance: an image the
+    // dataset carried in the first import and dropped in the overwrite
+    // releases its asset (PR review of 2026-12-06).
+    const A = "9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b";
+    await testDb.insert(assets).values({
+      id: A,
+      s3Key: `assets/${A}/original`,
+      thumbnailKey: `assets/${A}/thumbnail.webp`,
+      fileName: "sigil.png",
+      contentType: "image/png",
+      size: 1000,
+      width: 100,
+      height: 100,
+    });
+    await importService.confirm(origin(), [
+      element("blinded", "Blinded", `An eye ![sigil](/api/assets/${A}).`),
+    ], []);
+    const [created] = await testDb
+      .select({ id: entities.id })
+      .from(entities)
+      .where(eq(entities.slug, "blinded"));
+    const refsOf = async () =>
+      (await testDb.select({ assetId: assetReferences.assetId }).from(assetReferences)).map(
+        (row) => row.assetId,
+      );
+    expect(await refsOf()).toEqual([A]);
+    // The overwrite replaces the description with plain text (the slug
+    // must be accepted for the update path to run).
+    await importService.confirm(origin(), [
+      element("blinded", "Blinded", "Plain text, no image."),
+    ], ["blinded"]);
+    expect(await refsOf()).toEqual([]);
+    void created;
   });
 
   it("marks same-source existing records as pre-checked overwrites", async () => {

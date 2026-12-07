@@ -8,7 +8,7 @@
  */
 
 import { z } from "zod";
-import { assetIdOfDestination, assetReferenceSchema } from "./vocabulary.js";
+import { assetReferenceSchema } from "./vocabulary.js";
 import { statisticsSchema } from "./statistics.js";
 
 export const referenceCardinalities = ["one", "many"] as const;
@@ -92,8 +92,23 @@ export const proseFieldKeys = new Set([
  * image, edited through the asset manager (mirrors proseFieldKeys). */
 export const assetFieldKeys = new Set(["illustration"]);
 
-/** A Markdown image destination, angle-bracketed forms included. */
-const MARKDOWN_IMAGE = /!\[[^\]]*\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+"[^"]*")?\s*\)/g;
+/**
+ * A Markdown image node: alt text may carry one level of brackets
+ * (the editor names images after the file stem — `map[1].png` →
+ * `![map[1]](...)`), the destination may be angle-bracketed, and the
+ * optional title may use single or double quotes.
+ */
+const MARKDOWN_IMAGE =
+  /!\[([^\[\]]*(?:\[[^\[\]]*\][^\[\]]*)*)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;
+
+/** Fenced and inline code: image-like text inside is not an image. */
+const FENCED_CODE = /```[\s\S]*?```/g;
+const INLINE_CODE = /`[^`]*`/g;
+
+/** Strips code so the image scan only sees real Markdown nodes. */
+function stripCode(markdown: string): string {
+  return markdown.replace(FENCED_CODE, " ").replace(INLINE_CODE, " ");
+}
 
 export type ParsedAssetReferences = {
   /** Asset ids the fields reference, deduplicated, first-seen order. */
@@ -103,14 +118,23 @@ export type ParsedAssetReferences = {
   foreign: Array<{ key: string; destination: string }>;
 };
 
+/** The exact reference form, without resolution: an absolute URL of
+ * another origin (`https://other.example/api/assets/<uuid>`) looks like
+ * an asset to a resolver but renders as an external image — the stored
+ * text is what the browser loads, so only the literal relative path is
+ * the accepted form (assets change, decision 1; PR review of 2026-12-06).
+ */
+const EXACT_ASSET_PATH =
+  /^\/api\/assets\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
 /**
  * The asset references of a record's fields (assets change, decision 1):
  * the values of asset-typed fields plus the image destinations of prose
- * fields (with or without a title). Each destination resolves like the
- * renderer would (angle brackets, percent-encoding, dot segments,
- * absolute URLs); one landing on the exact `/api/assets/<uuid>` form
- * contributes its asset id, anything else is foreign. Plain links are
- * not images and stay ignored.
+ * fields — with or without a title (single or double quoted), alt text
+ * included. The destination must be the exact `/api/assets/<uuid>`
+ * literal: anything else is foreign and refuses the save. Image-like
+ * text inside fenced or inline code is not an image, and plain links
+ * stay ignored.
  */
 export function parseAssetReferences(
   fields: Record<string, unknown>,
@@ -118,11 +142,11 @@ export function parseAssetReferences(
   const assetIds: string[] = [];
   const foreign: ParsedAssetReferences["foreign"] = [];
   const consider = (key: string, destination: string): void => {
-    const id = assetIdOfDestination(destination);
-    if (id === null) {
+    const match = destination.trim().match(EXACT_ASSET_PATH);
+    if (match === null) {
       foreign.push({ key, destination });
-    } else if (!assetIds.includes(id.toLowerCase())) {
-      assetIds.push(id.toLowerCase());
+    } else if (!assetIds.includes(match[1]!.toLowerCase())) {
+      assetIds.push(match[1]!.toLowerCase());
     }
   };
   for (const [key, value] of Object.entries(fields)) {
@@ -130,8 +154,9 @@ export function parseAssetReferences(
     if (assetFieldKeys.has(key)) {
       consider(key, value);
     } else if (proseFieldKeys.has(key)) {
-      for (const match of value.matchAll(MARKDOWN_IMAGE)) {
-        consider(key, match[1] ?? "");
+      const prose = stripCode(value);
+      for (const match of prose.matchAll(MARKDOWN_IMAGE)) {
+        consider(key, match[2] ?? "");
       }
     }
   }

@@ -118,7 +118,10 @@ export function uploadAsset(input: UploadAssetInput): Promise<AssetView> {
         xhr.response && typeof xhr.response === "object" ? xhr.response : null
       ) as UploadErrorPayload;
       if (xhr.status >= 200 && xhr.status < 300) {
-        resolve(payload as unknown as AssetView);
+        // The controller answers { asset: AssetView } — resolve the
+        // unwrapped asset, not the envelope.
+        const envelope = payload as unknown as { asset?: AssetView };
+        resolve(envelope.asset as AssetView);
       } else {
         reject(uploadErrorFrom(xhr.status, payload));
       }
