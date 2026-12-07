@@ -118,7 +118,8 @@
       "deleteConfirm": "Supprimer ce dossier ? Ses images sont conservées et deviennent non classées.",
       "moveTo": "Déplacer vers",
       "tilesBack": "Dossiers",
-      "tilesHint": "Ouvrir"
+      "tilesHint": "Ouvrir",
+      "count": "{{count}} image(s)"
     },
     "page": {
       "intro": "Organisez la bibliothèque : dossiers, envois, suppressions."

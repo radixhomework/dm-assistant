@@ -398,7 +398,7 @@ export function AssetManagerBody(props: {
             >
               <span className="font-display text-lg text-ink">{folder.name}</span>
               <span className="text-sm text-muted">
-                {t("assets.manager.references", { count: folder.assetCount })}
+                {t("assets.folders.count", { count: folder.assetCount })}
               </span>
             </button>
           ))}

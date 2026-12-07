@@ -118,7 +118,8 @@
       "deleteConfirm": "Delete this folder? Its images are kept and become uncategorized.",
       "moveTo": "Move to folder",
       "tilesBack": "Folders",
-      "tilesHint": "Open"
+      "tilesHint": "Open",
+      "count": "{{count}} image(s)"
     },
     "page": {
       "intro": "Organize the library: folders, uploads, deletions."
