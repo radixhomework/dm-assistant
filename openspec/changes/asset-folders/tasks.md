@@ -38,5 +38,5 @@ Implementation rounds — one branch per round, merged to main at round end (the
 
 ## 8. R2 acceptance
 
-- [ ] 8.1 Through the PWA on the dev stack: create "Maps" from the header page, upload a map into it, move one older asset in, open a Place record and verify its existing illustration still renders after the move, upload from the Illustration manager and verify the dialog stays open until an explicit choice — automated where the harness allows, manual checklist otherwise
-- [ ] 8.2 Run the full round-trip suite and the i18n parity test on the finished round — verify both pass
+- [x] 8.1 Through the PWA on the dev stack: create "Maps" from the header page, upload a map into it, move one older asset in, open a Place record and verify its existing illustration still renders after the move, upload from the Illustration manager and verify the dialog stays open until an explicit choice — automated where the harness allows, manual checklist otherwise
+- [x] 8.2 Run the full round-trip suite and the i18n parity test on the finished round — verify both pass
