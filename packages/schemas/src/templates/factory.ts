@@ -110,10 +110,47 @@ const MARKDOWN_IMAGE = /!\[([^\][]*(?:\[[^\][]*\][^\][]*)*)\]\(\s*(<[^>]*>|[^)\s
  * preceded by a backslash.
  */
 const FENCED_CODE = /```[\s\S]*?```/g;
-const INLINE_CODE = /(?<!\\`)[^`]*`/g;
-
+/**
+ * A delimiter backtick: not preceded by a backslash (a backslash
+ * outside code escapes it into a literal backtick). Inside a code
+ * span, backslash escapes do not work — every backtick closes.
+ */
+/**
+ * Removes the code of the prose so the image scan only sees real
+ * Markdown nodes: fenced code first, then a scan of the inline spans.
+ * Delimiters: a backtick preceded by a backslash outside code is a
+ * literal backtick (escaped, never opens a span); inside a span,
+ * backslash escapes do not work - every backtick closes (CommonMark).
+ * A trailing unmatched opener renders as literal text, so its content
+ * stays in the scan (PR review of 2026-12-07).
+ */
 function stripCode(markdown: string): string {
-  return markdown.replace(FENCED_CODE, " ").replace(INLINE_CODE, " ");
+  const text = markdown.replace(FENCED_CODE, " ");
+  let out = "";
+  let inSpan = false;
+  let escaped = false;
+  for (const ch of text) {
+    if (inSpan) {
+      if (ch === "`") inSpan = false;
+      continue;
+    }
+    if (escaped) {
+      escaped = false;
+      out += ch;
+      continue;
+    }
+    if (ch === "\\") {
+      escaped = true;
+      out += ch;
+      continue;
+    }
+    if (ch === "`") {
+      inSpan = true;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
 }
 
 export type ParsedAssetReferences = {
