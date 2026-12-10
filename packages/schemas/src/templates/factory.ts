@@ -93,37 +93,37 @@ export const proseFieldKeys = new Set([
 export const assetFieldKeys = new Set(["illustration"]);
 
 /**
- * A Markdown image node: alt text may carry one level of brackets
- * (the editor names images after the file stem — `map[1].png` →
- * `![map[1]](...)`), the destination may be angle-bracketed, and the
- * optional title may use single or double quotes.
+ * Markdown image scanning, in two simple passes instead of one
+ * alternation-heavy regex (S5843): titles are stripped first (single
+ * or double quoted), then the bare image node matches — alt text may
+ * carry one level of brackets (the editor names images after the file
+ * stem: `map[1].png` → `![map[1]](...)`), and the destination may be
+ * angle-bracketed.
  */
-const MARKDOWN_IMAGE =
-  /!\[([^\][]*(?:\[[^\][]*\][^\][]*)*)\]\(\s*(<[^>]*>|[^)\s]+)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;
+const MARKDOWN_TITLE = /(\]\(\s*(?:<[^>]*>|[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))\s*\)/g;
+const MARKDOWN_IMAGE = /!\[([^\][]*(?:\[[^\][]*\][^\][]*)*)\]\(\s*(<[^>]*>|[^)\s]+)\s*\)/g;
 
-/** Fenced and inline code: image-like text inside is not an image. */
-const FENCED_CODE = /```[\s\S]*?```/g;
-const INLINE_CODE = /`[^`]*`/g;
+/**
+ * Fenced and inline code: image-like text inside is not an image. A
+ * backslash-escaped backtick is a literal character, not a delimiter —
+ * it is parked before the scan and restored after, so prose images
+ * never hide between escaped backticks (PR review of 2026-12-07).
+ */
+const FENCED_CODE = new RegExp('```[\\s\\S]*?```', "g");
+const INLINE_CODE = new RegExp('`[^`]*`', "g");
+/** A backslash-escaped backtick: literal character, not a delimiter. */
+const ESCAPED_BACKTICK = new RegExp('\\\\`', "g");
+/** The parked form of an escaped backtick during the code scan. */
+const ESCAPED_BACKTICK_PLACEHOLDER = String.fromCharCode(0);
 
-/** Strips code so the image scan only sees real Markdown nodes. */
 function stripCode(markdown: string): string {
-  return markdown.replace(FENCED_CODE, " ").replace(INLINE_CODE, " ");
+  return markdown
+    .replace(ESCAPED_BACKTICK, ESCAPED_BACKTICK_PLACEHOLDER)
+    .replace(FENCED_CODE, " ")
+    .replace(INLINE_CODE, " ")
+    .replaceAll(ESCAPED_BACKTICK_PLACEHOLDER, "\`");
 }
 
-export type ParsedAssetReferences = {
-  /** Asset ids the fields reference, deduplicated, first-seen order. */
-  assetIds: string[];
-  /** Image destinations that are not an asset path, with their field
-   * key — a save carrying any of them is refused (`fields_invalid`). */
-  foreign: Array<{ key: string; destination: string }>;
-};
-
-/** The exact reference form, without resolution: an absolute URL of
- * another origin (`https://other.example/api/assets/<uuid>`) looks like
- * an asset to a resolver but renders as an external image — the stored
- * text is what the browser loads, so only the literal relative path is
- * the accepted form (assets change, decision 1; PR review of 2026-12-06).
- */
 const EXACT_ASSET_PATH =
   /^\/api\/assets\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
@@ -141,8 +141,14 @@ export function parseAssetReferences(
 ): ParsedAssetReferences {
   const assetIds: string[] = [];
   const foreign: ParsedAssetReferences["foreign"] = [];
-  const consider = (key: string, destination: string): void => {
-    const match = destination.trim().match(EXACT_ASSET_PATH);
+  const consider = (key: string, rawDestination: string): void => {
+    // The angle brackets and their whitespace are Markdown delimiters,
+    // not part of the destination (PR review of 2026-12-07).
+    let destination = rawDestination.trim();
+    if (destination.startsWith("<") && destination.endsWith(">")) {
+      destination = destination.slice(1, -1).trim();
+    }
+    const match = EXACT_ASSET_PATH.exec(destination);
     if (match === null) {
       foreign.push({ key, destination });
     } else if (!assetIds.includes(match[1]!.toLowerCase())) {
@@ -154,7 +160,7 @@ export function parseAssetReferences(
     if (assetFieldKeys.has(key)) {
       consider(key, value);
     } else if (proseFieldKeys.has(key)) {
-      const prose = stripCode(value);
+      const prose = stripCode(value).replace(MARKDOWN_TITLE, "$1)");
       for (const match of prose.matchAll(MARKDOWN_IMAGE)) {
         consider(key, match[2] ?? "");
       }

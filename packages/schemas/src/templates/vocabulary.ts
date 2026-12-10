@@ -77,7 +77,7 @@ export function assetIdOfDestination(value: string): string | null {
     // the analysis clean and the semantics identical (only the pathname
     // of the resolved URL is read).
     const url = new URL(candidate, "https://dm-assistant.invalid");
-    return url.pathname.match(ASSET_PATH)?.[1] ?? null;
+    return ASSET_PATH.exec(url.pathname)?.[1] ?? null;
   } catch {
     return null;
   }
