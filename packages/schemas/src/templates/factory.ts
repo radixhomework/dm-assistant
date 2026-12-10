@@ -105,23 +105,15 @@ const MARKDOWN_IMAGE = /!\[([^\][]*(?:\[[^\][]*\][^\][]*)*)\]\(\s*(<[^>]*>|[^)\s
 
 /**
  * Fenced and inline code: image-like text inside is not an image. A
- * backslash-escaped backtick is a literal character, not a delimiter —
- * it is parked before the scan and restored after, so prose images
- * never hide between escaped backticks (PR review of 2026-12-07).
+ * A backslash before a backtick does not escape it inside a code
+ * span (CommonMark): the delimiter backticks are simply those not
+ * preceded by a backslash.
  */
-const FENCED_CODE = new RegExp('```[\\s\\S]*?```', "g");
-const INLINE_CODE = new RegExp('`[^`]*`', "g");
-/** A backslash-escaped backtick: literal character, not a delimiter. */
-const ESCAPED_BACKTICK = new RegExp('\\\\`', "g");
-/** The parked form of an escaped backtick during the code scan. */
-const ESCAPED_BACKTICK_PLACEHOLDER = String.fromCharCode(0);
+const FENCED_CODE = /```[\s\S]*?```/g;
+const INLINE_CODE = /(?<!\\`)[^`]*`/g;
 
 function stripCode(markdown: string): string {
-  return markdown
-    .replace(ESCAPED_BACKTICK, ESCAPED_BACKTICK_PLACEHOLDER)
-    .replace(FENCED_CODE, " ")
-    .replace(INLINE_CODE, " ")
-    .replaceAll(ESCAPED_BACKTICK_PLACEHOLDER, "`");
+  return markdown.replace(FENCED_CODE, " ").replace(INLINE_CODE, " ");
 }
 
 export type ParsedAssetReferences = {
