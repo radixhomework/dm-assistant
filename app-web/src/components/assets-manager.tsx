@@ -45,7 +45,13 @@ export function AssetManager(props: {
   // closed or unmounted, a still-running upload no longer resolves the
   // pick or touches the state.
   const aliveRef = useRef(true);
-  useEffect(() => () => { aliveRef.current = false; }, []);
+  // StrictMode replays mount effects in development: the setup re-arms
+  // the ownership so the replayed mount keeps working (PR review of
+  // 2026-12-07). A real unmount leaves it false for good.
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => { aliveRef.current = false; };
+  }, []);
   const close = useCallback(() => {
     aliveRef.current = false;
     props.onClose();
@@ -55,7 +61,13 @@ export function AssetManager(props: {
   // could append pages out of order and break the newest-first order
   // (PR review of 2026-12-06).
   const pendingLoad = useRef(false);
-  const load = useCallback(async (targetPage: number) => {
+  // A deletion requested while a page request is in flight re-runs the
+  // first page once the request settles (PR review of 2026-12-07).
+  const refreshQueued = useRef(false);
+  // The queued refresh re-enters load from its own finally: the call
+  // goes through a ref to break the initializer cycle.
+  const loadRef = useRef<(targetPage: number) => Promise<void>>(async () => {});
+  const load = useCallback(async (targetPage: number): Promise<void> => {
     if (pendingLoad.current) return;
     pendingLoad.current = true;
     try {
@@ -76,8 +88,17 @@ export function AssetManager(props: {
       setLoadError(true);
     } finally {
       pendingLoad.current = false;
+      if (refreshQueued.current) {
+        refreshQueued.current = false;
+        void loadRef.current(1);
+      }
     }
   }, []);
+
+  // Keep the ref pointed at the latest load (the queued refresh uses it).
+  useEffect(() => {
+    loadRef.current = load;
+  }, [load]);
 
   // First page on mount; a dialog re-open refetches.
   useEffect(() => {
@@ -131,11 +152,15 @@ export function AssetManager(props: {
     setDeletingId(asset.id);
     try {
       await deleteAsset(asset.id);
-      // Offset pagination without a server-side snapshot: a deletion
-      // shifts the next asset into page 1, so the loaded pages reload
-      // from the current order instead of drifting past the end
-      // (PR review of 2026-12-06).
-      await load(1);
+      // The card leaves the local list first: even if the page-1
+      // refresh fails, the deleted asset is not selectable. Offset
+      // pagination without a snapshot shifts the next asset into page
+      // 1, so the refresh re-reads the current order; a pending load
+      // queues it instead of dropping it (PR review of 2026-12-07).
+      setItems((prev) => (prev ?? []).filter((a) => a.id !== asset.id));
+      setTotal((value) => Math.max(0, value - 1));
+      if (pendingLoad.current) refreshQueued.current = true;
+      else await load(1);
       setDeletingId(null);
     } catch (error) {
       setDeletingId(null);
@@ -153,19 +178,23 @@ export function AssetManager(props: {
 
 
   const uploading = uploadState !== null;
+  // The one-line status: upload progress wins, then the latest refusal
+  // or in-use message (S3358: no nested ternary).
+  const statusMessage =
+    uploadState !== null
+      ? t("assets.manager.uploading", { percent: uploadState.percent })
+      : (uploadError ?? null) ??
+        (inUseRecords !== null
+          ? t("assets.manager.inUse", { records: inUseRecords })
+          : null) ??
+        " ";
 
   return (
     <Dialog title={t("assets.manager.title")} onClose={close}>
       <div className="flex max-h-[70vh] flex-col gap-4 overflow-y-auto">
         <div className="flex items-center justify-between gap-3">
           <p className="min-w-0 truncate text-sm text-muted" aria-live="polite">
-            {uploadState !== null
-              ? t("assets.manager.uploading", { percent: uploadState.percent })
-              : uploadError ??
-                (inUseRecords !== null
-                  ? t("assets.manager.inUse", { records: inUseRecords })
-                  : null) ??
-                " "}
+            {statusMessage}
           </p>
           <input
             ref={fileInputRef}
