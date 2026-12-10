@@ -119,6 +119,13 @@ describe("ImportService (database)", () => {
       .from(entities)
       .where(eq(entities.slug, "blinded"));
     expect(blinded).toEqual([{ title: "Blinded" }]);
+    // The refused element's writes rolled back with its savepoint: no
+    // half-written record behind the "skipped" report.
+    const fatigued = await testDb
+      .select({ slug: entities.slug })
+      .from(entities)
+      .where(eq(entities.slug, "fatigued"));
+    expect(fatigued).toEqual([]);
   });
 
   it("marks same-source existing records as pre-checked overwrites", async () => {

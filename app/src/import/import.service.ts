@@ -138,7 +138,13 @@ export class ImportService {
       let updated = 0;
       for (const mapped of creates) {
         try {
-          await this.insertImported(tx, origin, mapped, units);
+          // Each element writes in a savepoint: a refusal rolls back
+          // the element's own writes (entity, mentions, references)
+          // before it is reported — the batch's valid elements commit
+          // alone (PR review of 2026-12-07).
+          await tx.transaction(async (elementTx) => {
+            await this.insertImported(elementTx, origin, mapped, units);
+          });
           created += 1;
         } catch (error) {
           // One element naming an unknown asset must not abort the
@@ -170,7 +176,9 @@ export class ImportService {
           continue;
         }
         try {
-          await this.updateImported(tx, origin, row.id, update.mapped, update.rebind, units);
+          await tx.transaction(async (elementTx) => {
+            await this.updateImported(elementTx, origin, row.id, update.mapped, update.rebind, units);
+          });
           updated += 1;
         } catch (error) {
           if (!isElementWriteRefusal(error)) throw error;

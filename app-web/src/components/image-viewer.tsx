@@ -145,7 +145,7 @@ export function ImageViewer(props: {
               <p className="text-sm">{t("assets.viewer.loadError")}</p>
               <button
                 type="button"
-                onClick={(event) => {
+                onClick={() => {
                   // The retry button leaves the DOM with this very
                   // click: move the focus to the panel first so it
                   // never falls to the page behind the overlay
@@ -153,7 +153,6 @@ export function ImageViewer(props: {
                   panelRef.current?.focus();
                   setFailed(false);
                   setAttempt((value) => value + 1);
-                  void event;
                 }}
                 className="rounded-md border border-white/25 px-2.5 py-1.5 text-sm transition-colors duration-200 hover:bg-white/15"
               >

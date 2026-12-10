@@ -61,6 +61,10 @@ export function AssetManager(props: {
   // could append pages out of order and break the newest-first order
   // (PR review of 2026-12-06).
   const pendingLoad = useRef(false);
+  // A list response that started before the last successful deletion
+  // is stale: it would resurrect the deleted card (PR review of
+  // 2026-12-07). Each deletion bumps the generation.
+  const deletionGeneration = useRef(0);
   // A deletion requested while a page request is in flight re-runs the
   // first page once the request settles (PR review of 2026-12-07).
   const refreshQueued = useRef(false);
@@ -70,8 +74,10 @@ export function AssetManager(props: {
   const load = useCallback(async (targetPage: number): Promise<void> => {
     if (pendingLoad.current) return;
     pendingLoad.current = true;
+    const generation = deletionGeneration.current;
     try {
       const result = await listAssets(targetPage);
+      if (generation !== deletionGeneration.current) return;
       // The page counter and the list move only once the request
       // succeeded: a failure keeps the loaded pages and the failed
       // page stays retryable (PR review of 2026-12-06).
@@ -152,6 +158,7 @@ export function AssetManager(props: {
     setDeletingId(asset.id);
     try {
       await deleteAsset(asset.id);
+      deletionGeneration.current += 1;
       // The card leaves the local list first: even if the page-1
       // refresh fails, the deleted asset is not selectable. Offset
       // pagination without a snapshot shifts the next asset into page
@@ -180,14 +187,14 @@ export function AssetManager(props: {
   const uploading = uploadState !== null;
   // The one-line status: upload progress wins, then the latest refusal
   // or in-use message (S3358: no nested ternary).
-  const statusMessage =
-    uploadState !== null
-      ? t("assets.manager.uploading", { percent: uploadState.percent })
-      : (uploadError ?? null) ??
-        (inUseRecords !== null
-          ? t("assets.manager.inUse", { records: inUseRecords })
-          : null) ??
-        " ";
+  let statusMessage: string = " ";
+  if (uploadState !== null) {
+    statusMessage = t("assets.manager.uploading", { percent: uploadState.percent });
+  } else if (uploadError !== null) {
+    statusMessage = uploadError;
+  } else if (inUseRecords !== null) {
+    statusMessage = t("assets.manager.inUse", { records: inUseRecords });
+  }
 
   return (
     <Dialog title={t("assets.manager.title")} onClose={close}>

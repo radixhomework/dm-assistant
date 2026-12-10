@@ -86,6 +86,9 @@ export type OpenedAsset = {
   close: () => void;
 };
 
+/** The transaction handle a drizzle transaction callback receives. */
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
 type AssetRow = {
   id: string;
   s3Key: string;
@@ -102,6 +105,65 @@ type ViewRow = Omit<AssetRow, "s3Key" | "thumbnailKey">;
 
 const originalKey = (id: string): string => `assets/${id}/original`;
 const thumbnailKey = (id: string): string => `assets/${id}/thumbnail.webp`;
+
+/** One untracked pair a sweep found: the record and the asset its
+ * fields name. */
+type SweepPair = { entityId: string; slug: string; assetId: string };
+
+/** Pure: the untracked (record, asset) pairs of the stored records. */
+function sweepWantedPairs(
+  records: Array<{ id: string; slug: string; fields: unknown }>,
+  trackedKeys: Set<string>,
+): SweepPair[] {
+  const wanted: SweepPair[] = [];
+  for (const record of records) {
+    const { assetIds } = parseAssetReferences((record.fields ?? {}) as Record<string, unknown>);
+    for (const assetId of assetIds) {
+      if (trackedKeys.has(`${record.id}:${assetId}`)) continue;
+      wanted.push({ entityId: record.id, slug: record.slug, assetId });
+    }
+  }
+  return wanted;
+}
+
+/** The postgres driver rejects a statement above 65 534 parameters:
+ * two per pair bounds the backfill batches (PR review of 2026-12-07). */
+const SWEEP_INSERT_BATCH = 500;
+
+/** Inserts the missing pairs, batched; reports only the pairs this
+ * call actually inserted (RETURNING skips conflicted rows). */
+async function backfillPairs(
+  tx: Tx,
+  pairs: SweepPair[],
+): Promise<Array<{ slug: string; assetId: string }>> {
+  const backfilled: Array<{ slug: string; assetId: string }> = [];
+  for (let start = 0; start < pairs.length; start += SWEEP_INSERT_BATCH) {
+    const batch = pairs.slice(start, start + SWEEP_INSERT_BATCH);
+    const inserted = await tx
+      .insert(assetReferences)
+      .values(batch.map(({ entityId, assetId }) => ({ entityId, assetId })))
+      .onConflictDoNothing()
+      .returning({ entityId: assetReferences.entityId, assetId: assetReferences.assetId });
+    const insertedKeys = new Set(inserted.map((row) => `${row.entityId}:${row.assetId}`));
+    for (const pair of batch) {
+      if (insertedKeys.has(`${pair.entityId}:${pair.assetId}`)) {
+        backfilled.push({ slug: pair.slug, assetId: pair.assetId });
+      }
+    }
+  }
+  return backfilled;
+}
+
+/** Pure: partitions the wanted pairs by whether their asset exists. */
+function sweepSplitByLiveAssets(
+  wanted: SweepPair[],
+  liveIds: Set<string>,
+): { backfillable: SweepPair[]; dangling: SweepPair[] } {
+  return {
+    backfillable: wanted.filter((pair) => liveIds.has(pair.assetId)),
+    dangling: wanted.filter((pair) => !liveIds.has(pair.assetId)),
+  };
+}
 
 /**
  * The record of the DM's images (assets capability): upload, verify,
@@ -396,25 +458,14 @@ export class AssetsService {
     // One transaction, the records locked for update: a save running
     // alongside the sweep either lands before (already tracked) or
     // after (the sweep re-read the post-save fields) — never a stale
-    // insert (PR review of 2026-12-07). The work itself is a handful
-    // of set queries — no awaits inside loops (S9382).
+    // insert (PR review of 2026-12-07).
     return this.db.transaction(async (tx) => {
       const records = await tx.select().from(entities).for("update");
       const tracked = await tx
         .select({ entityId: assetReferences.entityId, assetId: assetReferences.assetId })
         .from(assetReferences);
       const trackedKeys = new Set(tracked.map((row) => `${row.entityId}:${row.assetId}`));
-      const wanted: Array<{ entityId: string; slug: string; assetId: string }> = [];
-      const dangling: Array<{ slug: string; assetId: string }> = [];
-      for (const record of records) {
-        const { assetIds } = parseAssetReferences((record.fields ?? {}) as Record<string, unknown>);
-        for (const assetId of assetIds) {
-          if (trackedKeys.has(`${record.id}:${assetId}`)) continue;
-          wanted.push({ entityId: record.id, slug: record.slug, assetId });
-        }
-      }
-      // Only pairs naming a live asset are backfilled; the rest is
-      // corruption the sweep reports, never papers over.
+      const wanted = sweepWantedPairs(records, trackedKeys);
       const wantedIds = [...new Set(wanted.map((pair) => pair.assetId))];
       const live =
         wantedIds.length > 0
@@ -424,26 +475,8 @@ export class AssetsService {
               ),
             )
           : new Set<string>();
-      const backfillable = wanted.filter((pair) => live.has(pair.assetId));
-      const backfilled: Array<{ slug: string; assetId: string }> = [];
-      if (backfillable.length > 0) {
-        // RETURNING skips the rows a conflict dropped: the report
-        // counts only what this call actually inserted.
-        const inserted = await tx
-          .insert(assetReferences)
-          .values(backfillable.map(({ entityId, assetId }) => ({ entityId, assetId })))
-          .onConflictDoNothing()
-          .returning({ entityId: assetReferences.entityId, assetId: assetReferences.assetId });
-        const insertedKeys = new Set(inserted.map((row) => `${row.entityId}:${row.assetId}`));
-        for (const pair of backfillable) {
-          if (insertedKeys.has(`${pair.entityId}:${pair.assetId}`)) {
-            backfilled.push({ slug: pair.slug, assetId: pair.assetId });
-          }
-        }
-      }
-      for (const pair of wanted) {
-        if (!live.has(pair.assetId)) dangling.push({ slug: pair.slug, assetId: pair.assetId });
-      }
+      const { backfillable, dangling } = sweepSplitByLiveAssets(wanted, live);
+      const backfilled = await backfillPairs(tx, backfillable);
       if (backfilled.length > 0) {
         this.logger.warn(
           `Untracked asset references backfilled: ${backfilled
