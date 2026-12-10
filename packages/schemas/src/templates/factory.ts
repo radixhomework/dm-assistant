@@ -121,7 +121,7 @@ function stripCode(markdown: string): string {
     .replace(ESCAPED_BACKTICK, ESCAPED_BACKTICK_PLACEHOLDER)
     .replace(FENCED_CODE, " ")
     .replace(INLINE_CODE, " ")
-    .replaceAll(ESCAPED_BACKTICK_PLACEHOLDER, "\`");
+    .replaceAll(ESCAPED_BACKTICK_PLACEHOLDER, "`");
 }
 
 export type ParsedAssetReferences = {
