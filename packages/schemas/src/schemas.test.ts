@@ -203,7 +203,7 @@ describe("parseAssetReferences", () => {
     // second backtick closes the span and the image renders (PR review
     // of 2026-12-07). A naive escaped-backtick parking would hide it.
     const text = [
-      "`a\`",
+      "`a\\`",
       "![map](/api/assets/9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b)",
       "`",
     ].join("\n");
