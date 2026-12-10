@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  HttpException,
   Inject,
   Injectable,
 } from "@nestjs/common";
@@ -136,8 +137,20 @@ export class ImportService {
       let created = 0;
       let updated = 0;
       for (const mapped of creates) {
-        await this.insertImported(tx, origin, mapped, units);
-        created += 1;
+        try {
+          await this.insertImported(tx, origin, mapped, units);
+          created += 1;
+        } catch (error) {
+          // One element naming an unknown asset must not abort the
+          // valid ones already written: it is reported like any other
+          // skipped element (PR review of 2026-12-07).
+          if (!isElementWriteRefusal(error)) throw error;
+          skipped.push({
+            slug: mapped.slug,
+            title: mapped.title,
+            reason: refusalCode(error),
+          });
+        }
       }
       for (const update of updates) {
         // The stateless confirm re-validates everything: the row holding
@@ -156,8 +169,17 @@ export class ImportService {
           });
           continue;
         }
-        await this.updateImported(tx, origin, row.id, update.mapped, update.rebind, units);
-        updated += 1;
+        try {
+          await this.updateImported(tx, origin, row.id, update.mapped, update.rebind, units);
+          updated += 1;
+        } catch (error) {
+          if (!isElementWriteRefusal(error)) throw error;
+          skipped.push({
+            slug: update.mapped.slug,
+            title: update.mapped.title,
+            reason: refusalCode(error),
+          });
+        }
       }
       return { created, updated, skipped };
     });
@@ -490,4 +512,19 @@ function mappedFields(mapped: Open5eMapped): Record<string, unknown> {
   return mapped.publicDescription === null
     ? {}
     : { public_description: mapped.publicDescription };
+}
+
+function isElementWriteRefusal(
+  error: unknown,
+): error is HttpException {
+  // The reference maintenance refuses a record naming an unknown asset
+  // (asset_not_found); the import contract reports such an element
+  // individually instead of aborting the batch. The code travels in
+  // the exception's response payload (PRE-SPEC §1).
+  return error instanceof HttpException;
+}
+
+function refusalCode(error: HttpException): string {
+  const payload = error.getResponse() as { code?: string } | string;
+  return typeof payload === "string" ? payload : (payload.code ?? "invalid_element");
 }

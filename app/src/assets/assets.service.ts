@@ -11,7 +11,7 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import sharp from "sharp";
-import { asc, count, desc, eq } from "drizzle-orm";
+import { asc, count, desc, eq, inArray } from "drizzle-orm";
 import { parseAssetReferences, type Env } from "@dm/schemas";
 import type { Db } from "../database/database.module.js";
 import { DB } from "../database/database.module.js";
@@ -393,54 +393,73 @@ export class AssetsService {
      * reported, never papered over (PR review of 2026-12-06). */
     dangling: Array<{ slug: string; assetId: string }>;
   }> {
-    const records = await this.db.select().from(entities);
-    const tracked = await this.db
-      .select({ entityId: assetReferences.entityId, assetId: assetReferences.assetId })
-      .from(assetReferences);
-    const trackedKeys = new Set(tracked.map((row) => `${row.entityId}:${row.assetId}`));
-    const backfilled: Array<{ slug: string; assetId: string }> = [];
-    const dangling: Array<{ slug: string; assetId: string }> = [];
-    for (const record of records) {
-      const { assetIds } = parseAssetReferences((record.fields ?? {}) as Record<string, unknown>);
-      for (const assetId of assetIds) {
-        if (trackedKeys.has(`${record.id}:${assetId}`)) continue;
-        // Only reference an asset that exists; a dangling id is data
-        // corruption the sweep reports, not something it papers over.
-        const [asset] = await this.db
-          .select({ id: assets.id })
-          .from(assets)
-          .where(eq(assets.id, assetId))
-          .limit(1);
-        if (!asset) {
-          dangling.push({ slug: record.slug, assetId });
-          continue;
+    // One transaction, the records locked for update: a save running
+    // alongside the sweep either lands before (already tracked) or
+    // after (the sweep re-read the post-save fields) — never a stale
+    // insert (PR review of 2026-12-07). The work itself is a handful
+    // of set queries — no awaits inside loops (S9382).
+    return this.db.transaction(async (tx) => {
+      const records = await tx.select().from(entities).for("update");
+      const tracked = await tx
+        .select({ entityId: assetReferences.entityId, assetId: assetReferences.assetId })
+        .from(assetReferences);
+      const trackedKeys = new Set(tracked.map((row) => `${row.entityId}:${row.assetId}`));
+      const wanted: Array<{ entityId: string; slug: string; assetId: string }> = [];
+      const dangling: Array<{ slug: string; assetId: string }> = [];
+      for (const record of records) {
+        const { assetIds } = parseAssetReferences((record.fields ?? {}) as Record<string, unknown>);
+        for (const assetId of assetIds) {
+          if (trackedKeys.has(`${record.id}:${assetId}`)) continue;
+          wanted.push({ entityId: record.id, slug: record.slug, assetId });
         }
+      }
+      // Only pairs naming a live asset are backfilled; the rest is
+      // corruption the sweep reports, never papers over.
+      const wantedIds = [...new Set(wanted.map((pair) => pair.assetId))];
+      const live =
+        wantedIds.length > 0
+          ? new Set(
+              (await tx.select({ id: assets.id }).from(assets).where(inArray(assets.id, wantedIds))).map(
+                (row) => row.id,
+              ),
+            )
+          : new Set<string>();
+      const backfillable = wanted.filter((pair) => live.has(pair.assetId));
+      const backfilled: Array<{ slug: string; assetId: string }> = [];
+      if (backfillable.length > 0) {
         // RETURNING skips the rows a conflict dropped: the report
         // counts only what this call actually inserted.
-        const inserted = await this.db
+        const inserted = await tx
           .insert(assetReferences)
-          .values({ entityId: record.id, assetId })
+          .values(backfillable.map(({ entityId, assetId }) => ({ entityId, assetId })))
           .onConflictDoNothing()
-          .returning({ assetId: assetReferences.assetId });
-        if (inserted.length === 0) continue;
-        backfilled.push({ slug: record.slug, assetId });
+          .returning({ entityId: assetReferences.entityId, assetId: assetReferences.assetId });
+        const insertedKeys = new Set(inserted.map((row) => `${row.entityId}:${row.assetId}`));
+        for (const pair of backfillable) {
+          if (insertedKeys.has(`${pair.entityId}:${pair.assetId}`)) {
+            backfilled.push({ slug: pair.slug, assetId: pair.assetId });
+          }
+        }
       }
-    }
-    if (backfilled.length > 0) {
-      this.logger.warn(
-        `Untracked asset references backfilled: ${backfilled
-          .map(({ slug, assetId }) => `${slug} -> ${assetId}`)
-          .join(", ")}`,
-      );
-    }
-    if (dangling.length > 0) {
-      this.logger.error(
-        `Dangling asset references (records naming missing assets): ${dangling
-          .map(({ slug, assetId }) => `${slug} -> ${assetId}`)
-          .join(", ")}`,
-      );
-    }
-    return { recordsScanned: records.length, rowsCreated: backfilled.length, backfilled, dangling };
+      for (const pair of wanted) {
+        if (!live.has(pair.assetId)) dangling.push({ slug: pair.slug, assetId: pair.assetId });
+      }
+      if (backfilled.length > 0) {
+        this.logger.warn(
+          `Untracked asset references backfilled: ${backfilled
+            .map(({ slug, assetId }) => `${slug} -> ${assetId}`)
+            .join(", ")}`,
+        );
+      }
+      if (dangling.length > 0) {
+        this.logger.error(
+          `Dangling asset references (records naming missing assets): ${dangling
+            .map(({ slug, assetId }) => `${slug} -> ${assetId}`)
+            .join(", ")}`,
+        );
+      }
+      return { recordsScanned: records.length, rowsCreated: backfilled.length, backfilled, dangling };
+    });
   }
 
   private async rowById(id: string): Promise<AssetRow> {

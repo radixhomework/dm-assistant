@@ -103,6 +103,24 @@ describe("ImportService (database)", () => {
     void created;
   });
 
+  it("reports an element naming an unknown asset without aborting the batch", async () => {
+    // The reference maintenance refuses unknown assets; the import
+    // contract keeps that refusal per element (PR review of 2026-12-07).
+    const report = await importService.confirm(origin(), [
+      element("blinded", "Blinded", "Valid plain text."),
+      element("fatigued", "Fatigued", "An eye ![sigil](/api/assets/9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b)."),
+    ], []);
+    expect(report.created).toBe(1);
+    expect(report.skipped).toEqual([
+      { slug: "fatigued", title: "Fatigued", reason: "asset_not_found" },
+    ]);
+    const blinded = await testDb
+      .select({ title: entities.title })
+      .from(entities)
+      .where(eq(entities.slug, "blinded"));
+    expect(blinded).toEqual([{ title: "Blinded" }]);
+  });
+
   it("marks same-source existing records as pre-checked overwrites", async () => {
     await importService.confirm(origin(), [
       element("blinded", "Blinded", "* You can't see."),

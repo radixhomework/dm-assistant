@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { assetReferences, assets, catalogSources, entities, mentions, relationships } from "../database/schema.js";
 import {
   catalogTypes,
   dmAuthoredCatalogKeys,
@@ -41,9 +42,6 @@ export function normalizeTags(tags: string[] | undefined | null): string[] {
   }
   return normalized;
 }
-import { entities, mentions, relationships } from "../database/schema.js";
-import { assetReferences, assets } from "../database/schema.js";
-import { catalogSources } from "../database/schema.js";
 import { RelationshipsService } from "../relationships/relationships.service.js";
 
 export type EntityRow = typeof entities.$inferSelect;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ProseEditor } from "../editor/prose-editor.js";
 import { ImageViewer } from "./image-viewer.js";
@@ -23,13 +23,28 @@ import type { Entity } from "../types.js";
 export function IllustrationBanner(props: { readonly record: Entity; readonly src?: string }) {
   const [viewing, setViewing] = useState(false);
   const [failed, setFailed] = useState(false);
+  const fallbackRef = useRef<HTMLParagraphElement>(null);
   // A new illustration resets the failure: the banner is usable again.
   useEffect(() => setFailed(false), [props.src]);
+  // When the thumbnail dies while the viewer is open, the viewer's
+  // focus restoration targets the removed button — the fallback
+  // paragraph catches the focus instead (PR review of 2026-12-07).
+  useEffect(() => {
+    if (failed) fallbackRef.current?.focus();
+  }, [failed]);
   if (props.src === undefined || props.src === "") return null;
   const isAsset = /^\/api\/assets\/[0-9a-f-]{36}$/.test(props.src);
+  // The rendered form: activatable thumbnail, inert alternative text
+  // after a thumbnail failure, or the verbatim value for a legacy
+  // external URL (S3358: extracted, not nested).
+  const banner = isAsset
+    ? failed
+      ? "inert"
+      : "activatable"
+    : "plain";
   return (
     <>
-      {isAsset && !failed ? (
+      {banner === "activatable" ? (
         <button
           type="button"
           onClick={() => setViewing(true)}
@@ -39,14 +54,23 @@ export function IllustrationBanner(props: { readonly record: Entity; readonly sr
           <img
             src={`${props.src}/thumbnail`}
             alt={props.record.title}
-            onError={() => setFailed(true)}
+            onError={() => {
+              setFailed(true);
+              setViewing(false);
+            }}
             className="max-h-64 w-full object-cover"
           />
         </button>
-      ) : isAsset ? (
+      ) : banner === "inert" ? (
         // The failed thumbnail shows its alternative text only and
-        // opens no viewer (record-asset-references requirement).
-        <p className="mb-4 rounded-md border border-border bg-surface px-3 py-2 text-sm text-muted">
+        // opens no viewer (record-asset-references requirement). The
+        // paragraph is a stable focus target when the trigger the
+        // viewer captured is gone (PR review of 2026-12-07).
+        <p
+          ref={fallbackRef}
+          tabIndex={-1}
+          className="mb-4 rounded-md border border-border bg-surface px-3 py-2 text-sm text-muted focus:outline-none"
+        >
           {props.record.title}
         </p>
       ) : (

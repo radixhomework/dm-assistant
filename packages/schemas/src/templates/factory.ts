@@ -124,6 +124,14 @@ function stripCode(markdown: string): string {
     .replaceAll(ESCAPED_BACKTICK_PLACEHOLDER, "\`");
 }
 
+export type ParsedAssetReferences = {
+  /** Asset ids the fields reference, deduplicated, first-seen order. */
+  assetIds: string[];
+  /** Image destinations that are not an asset path, with their field
+   * key — a save carrying any of them is refused (`fields_invalid`). */
+  foreign: Array<{ key: string; destination: string }>;
+};
+
 const EXACT_ASSET_PATH =
   /^\/api\/assets\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 

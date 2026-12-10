@@ -23,7 +23,7 @@ async function main(): Promise<void> {
       db,
       env,
       {} as never,
-      { getMaxUploadMb: async () => 50 } as never,
+      { getMaxUploadMb: () => Promise.resolve(50) } as never,
     );
     const result = await assets.sweepUntrackedReferences();
     console.log(
