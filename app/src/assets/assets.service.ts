@@ -140,11 +140,14 @@ async function backfillPairs(
   const backfilled: Array<{ slug: string; assetId: string }> = [];
   for (let start = 0; start < pairs.length; start += SWEEP_INSERT_BATCH) {
     const batch = pairs.slice(start, start + SWEEP_INSERT_BATCH);
-    const inserted = await tx
+    const statement = tx
       .insert(assetReferences)
       .values(batch.map(({ entityId, assetId }) => ({ entityId, assetId })))
       .onConflictDoNothing()
       .returning({ entityId: assetReferences.entityId, assetId: assetReferences.assetId });
+    // The batches share the sweep's one transaction connection: they
+    // write in order, never concurrently (S9382's documented exception).
+    const inserted = await statement; // NOSONAR
     const insertedKeys = new Set(inserted.map((row) => `${row.entityId}:${row.assetId}`));
     for (const pair of batch) {
       if (insertedKeys.has(`${pair.entityId}:${pair.assetId}`)) {

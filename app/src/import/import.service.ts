@@ -141,8 +141,10 @@ export class ImportService {
           // Each element writes in a savepoint: a refusal rolls back
           // the element's own writes (entity, mentions, references)
           // before it is reported — the batch's valid elements commit
-          // alone (PR review of 2026-12-07).
-          await tx.transaction(async (elementTx) => {
+          // alone (PR review of 2026-12-07). The elements share the
+          // batch's transaction connection and write in order (S9382's
+          // documented exception).
+          await tx.transaction(async (elementTx) => { // NOSONAR
             await this.insertImported(elementTx, origin, mapped, units);
           });
           created += 1;
@@ -176,7 +178,8 @@ export class ImportService {
           continue;
         }
         try {
-          await tx.transaction(async (elementTx) => {
+          // The same ordered savepoint as the creates above.
+          await tx.transaction(async (elementTx) => { // NOSONAR
             await this.updateImported(elementTx, origin, row.id, update.mapped, update.rebind, units);
           });
           updated += 1;
