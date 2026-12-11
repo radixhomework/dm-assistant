@@ -12,12 +12,13 @@ import {
 } from "@nestjs/common";
 import sharp from "sharp";
 import { asc, count, desc, eq, inArray } from "drizzle-orm";
-import { parseAssetReferences, type Env } from "@dm/schemas";
+import type { Env } from "@dm/schemas";
 import type { Db } from "../database/database.module.js";
 import { DB } from "../database/database.module.js";
 import { assetReferences, assets, entities } from "../database/schema.js";
 import { ENV } from "../config/env.js";
 import { SettingsService } from "../settings/settings.service.js";
+import { parseAssetReferences } from "./asset-references.js";
 import {
   AssetIdTakenError,
   AssetInUseError,

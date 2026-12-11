@@ -10,13 +10,13 @@ import { assetReferences, assets, catalogSources, entities, mentions, relationsh
 import {
   catalogTypes,
   dmAuthoredCatalogKeys,
-  parseAssetReferences,
   proseFieldKeys,
   templateSchemaOf,
   type CreateEntityInput,
   type PlayStatus,
   type UpdateEntityInput,
 } from "@dm/schemas";
+import { parseAssetReferences } from "../assets/asset-references.js";
 import type { Db } from "../database/database.module.js";
 import { DB } from "../database/database.module.js";
 import { isUniqueViolation } from "../database/unique-violation.js";
