@@ -23,9 +23,20 @@ import type { Entity } from "../types.js";
 export function IllustrationBanner(props: { readonly record: Entity; readonly src?: string }) {
   const [viewing, setViewing] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Set when the thumbnail failure closes an open viewer: the fallback
+  // paragraph then takes the focus.
+  const [focusFallback, setFocusFallback] = useState(false);
   const fallbackRef = useRef<HTMLParagraphElement>(null);
   // A new illustration resets the failure: the banner is usable again.
   useEffect(() => setFailed(false), [props.src]);
+  // The viewer returns the focus to its trigger on close, but the
+  // trigger left with the failed thumbnail: the fallback paragraph
+  // catches it instead. A failure with no viewer open moves nothing.
+  useEffect(() => {
+    if (!focusFallback) return;
+    fallbackRef.current?.focus();
+    setFocusFallback(false);
+  }, [focusFallback]);
   if (props.src === undefined || props.src === "") return null;
   const isAsset = /^\/api\/assets\/[0-9a-f-]{36}$/.test(props.src);
   const inert = isAsset && failed;
@@ -46,6 +57,16 @@ export function IllustrationBanner(props: { readonly record: Entity; readonly sr
     );
   }
 
+  const onThumbnailError = (): void => {
+    // A thumbnail that fails while the viewer is open closes the
+    // viewer with its trigger; left open in the state, the next
+    // illustration would reopen it without a click (PR review of
+    // 2026-12-10).
+    setFocusFallback(viewing);
+    setFailed(true);
+    setViewing(false);
+  };
+
   if (isAsset) {
     return (
       <>
@@ -58,7 +79,7 @@ export function IllustrationBanner(props: { readonly record: Entity; readonly sr
           <img
             src={`${props.src}/thumbnail`}
             alt={props.record.title}
-            onError={() => setFailed(true)}
+            onError={onThumbnailError}
             className="max-h-64 w-full object-cover"
           />
         </button>
