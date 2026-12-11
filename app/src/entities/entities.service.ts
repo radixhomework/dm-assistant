@@ -546,10 +546,16 @@ export async function writeAssetReferences(
 ): Promise<void> {
   const { assetIds } = parseAssetReferences(fields);
   if (assetIds.length > 0) {
+    // The rows are held for share until the transaction ends: a deletion
+    // running meanwhile waits for this write instead of breaking its
+    // insert with a foreign-key error, and one that landed first answers
+    // `asset_not_found` here, as any unknown id does (PR review of
+    // 2026-12-11).
     const known = await tx
       .select({ id: assets.id })
       .from(assets)
-      .where(inArray(assets.id, assetIds));
+      .where(inArray(assets.id, assetIds))
+      .for("share");
     const knownIds = new Set(known.map((row) => row.id));
     if (assetIds.some((id) => !knownIds.has(id))) {
       throw new BadRequestException({

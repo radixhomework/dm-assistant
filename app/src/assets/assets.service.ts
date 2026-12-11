@@ -15,6 +15,7 @@ import { asc, count, desc, eq, inArray } from "drizzle-orm";
 import type { Env } from "@dm/schemas";
 import type { Db } from "../database/database.module.js";
 import { DB } from "../database/database.module.js";
+import { isForeignKeyViolation } from "../database/foreign-key-violation.js";
 import { assetReferences, assets, entities } from "../database/schema.js";
 import { ENV } from "../config/env.js";
 import { SettingsService } from "../settings/settings.service.js";
@@ -158,15 +159,35 @@ async function backfillPairs(
   return backfilled;
 }
 
-/** Pure: partitions the wanted pairs by whether their asset exists. */
+/** Pure: partitions the wanted pairs by whether their asset exists —
+ * the dangling ones keep only what the sweep reports. */
 function sweepSplitByLiveAssets(
   wanted: SweepPair[],
   liveIds: Set<string>,
-): { backfillable: SweepPair[]; dangling: SweepPair[] } {
+): { backfillable: SweepPair[]; dangling: Array<{ slug: string; assetId: string }> } {
   return {
     backfillable: wanted.filter((pair) => liveIds.has(pair.assetId)),
-    dangling: wanted.filter((pair) => !liveIds.has(pair.assetId)),
+    dangling: wanted
+      .filter((pair) => !liveIds.has(pair.assetId))
+      .map(({ slug, assetId }) => ({ slug, assetId })),
   };
+}
+
+/**
+ * The wanted assets that exist, held for share until the sweep's
+ * transaction ends: a deletion running meanwhile waits for the backfill
+ * instead of breaking its insert with a foreign-key error, and one that
+ * landed first leaves its reference reported as dangling (PR review of
+ * 2026-12-11).
+ */
+async function liveAssetIds(tx: Tx, wantedIds: string[]): Promise<Set<string>> {
+  if (wantedIds.length === 0) return new Set();
+  const rows = await tx
+    .select({ id: assets.id })
+    .from(assets)
+    .where(inArray(assets.id, wantedIds))
+    .for("share");
+  return new Set(rows.map((row) => row.id));
 }
 
 /**
@@ -430,7 +451,17 @@ export class AssetsService {
     const row = await this.rowById(id);
     const records = await this.referencingRecords(id);
     if (records.length > 0) throw new AssetInUseError(records);
-    await this.db.delete(assets).where(eq(assets.id, id));
+    try {
+      await this.db.delete(assets).where(eq(assets.id, id));
+    } catch (error) {
+      // A reference landed between the check above and the delete, and
+      // the database's RESTRICT stopped it: answer as the check would
+      // have, with the records (PR review of 2026-12-11).
+      if (!isForeignKeyViolation(error)) throw error;
+      const racing = await this.referencingRecords(id);
+      if (racing.length === 0) throw error;
+      throw new AssetInUseError(racing);
+    }
     await this.discard([row.s3Key, row.thumbnailKey]);
   }
 
@@ -471,15 +502,10 @@ export class AssetsService {
       const trackedKeys = new Set(tracked.map((row) => `${row.entityId}:${row.assetId}`));
       const wanted = sweepWantedPairs(records, trackedKeys);
       const wantedIds = [...new Set(wanted.map((pair) => pair.assetId))];
-      const live =
-        wantedIds.length > 0
-          ? new Set(
-              (await tx.select({ id: assets.id }).from(assets).where(inArray(assets.id, wantedIds))).map(
-                (row) => row.id,
-              ),
-            )
-          : new Set<string>();
-      const { backfillable, dangling } = sweepSplitByLiveAssets(wanted, live);
+      const { backfillable, dangling } = sweepSplitByLiveAssets(
+        wanted,
+        await liveAssetIds(tx, wantedIds),
+      );
       const backfilled = await backfillPairs(tx, backfillable);
       if (backfilled.length > 0) {
         this.logger.warn(

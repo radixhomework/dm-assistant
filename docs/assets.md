@@ -108,11 +108,12 @@ On every save, the application recomputes the record's reference set from its fi
 - the same asset referenced twice is stored once;
 - removing the reference releases the asset;
 - a save referencing an unknown asset id is refused (`asset_not_found`) and leaves the stored record unchanged;
+- a deletion racing a save keeps those answers in either order: the save holds the assets it references, so a deletion that starts during the write waits for it, and one that landed first leaves the save refused (`asset_not_found`) — never a broken write;
 - deleting a record removes its references (the rows cascade with the record).
 
 ### Deletion guard
 
-An asset still referenced is not deletable — the service answers 409 with the referencing records, and `asset_references.asset_id` is `ON DELETE RESTRICT` at the database level. Remove the references (or delete the records) first.
+An asset still referenced is not deletable — the service answers 409 with the referencing records, and `asset_references.asset_id` is `ON DELETE RESTRICT` at the database level. Remove the references (or delete the records) first. A reference that lands while a deletion is under way gets the same answer: the database's `RESTRICT` stops the deletion, and the service translates it into the 409.
 
 ## Deployment sweep
 
