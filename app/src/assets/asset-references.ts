@@ -33,7 +33,11 @@ function imageDestinations(prose: string): string[] {
     if (value === null || typeof value !== "object") return;
     const token = value as { type?: unknown; href?: unknown };
     if (token.type === "image") {
+      // What an image token holds is its alternative text, rendered as
+      // text: an image written there displays nothing (PR review of
+      // 2026-12-11).
       destinations.push(typeof token.href === "string" ? token.href : "");
+      return;
     }
     // Tokens nest under whatever key their block uses (tokens, items,
     // header, rows): the walk stays valid if marked adds a container.

@@ -105,6 +105,17 @@ describe("parseAssetReferences", () => {
     expect(parsed.foreign).toEqual([]);
   });
 
+  it("reads an image written inside another image's alt text as text", () => {
+    // The inner image is the outer one's alternative text: the editor
+    // renders one image, so the inner destination is neither tracked
+    // nor refused (PR review of 2026-12-11).
+    const parsed = parseAssetReferences({
+      dm_summary: `![![inner](https://example.com/x.png)](/api/assets/${A})`,
+    });
+    expect(parsed.assetIds).toEqual([A]);
+    expect(parsed.foreign).toEqual([]);
+  });
+
   it("tracks images wherever the renderer shows them", () => {
     const prose = [
       "- item",
