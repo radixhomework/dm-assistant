@@ -12,6 +12,7 @@ import {
   Req,
   Res,
 } from "@nestjs/common";
+import { Throttle } from "@nestjs/throttler";
 import type { Response } from "express";
 import { z } from "zod";
 import type { AuthedRequest } from "../auth/auth.guard.js";
@@ -32,6 +33,14 @@ const pageSizeSchema = z.coerce
 /** Assets are never rewritten (the id is single-use): the browser may
  * keep them a year without asking again (ARCHITECTURE §6). */
 const IMMUTABLE_CACHE = "private, max-age=31536000, immutable";
+
+/**
+ * Uploads per minute, per account — far above a hand-driven manager,
+ * which sends one file at a time. Declared ahead of its enforcement:
+ * the throttler guard is wired with the hardening work (ROADMAP P6),
+ * as for the auth routes (assets change, task 5.9).
+ */
+const UPLOAD_THROTTLE = { default: { limit: 30, ttl: 60_000 } };
 
 type AssetVariant = "original" | "thumbnail";
 
@@ -99,6 +108,7 @@ export class AssetsController {
 
   @Put(":id/:fileName")
   @HttpCode(201)
+  @Throttle(UPLOAD_THROTTLE)
   async upload(
     @Param("id") id: string,
     @Param("fileName") fileName: string,

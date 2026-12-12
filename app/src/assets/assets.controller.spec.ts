@@ -77,6 +77,16 @@ describe("AssetsController", () => {
   });
 
   describe("upload", () => {
+    it("declares its throttle on the default throttler, for when the guard is wired", () => {
+      // @nestjs/throttler keys the decorator's metadata on the handler by
+      // throttler name (THROTTLER:LIMIT, THROTTLER:TTL); "default" is the
+      // only throttler the application declares, and the constants are
+      // not exported from the package root (assets change, task 5.9).
+      const handler = AssetsController.prototype.upload;
+      expect(Reflect.getMetadata("THROTTLER:LIMITdefault", handler)).toBe(30);
+      expect(Reflect.getMetadata("THROTTLER:TTLdefault", handler)).toBe(60_000);
+    });
+
     it("hands the raw request stream and the declared length to the service", async () => {
       const request = { user: { id: "user-1" } } as unknown as AuthedRequest;
       await controller.upload(UUID, "map.png", "1234", request);

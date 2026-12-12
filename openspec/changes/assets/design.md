@@ -40,6 +40,7 @@ The browser generates the UUID (`crypto.randomUUID()`); the server validates it 
 - *Why:* ARCHITECTURE §6 says `PUT`; a PUT needs a client-known identity; a random id that is never reused makes every object immutable, which is what licenses `Cache-Control: immutable` without content hashing.
 - *Alternative: server-generated id through `POST`.* Departs from the documented contract for no benefit. *Alternative: content-hash identity.* Requires buffering or a second pass — contradicting zero-buffer streaming.
 - The file name is a path segment (basename, no separators, bounded length), kept as metadata for `Content-Disposition`; it never reaches the object key.
+- **Upload throttle (task 5.9).** The upload route declares `@Throttle({ default: { limit: 30, ttl: 60_000 } })` — thirty uploads a minute per account, far above a manager that sends one file at a time — the way the auth routes declare theirs. Nothing enforces it until the hardening work (ROADMAP P6) wires the throttler guard; the threshold is the DM's to confirm or change then.
 
 ### D3 — `@aws-sdk/client-s3` against any S3 endpoint
 
