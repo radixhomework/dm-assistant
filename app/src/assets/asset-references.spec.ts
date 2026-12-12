@@ -34,6 +34,62 @@ describe("parseAssetReferences", () => {
     ]);
   });
 
+  it("reads asset and foreign sources from HTML image blocks", () => {
+    const parsed = parseAssetReferences({
+      dm_summary: `<div>
+<IMG alt="map > label" SRC=/api/assets/${A}>
+<img src="https://example.com/a.png?x=1&amp;y=2">
+</div>`,
+    });
+    expect(parsed.assetIds).toEqual([A]);
+    expect(parsed.foreign).toEqual([
+      { key: "dm_summary", destination: "https://example.com/a.png?x=1&y=2" },
+    ]);
+  });
+
+  it("ignores HTML image text in comments, code, and attributes", () => {
+    const parsed = parseAssetReferences({
+      dm_summary: [
+        '<!-- <img src="https://example.com/comment.png"> -->',
+        '',
+        '`<img src="https://example.com/code.png">`',
+        '',
+        `<div title='<img src="https://example.com/attribute.png">'></div>`,
+      ].join("\n"),
+    });
+    expect(parsed).toEqual({ assetIds: [], foreign: [] });
+  });
+
+  it("finds images after code spans with pipes in table cells", () => {
+    const parsed = parseAssetReferences({
+      dm_summary: [
+        "| Code | Map |",
+        "| --- | --- |",
+        `| \`a | b\` | ![map](/api/assets/${A}) |`,
+        "| `x | y` | ![ext](https://example.com/table.png) |",
+      ].join("\n"),
+    });
+    expect(parsed.assetIds).toEqual([A]);
+    expect(parsed.foreign).toEqual([
+      { key: "dm_summary", destination: "https://example.com/table.png" },
+    ]);
+  });
+
+  it("finds an image at the start of a typed block and ignores image syntax in a reference name", () => {
+    const parsed = parseAssetReferences({
+      dm_summary: [
+        ":::attention",
+        "    ![code](https://example.com/code.png)",
+        "",
+        `![map](/api/assets/${A})`,
+        ":::",
+        "",
+        '$"![reference name](https://example.com/reference.png)"',
+      ].join("\n"),
+    });
+    expect(parsed).toEqual({ assetIds: [A], foreign: [] });
+  });
+
   it("reports a gateway path that is not a valid uuid", () => {
     const parsed = parseAssetReferences({
       dm_summary: "![map](/api/assets/not-a-uuid)",

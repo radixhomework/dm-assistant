@@ -486,6 +486,10 @@ describe("EntitiesService edge cases", () => {
     await expect(service.create(bad)).rejects.toMatchObject({
       response: { code: "fields_invalid", issues: [{ path: "dm_summary" }] },
     });
+    const rawHtml = { ...bad, fields: { dm_summary: '<img src="https://example.com/tower.png">' } };
+    await expect(service.create(rawHtml)).rejects.toMatchObject({
+      response: { code: "fields_invalid", issues: [{ path: "dm_summary" }] },
+    });
     // An asset-typed field refuses anything that is not the exact form.
     const badIllustration = {
       slug: "asset-place",

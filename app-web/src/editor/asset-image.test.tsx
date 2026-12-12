@@ -36,6 +36,17 @@ describe("asset images in prose (reading view)", () => {
     expect(screen.getByText("Lost map")).toBeDefined();
   });
 
+  it("renders HTML images in blocks and drops them from inline HTML", () => {
+    const markdown = [
+      `<div><img src="${ASSET}" alt="HTML map"></div>`,
+      "",
+      'Inline <img src="https://example.com/inline.png" alt="Inline map"> text.',
+    ].join("\n");
+    renderWithProviders(<ProseEditor readonly markdown={markdown} />);
+    expect(screen.getByAltText("HTML map").getAttribute("src")).toBe(`${ASSET}/thumbnail`);
+    expect(screen.queryByAltText("Inline map")).toBeNull();
+  });
+
   it("renders a foreign destination as a plain image", () => {
     renderWithProviders(
       <ProseEditor readonly markdown="![External](https://example.com/tower.png)" />,

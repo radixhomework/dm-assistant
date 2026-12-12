@@ -1,5 +1,13 @@
-import { Lexer } from "marked";
-import { assetFieldKeys, proseFieldKeys } from "@dm/schemas";
+import { Marked, type Tokens } from "marked";
+import { parseFragment, type DefaultTreeAdapterTypes } from "parse5";
+import { Table } from "@tiptap/extension-table/table";
+import {
+  assetFieldKeys,
+  proseFieldKeys,
+  referenceTokenizer,
+  typedBlockNames,
+  typedBlockTokenizer,
+} from "@dm/schemas";
 
 export type ParsedAssetReferences = {
   /** Asset ids the fields reference, deduplicated, first-seen order. */
@@ -12,17 +20,59 @@ export type ParsedAssetReferences = {
 const EXACT_ASSET_PATH =
   /^\/api\/assets\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
-/**
- * The image destinations of a prose field, read where the editor reads
- * them: the record editor renders Markdown through `@tiptap/markdown`,
- * whose parser is `marked`, so its lexer gives exactly the image
- * tokens the renderer shows. What is no image for it is none here —
- * code spans and code blocks, an escaped `!`, a code span between a
- * label and its destination; what is one for it is tracked wherever
- * it sits — lists, quotes, tables, link labels, reference definitions,
- * after a literal unmatched backtick (PR review of 2026-12-10: the
- * hand-written scanner kept diverging from CommonMark on each).
- */
+// Use the table tokenizer that TipTap itself registers, plus the app's
+// shared tokenizers that can contain or consume image syntax.
+const markdown = new Marked();
+const tokenizers = [
+  Table.config.markdownTokenizer!,
+  ...typedBlockNames.map(typedBlockTokenizer),
+  referenceTokenizer,
+];
+for (const { name, level = "inline", start, tokenize } of tokenizers) {
+  markdown.use({
+    extensions: [{
+      name,
+      level,
+      start: typeof start === "string" ? (src) => src.indexOf(start) : start,
+      tokenizer(src, tokens) {
+        const lexer = this.lexer;
+        const token = tokenize(src, tokens, {
+          inlineTokens: (text) => lexer.inlineTokens(text),
+          blockTokens(text) {
+            // Match TipTap's tokenizer helper: nested blocks must not
+            // change the parent lexer's block state.
+            const top = lexer.state.top;
+            try {
+              return lexer.blockTokens(text);
+            } finally {
+              lexer.state.top = top;
+            }
+          },
+        });
+        // The TipTap table tokenizer returns the Marked token produced
+        // by blockTokens above; its public type is broader than Marked's.
+        if (token?.type && token.raw) return token as Tokens.Generic;
+      },
+    }],
+  });
+}
+
+function collectHtmlImages(html: string, destinations: string[]): void {
+  const fragment = parseFragment(html, { scriptingEnabled: false });
+  const pending: DefaultTreeAdapterTypes.ChildNode[] = fragment.childNodes.reverse();
+  while (pending.length > 0) {
+    const node = pending.pop()!;
+    if ("tagName" in node && node.tagName === "img") {
+      const src = node.attrs.find((attr) => attr.name === "src")?.value;
+      // The editor's image parse rule is img[src] with data URLs disabled.
+      if (src !== undefined && !src.startsWith("data:")) destinations.push(src);
+    }
+    if ("childNodes" in node) {
+      for (let i = node.childNodes.length - 1; i >= 0; i--) pending.push(node.childNodes[i]!);
+    }
+  }
+}
+
 function imageDestinations(prose: string): string[] {
   const destinations: string[] = [];
   const visit = (value: unknown): void => {
@@ -31,7 +81,7 @@ function imageDestinations(prose: string): string[] {
       return;
     }
     if (value === null || typeof value !== "object") return;
-    const token = value as { type?: unknown; href?: unknown };
+    const token = value as { type?: unknown; href?: unknown; block?: unknown; text?: unknown };
     if (token.type === "image") {
       // What an image token holds is its alternative text, rendered as
       // text: an image written there displays nothing (PR review of
@@ -39,11 +89,16 @@ function imageDestinations(prose: string): string[] {
       destinations.push(typeof token.href === "string" ? token.href : "");
       return;
     }
+    if (token.type === "html" && token.block === true && typeof token.text === "string") {
+      // TipTap's Image is a block node; its inline HTML parser drops it.
+      collectHtmlImages(token.text, destinations);
+      return;
+    }
     // Tokens nest under whatever key their block uses (tokens, items,
     // header, rows): the walk stays valid if marked adds a container.
     for (const child of Object.values(value)) visit(child);
   };
-  visit(Lexer.lex(prose));
+  visit(markdown.lexer(prose));
   return destinations;
 }
 
