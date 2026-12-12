@@ -24,7 +24,7 @@ Assumptions recorded (minor points, open to revision):
 
 ### Modified Capabilities
 
-- `assets`: the library listing carries each asset's folder and accepts a folder filter; upload accepts an optional destination folder. (This change stacks on the un-archived `assets` change — its capabilities are pending deltas; `assets` must be synced/archived before this change, and this change's deltas are written against those pending specs.)
+- `assets`: the library listing carries each asset's folder and accepts a folder filter; upload accepts an optional destination folder. (The `assets` change is archived and its capabilities are synced into the main specs; this change's deltas are written against them.)
 - `record-asset-references`: the manager's upload no longer closes the manager nor auto-chooses; the dialog and the standalone page share the same manager surface (the page without a choosing action).
 
 ## Impact

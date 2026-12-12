@@ -1,7 +1,11 @@
 ## MODIFIED Requirements
 
-### Requirement: Asset listing
-`GET /api/assets` SHALL answer the paged library newest first with dimensions, reference counts and each asset's folder (id and name, null when uncategorized), and SHALL accept an optional folder filter (`?folder=<id>` for a folder, `?folder=none` for uncategorized). Every authenticated account keeps access.
+### Requirement: Asset library listing
+The application SHALL provide an authenticated listing of the assets, newest first and in pages, each entry carrying the identifier, the stored file name, the display name (the file name without its extension), content type, size, pixel dimensions, upload date, the paths of the original and of the thumbnail, the number of records referencing it, and the asset's folder (identifier and name, `null` when uncategorized). The listing SHALL accept an optional folder filter: `?folder=<id>` for one folder, `?folder=none` for the uncategorized assets.
+
+#### Scenario: Library feeds a picker
+- **WHEN** an authenticated DM opens the asset picker
+- **THEN** the most recently uploaded assets are listed first with their thumbnails
 
 #### Scenario: Listing carries folders
 - **WHEN** asset A is in folder "Maps" and asset B is uncategorized

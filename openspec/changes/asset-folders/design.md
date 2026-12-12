@@ -3,7 +3,7 @@
 See `proposal.md` — Why. What shapes the approach:
 
 - **The asset gateway is R2-fresh.** `assets` (id, s3_key, thumbnail_key, file_name, content_type, size, width, height, uploaded_by, uploaded_at) and `asset_references` exist; the reference form is the exact path `/api/assets/<uuid>` tracked on every save. The manager dialog (`assets-manager.tsx`) owns listing, upload (XHR progress), delete with the in-use refusal, and is opened by the record form's asset fields, the editor's `onPickImage`, and nowhere else — there is no standalone page.
-- **The R2 spec pins the current upload behaviour** ("a completed upload places the new asset at the top of the library already chosen" and the manager closes). The DM's request of 2026-12-07 reverses the auto-close/auto-select: the delta in this change modifies the pending `record-asset-references` requirement.
+- **The R2 spec pins the current upload behaviour** ("a completed upload places the new asset at the top of the library already chosen" and the manager closes). The DM's request of 2026-12-07 reverses the auto-close/auto-select: the delta in this change modifies the `record-asset-references` requirement of the main specs.
 - **The header quick links** (gaps, search, account) are rendered by the shell banner; the `/assets` page joins them. The list pages live under `app-web/src/pages/` with colocated `.test.tsx` files and the impeccable skills govern UI work.
 - **Constraints.** ARCHITECTURE §6: assets are immutable objects keyed by client UUID; the reference form is path-based (decision D1 of the assets change) — this is exactly what makes folder moves harmless. Charter rule 3 (fluid prose) does not apply here; this is Operate-mode UI.
 
@@ -55,9 +55,9 @@ One level, name unique per instance (trim + case-fold compare, mirroring the tag
 
 The shell banner gains an images icon next to the existing quick links, navigating to `/assets`. The page is a standard list page (same router pattern, colocated tests); it does not intercept unsaved-edit guards because it writes nothing of the record forms — its actions (move, delete, upload, folder CRUD) save immediately.
 
-### D7 — Change stacking on the un-archived `assets` change
+### D7 — Deltas target the synced `assets` specs
 
-The `assets` and `record-asset-references` capabilities exist only as deltas of the still-active `assets` change, so this change's MODIFIED deltas have no main-spec target yet (the validator notes it). **Archive order is part of the plan: `assets` first, then `asset-folders`** — or a `openspec-sync-specs` of the assets change immediately before archiving this one. The deltas here are written against the assets change's pending spec texts.
+The `assets` change is archived (2026-12-12) and its `assets` and `record-asset-references` capabilities are synced into the main specs: this change's MODIFIED deltas target them directly. A MODIFIED block replaces a whole requirement, so each one carries every scenario the main spec has — restated where the upload-keeps-open behaviour changes it (`Uploading a new image`, `Uploading then inserting`).
 
 ## Risks / Trade-offs
 
