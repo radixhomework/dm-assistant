@@ -97,7 +97,7 @@ An asset reference is the asset's path, `/api/assets/<id>`, stored as a plain st
 - saving a prose field containing an image whose destination is not an asset path is refused the same way (`fields_invalid`, field named);
 - a *link* to any destination stays fine — `[the tower](https://example.com/tower)` is not an image.
 
-What counts as an image is what the editor's Markdown parser (CommonMark) says. Text inside code — a code span, a fenced or indented code block — is never an image, so the DM can document image syntax without being refused; an image is tracked wherever the editor shows it (a list, a quote, a table, a link label).
+What counts as an image is what the editor's Markdown parser (CommonMark) says. Text inside code — a code span, a fenced or indented code block — is never an image, so the DM can document image syntax without being refused; an image is tracked wherever the editor shows it (a list, a quote, a table, a link label). An HTML `<img>` in its own block counts the same way and follows the same rule: an asset path is tracked, anything else is refused.
 
 The record form and the editor's image action never type a path: both open the **asset manager** (library, upload with progress, delete), and the editor inserts the chosen asset at the caret with the file name as alt text.
 

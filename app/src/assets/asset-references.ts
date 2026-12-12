@@ -59,7 +59,7 @@ for (const { name, level = "inline", start, tokenize } of tokenizers) {
 
 function collectHtmlImages(html: string, destinations: string[]): void {
   const fragment = parseFragment(html, { scriptingEnabled: false });
-  const pending: DefaultTreeAdapterTypes.ChildNode[] = fragment.childNodes.reverse();
+  const pending: DefaultTreeAdapterTypes.ChildNode[] = fragment.childNodes.toReversed();
   while (pending.length > 0) {
     const node = pending.pop()!;
     if ("tagName" in node && node.tagName === "img") {
@@ -73,6 +73,17 @@ function collectHtmlImages(html: string, destinations: string[]): void {
   }
 }
 
+/**
+ * The image destinations of a prose field, read where the editor reads
+ * them: the editor's own Markdown lexer (marked) fed the tokenizers it
+ * registers — TipTap's table tokenizer, and the typed blocks and
+ * references shared through `@dm/schemas` — and, for the images the
+ * editor reads from block-level HTML, an HTML5 parser applying its
+ * `img[src]` rule. What is no image for the editor is none here (text
+ * in code, inline or commented HTML); what is one for it is tracked
+ * wherever it sits (PR reviews of 2026-12-10 to 2026-12-12: the scan
+ * kept diverging from the renderer on each).
+ */
 function imageDestinations(prose: string): string[] {
   const destinations: string[] = [];
   const visit = (value: unknown): void => {
