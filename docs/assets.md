@@ -91,11 +91,42 @@ A client that sends no `Content-Length` (browsers always send one) is spooled to
 
 ## Referencing an asset from a record
 
-An asset reference is the asset's path, `/api/assets/<id>`, stored as a plain string: the value of the Illustration field, or the destination of an image in a prose field (`![North Realm](/api/assets/<id>)`). This is the only accepted image destination — an external image is referenced by a link, never embedded.
+An asset reference is the asset's path, `/api/assets/<id>`, stored as a plain string: the value of the Illustration field, or the destination of an image in a prose field (`![North Realm](/api/assets/<id>)`). This is the **only accepted image destination** — an external image is referenced by a link, never embedded:
 
-**Until round 2 ships reference tracking, storing an asset path in a record is refused** (the save answers `fields_invalid` naming the field): the deletion guard can only protect tracked references, so the gateway accepts no untracked one. A link to the path stays fine.
+- the Illustration field only accepts the exact `/api/assets/<uuid>` form (anything else answers `fields_invalid` naming the field);
+- saving a prose field containing an image whose destination is not an asset path is refused the same way (`fields_invalid`, field named);
+- a *link* to any destination stays fine — `[the tower](https://example.com/tower)` is not an image.
 
-*(Reference tracking, the asset manager and the viewer are delivered in round 2 of the assets change.)*
+What counts as an image is what the editor's Markdown parser (CommonMark) says. Text inside code — a code span, a fenced or indented code block — is never an image, so the DM can document image syntax without being refused; an image is tracked wherever the editor shows it (a list, a quote, a table, a link label). An HTML `<img>` in its own block counts the same way and follows the same rule: an asset path is tracked, anything else is refused.
+
+The record form and the editor's image action never type a path: both open the **asset manager** (library, upload with progress, delete), and the editor inserts the chosen asset at the caret with the file name as alt text.
+
+### Tracking rules
+
+On every save, the application recomputes the record's reference set from its fields — asset-typed values and prose image destinations — delete-then-insert into `asset_references`, in the same transaction as the mentions:
+
+- the same asset referenced twice is stored once;
+- removing the reference releases the asset;
+- a save referencing an unknown asset id is refused (`asset_not_found`) and leaves the stored record unchanged;
+- a deletion racing a save keeps those answers in either order: the save holds the assets it references, so a deletion that starts during the write waits for it, and one that landed first leaves the save refused (`asset_not_found`) — never a broken write;
+- deleting a record removes its references (the rows cascade with the record).
+
+### Deletion guard
+
+An asset still referenced is not deletable — the service answers 409 with the referencing records, and `asset_references.asset_id` is `ON DELETE RESTRICT` at the database level. Remove the references (or delete the records) first. A reference that lands while a deletion is under way gets the same answer: the database's `RESTRICT` stops the deletion, and the service translates it into the 409.
+
+## Deployment sweep
+
+The R2 deployment runs a one-off **untracked-reference sweep**: over every stored record, the references parsed from the fields are compared with the tracked rows; a bypassed reference (an export/import, a manual write) is backfilled and reported, a record naming a missing asset is reported as an error. Run it after the migrated image is up, once per instance:
+
+```bash
+docker exec -w /repo/app <app container> node dist/assets/sweep.js
+# Swept 128 records: 0 reference(s) backfilled, 0 dangling reference(s).
+```
+
+The command exits non-zero when it backfilled anything or found dangling references — check the output before considering the deployment complete. Nothing to report is the expected steady state: the save path tracks on every write.
+
+Reading views show the thumbnail and open the **scaled viewer** (original fitted to the viewport, natural-size toggle); an image whose thumbnail cannot load shows its alternative text only.
 
 ## Operator setup
 

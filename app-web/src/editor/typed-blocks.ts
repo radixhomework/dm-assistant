@@ -1,4 +1,5 @@
 import { Node, mergeAttributes } from "@tiptap/core";
+import { typedBlockTokenizer, type TypedBlockName } from "@dm/schemas";
 
 /**
  * Typed-block factory for the Scene running-notes pattern (PRE-SPEC.md §6):
@@ -9,10 +10,7 @@ import { Node, mergeAttributes } from "@tiptap/core";
  * product is DM-only, so there is no access model behind them.
  */
 
-export type TypedBlockName = "attention" | "paraphrase" | "develop";
-
 export function createTypedBlock(name: TypedBlockName): Node {
-  const token = name;
   const attr = `data-typed-block`;
 
   return Node.create({
@@ -32,24 +30,9 @@ export function createTypedBlock(name: TypedBlockName): Node {
       ];
     },
 
-    markdownTokenName: token,
+    markdownTokenName: name,
 
-    markdownTokenizer: {
-      name: token,
-      level: "block",
-      start: `:::${name}`,
-      tokenize(src, _tokens, lexer) {
-        const pattern = String.raw`^:::${name}[\t]*\n([\s\S]*?)\n:::[\t]*(?:\n|$)`;
-        const open = new RegExp(pattern).exec(src);
-        if (!open) return undefined;
-        return {
-          type: token,
-          raw: open[0],
-          text: open[1],
-          tokens: lexer.blockTokens(open[1]),
-        };
-      },
-    },
+    markdownTokenizer: typedBlockTokenizer(name),
 
     parseMarkdown(token, helpers) {
       return helpers.createNode(name, undefined, helpers.parseChildren(token.tokens ?? []));

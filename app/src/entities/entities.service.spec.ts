@@ -1,7 +1,13 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { resetTables, testDb } from "../testing/test-db.js";
-import { entities, mentions, users } from "../database/schema.js";
+import {
+  assetReferences,
+  assets,
+  entities,
+  mentions,
+  users,
+} from "../database/schema.js";
 import { EntitiesService, foldStatuses, parseMentionSlugs } from "./entities.service.js";
 import { RelationshipsService } from "../relationships/relationships.service.js";
 import { CatalogSourcesService } from "../catalog-sources/sources.service.js";
@@ -443,81 +449,147 @@ describe("EntitiesService edge cases", () => {
     });
   });
 
-  // Round-1 guard of the assets change: no record may hold a gateway
-  // asset path before reference tracking ships (round 2).
-  it("refuses an asset path in an asset-typed field until tracking ships", async () => {
-    const bad = {
-      slug: "asset-place",
-      type: "places",
-      perimeter: "world" as const,
-      title: "Asset Place",
-      fields: { illustration: "/api/assets/9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b" },
-    };
-    await expect(service.create(bad)).rejects.toMatchObject({
-      response: { code: "fields_invalid", issues: [{ path: "illustration" }] },
+  // Assets change, round 2 — the tracked reference form.
+  const ASSET_A = "9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b";
+  const ASSET_B = "0b1e2f3a-4c5d-4e5f-8a9b-0c1d2e3f4a5b";
+
+  /** Seeds one assets row (the S3 objects are not needed for tracking). */
+  async function seedAsset(id: string): Promise<void> {
+    await testDb.insert(assets).values({
+      id,
+      s3Key: `assets/${id}/original`,
+      thumbnailKey: `assets/${id}/thumbnail.webp`,
+      fileName: `${id}.png`,
+      contentType: "image/png",
+      size: 1000,
+      width: 100,
+      height: 100,
     });
-    // Prose images pointing at the gateway are refused the same way.
-    const prose = {
+  }
+
+  async function referencedAssets(entityId: string): Promise<string[]> {
+    const rows = await testDb
+      .select({ assetId: assetReferences.assetId })
+      .from(assetReferences)
+      .where(eq(assetReferences.entityId, entityId));
+    return rows.map((row) => row.assetId).sort();
+  }
+
+  it("refuses an external image in prose with the field named, a link stays fine", async () => {
+    const bad = {
       slug: "asset-scene",
       type: "scene",
       perimeter: "campaign" as const,
       title: "Asset Scene",
-      fields: { dm_summary: "See ![map](/api/assets/9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b)" },
+      fields: { dm_summary: "See ![tower](https://example.com/tower.png)" },
     };
-    await expect(service.create(prose)).rejects.toMatchObject({
+    await expect(service.create(bad)).rejects.toMatchObject({
       response: { code: "fields_invalid", issues: [{ path: "dm_summary" }] },
     });
-    // A link to the gateway (not an image) stays fine, as does any URL.
+    const rawHtml = { ...bad, fields: { dm_summary: '<img src="https://example.com/tower.png">' } };
+    await expect(service.create(rawHtml)).rejects.toMatchObject({
+      response: { code: "fields_invalid", issues: [{ path: "dm_summary" }] },
+    });
+    // An asset-typed field refuses anything that is not the exact form.
+    const badIllustration = {
+      slug: "asset-place",
+      type: "places",
+      perimeter: "world" as const,
+      title: "Asset Place",
+      fields: { illustration: `https://dm.example.com/api/assets/${ASSET_A}` },
+    };
+    await expect(service.create(badIllustration)).rejects.toMatchObject({
+      response: { code: "fields_invalid", issues: [{ path: "illustration" }] },
+    });
+    // A link is not an image and stays fine.
     const ok = {
       slug: "linked-scene",
       type: "scene",
       perimeter: "campaign" as const,
       title: "Linked Scene",
       fields: {
-        dm_summary: "[the map](/api/assets/9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b) and ![tower](https://example.com/t.png)",
+        dm_summary: "[the map](/api/assets/9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b) and [tower](https://example.com/tower)",
       },
     };
     const created = await service.create(ok);
-    expect(created.fields.dm_summary).toContain("![tower]");
+    expect(created.fields.dm_summary).toContain("[the map]");
   });
 
-  it("refuses the disguise forms a renderer would normalize", async () => {
-    const UUID = "9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b";
-    const attempts: Array<{ key: string; value: string }> = [
-      // Angle-bracketed Markdown destination — the parser drops the brackets.
-      { key: "dm_summary", value: `![map](</api/assets/${UUID}>)` },
-      // Dot segments — URL resolution lands on the gateway.
-      { key: "dm_summary", value: `![map](/api/./assets/${UUID})` },
-      // Absolute same-origin URL — the browser requests this instance.
-      { key: "dm_summary", value: `![map](https://dm.example.com/api/assets/${UUID})` },
-      // Percent-encoded destination.
-      { key: "dm_summary", value: `![map](/%61pi/assets/${UUID})` },
-    ];
-    let n = 0;
-    for (const { key, value } of attempts) {
-      n += 1;
-      await expect(
-        service.create({
-          slug: `disguise-${n}`,
-          type: "scene",
-          perimeter: "campaign" as const,
-          title: `Disguise ${n}`,
-          fields: { [key]: value },
-        }),
-      ).rejects.toMatchObject({
-        response: { code: "fields_invalid", issues: [{ path: key }] },
-      });
-    }
-    // The illustration field refuses the absolute-URL form as well.
+  it("tracks the illustration and a prose image, then releases on removal", async () => {
+    await seedAsset(ASSET_A);
+    await seedAsset(ASSET_B);
+    const created = await service.create({
+      slug: "tracked-scene",
+      type: "scene",
+      perimeter: "campaign" as const,
+      title: "Tracked Scene",
+      fields: {
+        illustration: `/api/assets/${ASSET_A}`,
+        dm_summary: `![map](/api/assets/${ASSET_B}) and ![again](/api/assets/${ASSET_A})`,
+      },
+    });
+    // Both assets tracked, the one referenced twice only once.
+    expect(await referencedAssets(created.id)).toEqual([ASSET_A, ASSET_B].sort());
+    // Removing the illustration releases asset A; B stays.
+    await service.update("tracked-scene", {
+      fields: { dm_summary: `![map](/api/assets/${ASSET_B})` },
+    });
+    expect(await referencedAssets(created.id)).toEqual([ASSET_B]);
+    // An update carrying the fields back unchanged keeps the set.
+    await service.update("tracked-scene", {
+      fields: { dm_summary: `![map](/api/assets/${ASSET_B})` },
+    });
+    expect(await referencedAssets(created.id)).toEqual([ASSET_B]);
+  });
+
+  it("refuses an unknown asset with asset_not_found and leaves the record unchanged", async () => {
+    const bad = {
+      slug: "unknown-asset-place",
+      type: "places",
+      perimeter: "world" as const,
+      title: "Unknown Asset",
+      fields: { illustration: `/api/assets/${ASSET_A}` },
+    };
+    await expect(service.create(bad)).rejects.toMatchObject({
+      response: { code: "asset_not_found" },
+    });
+    await expect(service.getBySlug("unknown-asset-place")).rejects.toThrow(/not found/);
+    // On update: the stored record keeps its previous fields.
+    await service.create({
+      slug: "existing-campaign",
+      type: "campaign",
+      perimeter: "campaign" as const,
+      title: "Existing Campaign",
+    });
     await expect(
-      service.create({
-        slug: "disguise-illustration",
-        type: "places",
-        perimeter: "world" as const,
-        title: "Disguise Illustration",
-        fields: { illustration: `https://dm.example.com/api/assets/${UUID}` },
+      service.update("existing-campaign", {
+        fields: { illustration: `/api/assets/${ASSET_A}` },
       }),
-    ).rejects.toMatchObject({ response: { code: "fields_invalid" } });
+    ).rejects.toMatchObject({ response: { code: "asset_not_found" } });
+    const stored = await service.getBySlug("existing-campaign");
+    expect(stored.fields).toEqual({});
+  });
+
+  it("removes the references with the record, releasing a sole-referenced asset", async () => {
+    await seedAsset(ASSET_A);
+    const created = await service.create({
+      slug: "doomed-scene",
+      type: "scene",
+      perimeter: "campaign" as const,
+      title: "Doomed Scene",
+      fields: { illustration: `/api/assets/${ASSET_A}` },
+    });
+    expect(await referencedAssets(created.id)).toEqual([ASSET_A]);
+    // The FK RESTRICT holds while the record exists.
+    await expect(
+      testDb.delete(assets).where(eq(assets.id, ASSET_A)),
+    ).rejects.toThrow();
+    await service.delete("doomed-scene");
+    expect(await referencedAssets(created.id)).toEqual([]);
+    // The cascade released the asset: the row is deletable now.
+    await testDb.delete(assets).where(eq(assets.id, ASSET_A));
+    const left = await testDb.select().from(assets).where(eq(assets.id, ASSET_A));
+    expect(left).toEqual([]);
   });
 
   it("keeps structural validation for unregistered types", async () => {

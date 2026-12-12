@@ -14,6 +14,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api } from "../api/client.js";
+import { ImageViewer } from "../components/image-viewer.js";
+import { ASSET_IMAGE_OPEN } from "./asset-image.js";
+import type { PickedAsset } from "../components/assets-manager.js";
 import type { Entity } from "../types.js";
 import { recordRoute } from "../urls.js";
 import { buildExtensions } from "./extensions.js";
@@ -130,11 +133,15 @@ function ToolButton({
 export function ProseEditor({
   markdown,
   onChange,
+  onPickImage,
   readonly = false,
   frame = true,
 }: {
   readonly markdown: string;
   readonly onChange?: (markdown: string) => void;
+  /** The image action awaits it and inserts the chosen asset at the
+   * caret — never a URL typed in a prompt (record-editor spec). */
+  readonly onPickImage?: () => Promise<PickedAsset | null>;
   readonly readonly?: boolean;
   /** false renders the prose without the boxed frame — the reading
    * sheet separates prose sections with headings instead. */
@@ -147,6 +154,9 @@ export function ProseEditor({
   const [renderTick, setRenderTick] = useState(0);
   // The prose date picker anchors on the toolbar button that opened it.
   const [datePicker, setDatePicker] = useState<{ x: number; y: number } | null>(null);
+  // The scaled viewer behind reading-view asset images (the node view
+  // dispatches ASSET_IMAGE_OPEN with the original path and alt text).
+  const [viewer, setViewer] = useState<{ src: string; alt: string } | null>(null);
   // The Reference channel: lookup-only panel over the deep-link
   // catalogue — activating an entry never inserts into the content.
   const [referencePanel, setReferencePanel] = useState(false);
@@ -213,6 +223,18 @@ export function ProseEditor({
     };
   }, [editor, navigate, readonly]);
 
+  // Reading view: asset images open the scaled viewer (10.2).
+  useEffect(() => {
+    if (!editor || !readonly) return;
+    const dom = editor.view.dom;
+    const onOpen = (event: Event) => {
+      const detail = (event as CustomEvent<{ src: string; alt: string }>).detail;
+      if (detail?.src) setViewer(detail);
+    };
+    dom.addEventListener(ASSET_IMAGE_OPEN, onOpen);
+    return () => dom.removeEventListener(ASSET_IMAGE_OPEN, onOpen);
+  }, [editor, readonly]);
+
   if (!editor) return null;
 
   const cmd = () => editor.chain().focus();
@@ -249,10 +271,16 @@ export function ProseEditor({
               if (href === "") { cmd().unsetLink().run(); return; }
               cmd().setLink({ href }).run();
             }} />
-            <ToolButton editor={editor} active={false} label="🖼" title={t("editor.image")} action={() => {
-              const src = window.prompt(t("editor.imagePrompt"));
-              if (src) cmd().setImage({ src }).run();
-            }} />
+            {onPickImage && (
+              <ToolButton editor={editor} active={false} label="🖼" title={t("editor.image")} action={() => {
+                void onPickImage().then((picked) => {
+                  if (!picked) return;
+                  // The file name without its extension is the alt text.
+                  const alt = picked.fileName.replace(/\.[^.]+$/, "");
+                  cmd().setImage({ src: picked.path, alt }).run();
+                });
+              }} />
+            )}
             <IconToolButton
               icon={TableIcon}
               label={t("editor.table")}
@@ -388,6 +416,9 @@ export function ProseEditor({
             setReferencePanel(false);
           }}
         />
+      )}
+      {viewer !== null && (
+        <ImageViewer src={viewer.src} alt={viewer.alt} onClose={() => setViewer(null)} />
       )}
       <EditorContent
         editor={editor}
