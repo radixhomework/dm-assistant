@@ -88,6 +88,10 @@ export const proseFieldKeys = new Set([
   "commerce",
 ]);
 
+/** Field keys holding one asset reference — the gateway path of one
+ * image, edited through the asset manager (mirrors proseFieldKeys). */
+export const assetFieldKeys = new Set(["illustration"]);
+
 /**
  * The catalog fields the import mapping leaves to the DM: Pitch and
  * Private description stay editable on imported records

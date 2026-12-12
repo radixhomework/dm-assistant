@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  HttpException,
   Inject,
   Injectable,
 } from "@nestjs/common";
@@ -19,7 +20,10 @@ import { DB } from "../database/database.module.js";
 import { isUniqueViolation } from "../database/unique-violation.js";
 import { catalogSources, entities, mentions, relationships } from "../database/schema.js";
 import { buildSearchVector, extractSearchableText } from "../search/search-index.js";
-import { parseMentionSlugs } from "../entities/entities.service.js";
+import {
+  parseMentionSlugs,
+  writeAssetReferences,
+} from "../entities/entities.service.js";
 import { CatalogSourcesService } from "../catalog-sources/sources.service.js";
 import type { SourceView } from "../catalog-sources/sources.service.js";
 import { SettingsService } from "../settings/settings.service.js";
@@ -133,8 +137,28 @@ export class ImportService {
       let created = 0;
       let updated = 0;
       for (const mapped of creates) {
-        await this.insertImported(tx, origin, mapped, units);
-        created += 1;
+        try {
+          // Each element writes in a savepoint: a refusal rolls back
+          // the element's own writes (entity, mentions, references)
+          // before it is reported — the batch's valid elements commit
+          // alone (PR review of 2026-12-07). The elements share the
+          // batch's transaction connection and write in order (S9382's
+          // documented exception).
+          await tx.transaction(async (elementTx) => { // NOSONAR
+            await this.insertImported(elementTx, origin, mapped, units);
+          });
+          created += 1;
+        } catch (error) {
+          // One element naming an unknown asset must not abort the
+          // valid ones already written: it is reported like any other
+          // skipped element (PR review of 2026-12-07).
+          if (!isElementWriteRefusal(error)) throw error;
+          skipped.push({
+            slug: mapped.slug,
+            title: mapped.title,
+            reason: refusalCode(error),
+          });
+        }
       }
       for (const update of updates) {
         // The stateless confirm re-validates everything: the row holding
@@ -153,8 +177,20 @@ export class ImportService {
           });
           continue;
         }
-        await this.updateImported(tx, origin, row.id, update.mapped, update.rebind, units);
-        updated += 1;
+        try {
+          // The same ordered savepoint as the creates above.
+          await tx.transaction(async (elementTx) => { // NOSONAR
+            await this.updateImported(elementTx, origin, row.id, update.mapped, update.rebind, units);
+          });
+          updated += 1;
+        } catch (error) {
+          if (!isElementWriteRefusal(error)) throw error;
+          skipped.push({
+            slug: update.mapped.slug,
+            title: update.mapped.title,
+            reason: refusalCode(error),
+          });
+        }
       }
       return { created, updated, skipped };
     });
@@ -341,6 +377,10 @@ export class ImportService {
         })
         .returning();
       await this.replaceMentions(tx, row.id, fields);
+      // The reference set follows the written fields, like mentions —
+      // the import path and the save path stay equally truthful
+      // (PR review of 2026-12-06).
+      await writeAssetReferences(tx, row.id, fields);
     } catch (error) {
       if (isUniqueViolation(error)) {
         // A record created between preview and confirm holds the slug.
@@ -387,6 +427,10 @@ export class ImportService {
       })
       .where(eq(entities.id, existingId));
     await this.replaceMentions(tx, existingId, fields);
+    // Source-derived fields are overwritten, DM-authored ones kept:
+    // the set is recomputed from the merged fields so an overwritten
+    // description releases its assets (PR review of 2026-12-06).
+    await writeAssetReferences(tx, existingId, fields);
   }
 
   /**
@@ -479,4 +523,19 @@ function mappedFields(mapped: Open5eMapped): Record<string, unknown> {
   return mapped.publicDescription === null
     ? {}
     : { public_description: mapped.publicDescription };
+}
+
+function isElementWriteRefusal(
+  error: unknown,
+): error is HttpException {
+  // The reference maintenance refuses a record naming an unknown asset
+  // (asset_not_found); the import contract reports such an element
+  // individually instead of aborting the batch. The code travels in
+  // the exception's response payload (PRE-SPEC §1).
+  return error instanceof HttpException;
+}
+
+function refusalCode(error: HttpException): string {
+  const payload = error.getResponse() as { code?: string } | string;
+  return typeof payload === "string" ? payload : (payload.code ?? "invalid_element");
 }

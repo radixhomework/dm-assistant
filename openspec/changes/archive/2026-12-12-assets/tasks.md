@@ -33,7 +33,7 @@ Implementation rounds — one branch per round, merged to main at round end (the
 - [x] 5.6 `GET /api/assets/:id` and `GET /api/assets/:id/thumbnail`: stream to the response with the exact content type, `X-Content-Type-Options: nosniff`, `Content-Disposition: inline` with the sanitized file name, `Cache-Control: private, max-age=31536000, immutable`, S3 `ETag`, `If-None-Match` → 304, 404 on unknown id, session auth — controller and integration specs for each header, the 304 and both refusals
 - [x] 5.7 `GET /api/assets` listing: newest first, paged, with dimensions and reference counts — controller spec for ordering and page parameters, integration spec for the reference counts
 - [x] 5.8 `DELETE /api/assets/:id`: a referenced asset answers 409 `asset_in_use` with `{ records: [{ slug, title }] }`, an unreferenced one removes row, original and thumbnail (later GET → 404), a missing id answers 404 — service and controller specs for each case, plus a database spec proving the FK refuses deleting a referenced asset even without the service check
-- [ ] 5.9 Rate-limit the upload route (throttler, same pattern as auth) — controller spec asserting the decorator is applied *(parked: the throttler guards are not wired in the application yet — wiring ThrottlerModule/ThrottlerGuard belongs to the P6 hardening change, see the PR review of 2026-12-06)*
+- [x] 5.9 Rate-limit the upload route (throttler, same pattern as auth) — controller spec asserting the decorator is applied *(closed at R2, 2026-12-12: the route declares 30 uploads a minute per account; the guard that enforces it is wired with the P6 hardening work, as for the auth routes)*
 - [x] 5.10 R1 untracked-reference guard (PR review of 2026-12-06, strengthened after the bypass findings): targetsAssetGateway resolves values like the renderer would (dot segments, angle brackets, percent-encoding, absolute URLs) and assetReferenceSchema plus the prose image-destination check refuse everything landing on the gateway until reference tracking ships — no record of the R1 window can hold a dangling reference — service tests for the asset field, the prose image and the still-legal link/URL cases
 
 ## 6. Error codes, documentation and R1 acceptance
@@ -45,38 +45,38 @@ Implementation rounds — one branch per round, merged to main at round end (the
 
 ## 7. Reference form and tracking (R2)
 
-- [ ] 7.1 Make `assetReferenceSchema` match the exact `/api/assets/<uuid>` form — schema tests: the path accepted, an external URL and a malformed path rejected with the field named
-- [ ] 7.2 Export `assetFieldKeys` and `parseAssetReferences(fields)` from `packages/schemas`: asset-typed field values plus image destinations in prose (with or without a title), reporting foreign destinations separately — unit tests: an illustration and a prose image both found, duplicates collapsed, an external image destination reported, a `/api/assets/<not-a-uuid>` path reported, a plain link ignored
-- [ ] 7.3 Enforce it in `EntitiesService` on create and update: a foreign image destination in a prose field refuses the save (`fields_invalid`, field named); `replaceAssetReferences` (same transaction as mentions, delete-then-insert) — service tests: illustration + prose image tracked, the same asset twice tracked once, removing the illustration releases the asset, an update without changes keeps the set, an external image in prose refused
-- [ ] 7.4 Existence check on save: an unknown asset id refuses the save with `asset_not_found` and leaves the stored record unchanged — service test
-- [ ] 7.5 Record deletion removes its reference rows (cascade) and makes a sole-referenced asset deletable — service test
-- [ ] 7.6 Untracked-reference sweep at R2 deployment (PR review of 2026-12-06): one-off verification over every stored record through parseAssetReferences — with the R1 guard nothing can predate tracking, so the sweep must find zero rows to create; if any exist (guard bypassed by an export/import or a manual write), backfill them and report — integration test on a seeded record
+- [x] 7.1 Make `assetReferenceSchema` match the exact `/api/assets/<uuid>` form — schema tests: the path accepted, an external URL and a malformed path rejected with the field named
+- [x] 7.2 Export `assetFieldKeys` from `packages/schemas` and `parseAssetReferences(fields)` from the app's assets module (relocated at PR review of 2026-12-10 to read prose through the editor's own Markdown parser): asset-typed field values plus image destinations in prose (with or without a title), reporting foreign destinations separately — unit tests: an illustration and a prose image both found, duplicates collapsed, an external image destination reported, a `/api/assets/<not-a-uuid>` path reported, a plain link ignored, image-like text inside code ignored
+- [x] 7.3 Enforce it in `EntitiesService` on create and update: a foreign image destination in a prose field refuses the save (`fields_invalid`, field named); `replaceAssetReferences` (same transaction as mentions, delete-then-insert) — service tests: illustration + prose image tracked, the same asset twice tracked once, removing the illustration releases the asset, an update without changes keeps the set, an external image in prose refused
+- [x] 7.4 Existence check on save: an unknown asset id refuses the save with `asset_not_found` and leaves the stored record unchanged — service test
+- [x] 7.5 Record deletion removes its reference rows (cascade) and makes a sole-referenced asset deletable — service test
+- [x] 7.6 Untracked-reference sweep at R2 deployment (PR review of 2026-12-06): one-off verification over every stored record through parseAssetReferences — with the R1 guard nothing can predate tracking, so the sweep must find zero rows to create; if any exist (guard bypassed by an export/import or a manual write), backfill them and report — integration test on a seeded record
 
 ## 8. API client and asset manager (R2)
 
-- [ ] 8.1 Typed client functions in `app-web/src/api/assets.ts`: list, delete, upload (XMLHttpRequest with progress, error codes mapped to `ApiError`), asset and thumbnail URL helpers — unit tests for URL building and error mapping
-- [ ] 8.2 `AssetManager` dialog through the impeccable skills: paged thumbnail grid newest first, upload control accepting `.png,.jpg,.jpeg,.webp`, progress, translated errors, cancel, per-asset delete with confirmation; a completed upload puts the new asset at the top, already chosen — component tests for listing order, reuse by activation, upload success with auto-selection and insertion, unsaved edits untouched, each error message, and the delete flow (confirmed, cancelled, in-use refusal listing the records)
-- [ ] 8.3 `AssetField` for the `asset` field kind replacing the text input (thumbnail preview, remove, choose) wired into `record-form-fields.tsx` — component tests: choosing stores the path, choosing again replaces it, removing clears it
+- [x] 8.1 Typed client functions in `app-web/src/api/assets.ts`: list, delete, upload (XMLHttpRequest with progress, error codes mapped to `ApiError`), asset and thumbnail URL helpers — unit tests for URL building and error mapping
+- [x] 8.2 `AssetManager` dialog through the impeccable skills: paged thumbnail grid newest first, upload control accepting `.png,.jpg,.jpeg,.webp`, progress, translated errors, cancel, per-asset delete with confirmation; a completed upload puts the new asset at the top, already chosen — component tests for listing order, reuse by activation, upload success with auto-selection and insertion, unsaved edits untouched, each error message, and the delete flow (confirmed, cancelled, in-use refusal listing the records)
+- [x] 8.3 `AssetField` for the `asset` field kind replacing the text input (thumbnail preview, remove, choose) wired into `record-form-fields.tsx` — component tests: choosing stores the path, choosing again replaces it, removing clears it
 
 ## 9. Editor and reading view (R2)
 
-- [ ] 9.1 `ProseEditor` gains `onPickImage`; the image button awaits it and inserts `setImage({ src, alt })` at the caret with the file name without extension as alt; `window.prompt` for images is removed — component tests: the chosen asset is inserted, an uploaded asset is inserted, cancelling inserts nothing, no prompt is shown
-- [ ] 9.2 Reading-view markdown rendering: every image uses the thumbnail as `src` and is activatable; an image whose thumbnail fails to load shows its alternative text and is inert — component tests for the three cases
-- [ ] 9.3 `IllustrationBanner` shows the thumbnail and is activatable; no banner when the field is empty — component tests
-- [ ] 9.4 Rewrite the round-trip corpus fixture `images.md` with asset paths (block and inline, with titles) and add a composite carrying an asset image — verify the round-trip suite passes with an empty diff on it
-- [ ] 9.5 i18n: every new label and error message in `en.json` and `fr.json` — verify the parity test passes and a grep finds each new key in both catalogs
+- [x] 9.1 `ProseEditor` gains `onPickImage`; the image button awaits it and inserts `setImage({ src, alt })` at the caret with the file name without extension as alt; `window.prompt` for images is removed — component tests: the chosen asset is inserted, an uploaded asset is inserted, cancelling inserts nothing, no prompt is shown
+- [x] 9.2 Reading-view markdown rendering: every image uses the thumbnail as `src` and is activatable; an image whose thumbnail fails to load shows its alternative text and is inert — component tests for the three cases
+- [x] 9.3 `IllustrationBanner` shows the thumbnail and is activatable; no banner when the field is empty — component tests
+- [x] 9.4 Rewrite the round-trip corpus fixture `images.md` with asset paths (block and inline, with titles) and add a composite carrying an asset image — verify the round-trip suite passes with an empty diff on it
+- [x] 9.5 i18n: every new label and error message in `en.json` and `fr.json` — verify the parity test passes and a grep finds each new key in both catalogs
 
 ## 10. Scaled viewer (R2)
 
-- [ ] 10.1 `ImageViewer` dialog through the impeccable skills: original scaled to fit the viewport, natural-size toggle, close button, Escape and backdrop closing, focus returned to the triggering control, loading state — component tests for open, scaled/natural toggle, Escape, backdrop and focus return
-- [ ] 10.2 Wire the viewer into `IllustrationBanner` and reading-view prose images — component tests: activating an image opens the viewer with the original path
+- [x] 10.1 `ImageViewer` dialog through the impeccable skills: original scaled to fit the viewport, natural-size toggle, close button, Escape and backdrop closing, focus returned to the triggering control, loading state — component tests for open, scaled/natural toggle, Escape, backdrop and focus return
+- [x] 10.2 Wire the viewer into `IllustrationBanner` and reading-view prose images — component tests: activating an image opens the viewer with the original path
 
 ## 11. Reference counts and documentation (R2)
 
-- [ ] 11.1 Asset reference counts returned by the listing are correct after saves and record deletions — integration test: upload → reference from two records → count 2 → delete one record → count 1
-- [ ] 11.2 Update `docs/assets.md` with the reference form, the refusal of external images, the tracking rules and the deletion guard — verify the documented save example is tracked as described
+- [x] 11.1 Asset reference counts returned by the listing are correct after saves and record deletions — integration test: upload → reference from two records → count 2 → delete one record → count 1
+- [x] 11.2 Update `docs/assets.md` with the reference form, the refusal of external images, the tracking rules and the deletion guard — verify the documented save example is tracked as described
 
 ## 12. R2 acceptance
 
-- [ ] 12.1 Through the PWA on the dev stack: upload a map from the Illustration manager of a Place record, save, open the sheet, activate the illustration, close the viewer; reuse the same map from the manager in a Scene's running notes; try to delete the map from the manager — verify the deletion is refused naming both records, then remove both references and verify the deletion succeeds; save a prose field holding an external image and verify it is refused — automated where the harness allows, manual checklist otherwise
-- [ ] 12.2 Run the full round-trip suite and the i18n parity test on the finished round — verify both pass
+- [x] 12.1 Through the PWA on the dev stack: upload a map from the Illustration manager of a Place record, save, open the sheet, activate the illustration, close the viewer; reuse the same map from the manager in a Scene's running notes; try to delete the map from the manager — verify the deletion is refused naming both records, then remove both references and verify the deletion succeeds; save a prose field holding an external image and verify it is refused — automated where the harness allows, manual checklist otherwise
+- [x] 12.2 Run the full round-trip suite and the i18n parity test on the finished round — verify both pass

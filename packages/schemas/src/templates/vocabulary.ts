@@ -46,19 +46,23 @@ export type Recurrence = z.infer<typeof recurrenceSchema>;
 export const numericStringSchema = z.string().min(1).max(60);
 
 /**
- * True when a field value resolves onto this application's asset
- * gateway — a relative path, an absolute URL of any origin whose
- * pathname targets `/api/assets/`, dot segments included
- * (`/api/./assets/x` normalizes to the gateway). Angle-bracketed and
- * percent-encoded destinations are decoded first, as the Markdown
- * parser and the browser would resolve them.
- *
- * Round 1 of the assets change: a value targeting the gateway is
- * refused in record fields until reference tracking ships (round 2) —
- * an untracked reference could outlive its asset and dangle. Round 2
- * replaces this guard with the tracked reference form.
+ * The exact reference form (assets change, decision 1): one asset is
+ * named by the application's own gateway path `/api/assets/<uuid>` —
+ * lowercase hexadecimal UUID, as `crypto.randomUUID()` produces and the
+ * database stores.
  */
-export function targetsAssetGateway(value: string): boolean {
+const ASSET_PATH = /^\/api\/assets\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+/**
+ * The asset id a value names, resolved like the renderer would, or
+ * null: angle-bracketed Markdown destinations lose their brackets,
+ * percent-encoded destinations are decoded, dot segments are
+ * normalized, and an absolute URL of any origin reduces to its
+ * pathname (a same-origin one requests this instance's gateway). A
+ * plain value (`illustration.jpg`, `https://example.com/tower.png`)
+ * names no asset.
+ */
+export function assetIdOfDestination(value: string): string | null {
   let candidate = value.trim();
   if (candidate.startsWith("<") && candidate.endsWith(">")) {
     candidate = candidate.slice(1, -1).trim();
@@ -73,17 +77,17 @@ export function targetsAssetGateway(value: string): boolean {
     // the analysis clean and the semantics identical (only the pathname
     // of the resolved URL is read).
     const url = new URL(candidate, "https://dm-assistant.invalid");
-    return url.pathname === "/api/assets" || url.pathname.startsWith("/api/assets/");
+    return ASSET_PATH.exec(url.pathname)?.[1] ?? null;
   } catch {
-    return false;
+    return null;
   }
 }
 
 export const assetReferenceSchema = z
   .string()
   .max(400)
-  .refine((value) => !targetsAssetGateway(value), {
-    message: "asset references are not enabled yet",
+  .regex(ASSET_PATH, {
+    message: "an asset reference is the path /api/assets/<uuid>",
   });
 
 export const orderSchema = z.number().int().nonnegative().max(2147483647);

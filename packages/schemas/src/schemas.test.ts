@@ -7,7 +7,7 @@ import {
 } from "./entities.js";
 import { loginSchema, wizardSchema } from "./auth.js";
 import { updateSettingsSchema } from "./settings.js";
-import { assetReferenceSchema, targetsAssetGateway } from "./templates/vocabulary.js";
+import { assetIdOfDestination, assetReferenceSchema } from "./templates/vocabulary.js";
 
 describe("entity schemas", () => {
   it("accepts a valid entity creation with defaults", () => {
@@ -80,39 +80,46 @@ describe("settings schemas", () => {
   });
 });
 
-describe("targetsAssetGateway (R1 untracked-reference guard)", () => {
+describe("asset reference form (assets change, round 2)", () => {
   const UUID = "9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b";
 
-  it("recognizes every form that resolves onto the asset gateway", () => {
-    expect(targetsAssetGateway(`/api/assets/${UUID}`)).toBe(true);
+  it("accepts the exact /api/assets/<uuid> path", () => {
+    expect(assetReferenceSchema.safeParse(`/api/assets/${UUID}`).success).toBe(true);
+    expect(assetIdOfDestination(`/api/assets/${UUID}`)).toBe(UUID);
+  });
+
+  it("rejects an external URL and a malformed path", () => {
+    for (const value of [
+      "https://example.com/tower.png",
+      "illustration.jpg",
+      `/api/assets/not-a-uuid`,
+      `/api/assets/${UUID}-extra`,
+      "/api/./assets/not-a-uuid",
+      "/api/assets-x/y",
+      "/records/9a4f0c1e",
+    ]) {
+      const result = assetReferenceSchema.safeParse(value);
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error.issues[0]?.path).toEqual([]);
+      }
+    }
+  });
+
+  it("resolves destinations like the renderer would", () => {
     // Dot segments normalize onto the gateway.
-    expect(targetsAssetGateway(`/api/./assets/${UUID}`)).toBe(true);
-    expect(targetsAssetGateway(`/api/x/../assets/${UUID}`)).toBe(true);
+    expect(assetIdOfDestination(`/api/./assets/${UUID}`)).toBe(UUID);
+    expect(assetIdOfDestination(`/api/x/../assets/${UUID}`)).toBe(UUID);
     // Angle-bracketed Markdown destinations.
-    expect(targetsAssetGateway(`< /api/assets/${UUID} >`)).toBe(true);
+    expect(assetIdOfDestination(`< /api/assets/${UUID} >`)).toBe(UUID);
     // Percent-encoded destinations, as a renderer would decode them.
-    expect(targetsAssetGateway(`/%61pi/assets/${UUID}`)).toBe(true);
+    expect(assetIdOfDestination(`/%61pi/assets/${UUID}`)).toBe(UUID);
     // Absolute URLs, whatever the origin: the browser resolves their
     // pathname, and a same-origin one would hit this instance's gateway.
-    expect(targetsAssetGateway(`https://dm.example.com/api/assets/${UUID}`)).toBe(true);
-    expect(targetsAssetGateway("https://elsewhere.net/api/assets/x")).toBe(true);
-    expect(targetsAssetGateway("https://elsewhere.net/api/assets")).toBe(true);
-  });
-
-  it("leaves everything else alone", () => {
-    expect(targetsAssetGateway("https://example.com/tower.png")).toBe(false);
-    expect(targetsAssetGateway("illustration.jpg")).toBe(false);
-    expect(targetsAssetGateway("/api/assets-x/y")).toBe(false);
-    expect(targetsAssetGateway("/records/9a4f0c1e")).toBe(false);
-    expect(targetsAssetGateway("[the map](/api/assets)")).toBe(false);
-  });
-
-  it("refuses asset paths in the asset-reference field until tracking ships", () => {
-    const UUID = "9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b";
-    expect(assetReferenceSchema.safeParse(`/api/assets/${UUID}`).success).toBe(false);
-    expect(assetReferenceSchema.safeParse(`/api/./assets/${UUID}`).success).toBe(false);
-    expect(assetReferenceSchema.safeParse(`https://dm.example.com/api/assets/${UUID}`).success).toBe(false);
-    expect(assetReferenceSchema.safeParse("https://example.com/tower.png").success).toBe(true);
-    expect(assetReferenceSchema.safeParse("illustration.jpg").success).toBe(true);
+    expect(assetIdOfDestination(`https://dm.example.com/api/assets/${UUID}`)).toBe(UUID);
+    // Everything else names no asset.
+    expect(assetIdOfDestination("https://example.com/tower.png")).toBeNull();
+    expect(assetIdOfDestination("https://elsewhere.net/api/assets/x")).toBeNull();
+    expect(assetIdOfDestination("/api/assets")).toBeNull();
   });
 });

@@ -11,13 +11,15 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import sharp from "sharp";
-import { asc, count, desc, eq } from "drizzle-orm";
+import { asc, count, desc, eq, inArray } from "drizzle-orm";
 import type { Env } from "@dm/schemas";
 import type { Db } from "../database/database.module.js";
 import { DB } from "../database/database.module.js";
+import { isForeignKeyViolation } from "../database/foreign-key-violation.js";
 import { assetReferences, assets, entities } from "../database/schema.js";
 import { ENV } from "../config/env.js";
 import { SettingsService } from "../settings/settings.service.js";
+import { parseAssetReferences } from "./asset-references.js";
 import {
   AssetIdTakenError,
   AssetInUseError,
@@ -86,6 +88,9 @@ export type OpenedAsset = {
   close: () => void;
 };
 
+/** The transaction handle a drizzle transaction callback receives. */
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
 type AssetRow = {
   id: string;
   s3Key: string;
@@ -102,6 +107,88 @@ type ViewRow = Omit<AssetRow, "s3Key" | "thumbnailKey">;
 
 const originalKey = (id: string): string => `assets/${id}/original`;
 const thumbnailKey = (id: string): string => `assets/${id}/thumbnail.webp`;
+
+/** One untracked pair a sweep found: the record and the asset its
+ * fields name. */
+type SweepPair = { entityId: string; slug: string; assetId: string };
+
+/** Pure: the untracked (record, asset) pairs of the stored records. */
+function sweepWantedPairs(
+  records: Array<{ id: string; slug: string; fields: unknown }>,
+  trackedKeys: Set<string>,
+): SweepPair[] {
+  const wanted: SweepPair[] = [];
+  for (const record of records) {
+    const { assetIds } = parseAssetReferences((record.fields ?? {}) as Record<string, unknown>);
+    for (const assetId of assetIds) {
+      if (trackedKeys.has(`${record.id}:${assetId}`)) continue;
+      wanted.push({ entityId: record.id, slug: record.slug, assetId });
+    }
+  }
+  return wanted;
+}
+
+/** The postgres driver rejects a statement above 65 534 parameters:
+ * two per pair bounds the backfill batches (PR review of 2026-12-07). */
+const SWEEP_INSERT_BATCH = 500;
+
+/** Inserts the missing pairs, batched; reports only the pairs this
+ * call actually inserted (RETURNING skips conflicted rows). */
+async function backfillPairs(
+  tx: Tx,
+  pairs: SweepPair[],
+): Promise<Array<{ slug: string; assetId: string }>> {
+  const backfilled: Array<{ slug: string; assetId: string }> = [];
+  for (let start = 0; start < pairs.length; start += SWEEP_INSERT_BATCH) {
+    const batch = pairs.slice(start, start + SWEEP_INSERT_BATCH);
+    const statement = tx
+      .insert(assetReferences)
+      .values(batch.map(({ entityId, assetId }) => ({ entityId, assetId })))
+      .onConflictDoNothing()
+      .returning({ entityId: assetReferences.entityId, assetId: assetReferences.assetId });
+    // The batches share the sweep's one transaction connection: they
+    // write in order, never concurrently (S9382's documented exception).
+    const inserted = await statement; // NOSONAR
+    const insertedKeys = new Set(inserted.map((row) => `${row.entityId}:${row.assetId}`));
+    for (const pair of batch) {
+      if (insertedKeys.has(`${pair.entityId}:${pair.assetId}`)) {
+        backfilled.push({ slug: pair.slug, assetId: pair.assetId });
+      }
+    }
+  }
+  return backfilled;
+}
+
+/** Pure: partitions the wanted pairs by whether their asset exists —
+ * the dangling ones keep only what the sweep reports. */
+function sweepSplitByLiveAssets(
+  wanted: SweepPair[],
+  liveIds: Set<string>,
+): { backfillable: SweepPair[]; dangling: Array<{ slug: string; assetId: string }> } {
+  return {
+    backfillable: wanted.filter((pair) => liveIds.has(pair.assetId)),
+    dangling: wanted
+      .filter((pair) => !liveIds.has(pair.assetId))
+      .map(({ slug, assetId }) => ({ slug, assetId })),
+  };
+}
+
+/**
+ * The wanted assets that exist, held for share until the sweep's
+ * transaction ends: a deletion running meanwhile waits for the backfill
+ * instead of breaking its insert with a foreign-key error, and one that
+ * landed first leaves its reference reported as dangling (PR review of
+ * 2026-12-11).
+ */
+async function liveAssetIds(tx: Tx, wantedIds: string[]): Promise<Set<string>> {
+  if (wantedIds.length === 0) return new Set();
+  const rows = await tx
+    .select({ id: assets.id })
+    .from(assets)
+    .where(inArray(assets.id, wantedIds))
+    .for("share");
+  return new Set(rows.map((row) => row.id));
+}
 
 /**
  * The record of the DM's images (assets capability): upload, verify,
@@ -364,7 +451,17 @@ export class AssetsService {
     const row = await this.rowById(id);
     const records = await this.referencingRecords(id);
     if (records.length > 0) throw new AssetInUseError(records);
-    await this.db.delete(assets).where(eq(assets.id, id));
+    try {
+      await this.db.delete(assets).where(eq(assets.id, id));
+    } catch (error) {
+      // A reference landed between the check above and the delete, and
+      // the database's RESTRICT stopped it: answer as the check would
+      // have, with the records (PR review of 2026-12-11).
+      if (!isForeignKeyViolation(error)) throw error;
+      const racing = await this.referencingRecords(id);
+      if (racing.length === 0) throw error;
+      throw new AssetInUseError(racing);
+    }
     await this.discard([row.s3Key, row.thumbnailKey]);
   }
 
@@ -375,6 +472,57 @@ export class AssetsService {
       .innerJoin(entities, eq(entities.id, assetReferences.entityId))
       .where(eq(assetReferences.assetId, id))
       .orderBy(asc(entities.title), asc(entities.slug));
+  }
+
+  /**
+   * Untracked-reference sweep (assets change, task 7.6): a one-off
+   * verification over every stored record through parseAssetReferences.
+   * The save-path guard and tracking make an untracked reference
+   * impossible through the service — only a bypass (an export/import, a
+   * manual write) can produce one — so the sweep finds zero rows to
+   * create and backfills any it does find, reporting them.
+   */
+  async sweepUntrackedReferences(): Promise<{
+    recordsScanned: number;
+    rowsCreated: number;
+    backfilled: Array<{ slug: string; assetId: string }>;
+    /** References naming an asset that no longer exists: corruption
+     * reported, never papered over (PR review of 2026-12-06). */
+    dangling: Array<{ slug: string; assetId: string }>;
+  }> {
+    // One transaction, the records locked for update: a save running
+    // alongside the sweep either lands before (already tracked) or
+    // after (the sweep re-read the post-save fields) — never a stale
+    // insert (PR review of 2026-12-07).
+    return this.db.transaction(async (tx) => {
+      const records = await tx.select().from(entities).for("update");
+      const tracked = await tx
+        .select({ entityId: assetReferences.entityId, assetId: assetReferences.assetId })
+        .from(assetReferences);
+      const trackedKeys = new Set(tracked.map((row) => `${row.entityId}:${row.assetId}`));
+      const wanted = sweepWantedPairs(records, trackedKeys);
+      const wantedIds = [...new Set(wanted.map((pair) => pair.assetId))];
+      const { backfillable, dangling } = sweepSplitByLiveAssets(
+        wanted,
+        await liveAssetIds(tx, wantedIds),
+      );
+      const backfilled = await backfillPairs(tx, backfillable);
+      if (backfilled.length > 0) {
+        this.logger.warn(
+          `Untracked asset references backfilled: ${backfilled
+            .map(({ slug, assetId }) => `${slug} -> ${assetId}`)
+            .join(", ")}`,
+        );
+      }
+      if (dangling.length > 0) {
+        this.logger.error(
+          `Dangling asset references (records naming missing assets): ${dangling
+            .map(({ slug, assetId }) => `${slug} -> ${assetId}`)
+            .join(", ")}`,
+        );
+      }
+      return { recordsScanned: records.length, rowsCreated: backfilled.length, backfilled, dangling };
+    });
   }
 
   private async rowById(id: string): Promise<AssetRow> {

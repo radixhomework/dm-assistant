@@ -1,10 +1,13 @@
 import Mention from "@tiptap/extension-mention";
 import { ReactNodeViewRenderer } from "@tiptap/react";
-import type { JSONContent, MarkdownToken } from "@tiptap/core";
+import type { JSONContent } from "@tiptap/core";
+import { QUOTED_BODY, referenceTokenizer } from "@dm/schemas";
 import { Markdown } from "@tiptap/markdown";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { ReferenceTokenView } from "./reference-view.js";
+
+export { unescapeReferenceName } from "@dm/schemas";
 
 /**
  * `$name` reference-token node (external-references spec, DM feedback
@@ -39,11 +42,6 @@ import { ReferenceTokenView } from "./reference-view.js";
 
 /** The plain form's grammar: the single rule deciding bare vs quoted. */
 const PLAIN_NAME = /^\p{L}[\p{L}\p{N}-]*$/u;
-const PLAIN_TOKEN = /^\$(\p{L}[\p{L}\p{N}-]*)/u;
-
-/** Quoted body: anything but a raw quote or a lone backslash. */
-const QUOTED_BODY = /^"((?:[^"\\]|\\.)*)"/;
-
 /** TipTap handles `\\$` on read but does not escape dollars in text on write. */
 export const ReferenceMarkdown = Markdown.extend({
   onBeforeCreate(event) {
@@ -114,10 +112,6 @@ export function escapeReferenceName(name: string): string {
   return name.replace(/["\\]/g, String.raw`\$&`);
 }
 
-export function unescapeReferenceName(body: string): string {
-  return body.replace(/\\(.)/g, "$1");
-}
-
 export const ReferenceToken = Mention.extend({
   // A distinct node name — the extension derives from Mention but must
   // not collide with the record mention in the schema.
@@ -186,48 +180,7 @@ export const ReferenceToken = Mention.extend({
     ];
   },
 
-  markdownTokenizer: {
-    name: "reference",
-    level: "inline",
-    start(src: string): number {
-      // `$` followed by a quote (quoted form) or a letter (plain form).
-      const match = /\$(?="|\p{L})/u.exec(src);
-      return match === null ? -1 : match.index;
-    },
-    tokenize(
-      src: string,
-      tokens: MarkdownToken[] = [],
-    ): MarkdownToken | undefined {
-      if (!src.startsWith("$")) return undefined;
-      // Word-start rule, enforced at tokenization: marked advances one
-      // character at a time through plain text, so the character before
-      // the trigger lives at the end of the last text token — a letter
-      // or digit there keeps the whole thing as text.
-      const last = tokens.at(-1) as { type?: string; text?: string } | undefined;
-      if (last?.type === "text" && /[\p{L}\p{N}]$/u.test(last.text ?? "")) {
-        return undefined;
-      }
-      const quoted = QUOTED_BODY.exec(src.slice(1));
-      if (quoted) {
-        return {
-          type: "reference",
-          raw: `$"${quoted[1]}"`,
-          text: quoted[1],
-          name: unescapeReferenceName(quoted[1]),
-        };
-      }
-      const plain = PLAIN_TOKEN.exec(src);
-      if (plain) {
-        return {
-          type: "reference",
-          raw: plain[0],
-          text: plain[0],
-          name: plain[1],
-        };
-      }
-      return undefined;
-    },
-  },
+  markdownTokenizer: referenceTokenizer,
 
   parseMarkdown(token, helpers) {
     return helpers.createNode("reference", { id: token.name, label: token.name });

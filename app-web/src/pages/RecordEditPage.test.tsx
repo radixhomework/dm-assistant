@@ -435,12 +435,13 @@ describe("RecordEditPage", () => {
       }),
     );
     renderWithProviders(<LoreRecordPage />, "/lore/rec-1");
-    await vi.waitFor(() =>
-      expect(screen.getByText("The Glass Region")).toBeDefined(),
-    );
-    // Title-sorted, comma-separated.
-    const dd = screen.getByText("The Glass Region").closest("dd")!;
-    expect(dd.textContent).toBe("Alpha Isle, The Glass Region");
+    // Title-sorted, comma-separated. The lazy route titles resolve
+    // per link: wait for the last "(Loading…)" suffix to drop before
+    // asserting (the unresolved state carries the same title text).
+    await vi.waitFor(() => {
+      const dd = screen.getByText("The Glass Region").closest("dd")!;
+      expect(dd.textContent).toBe("Alpha Isle, The Glass Region");
+    });
     // Each link carries its target's uuid route params (the stub answers
     // the world-record payloads, so the params point at /lore/<uuid>).
     await vi.waitFor(() => {

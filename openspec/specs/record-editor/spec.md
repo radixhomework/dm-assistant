@@ -7,7 +7,7 @@ Defines the editing experience of a record: the TipTap prose editor with its too
 ## Requirements
 
 ### Requirement: Prose editor with toolbar
-Prose fields declared by the record's template SHALL be edited through a TipTap rich-text editor offering: bold, italic, strikethrough, headings, inline code, fenced code, hard breaks, ordered/unordered/nested lists, blockquotes, GFM tables, links, images, and horizontal rules. The editor SHALL load the stored markdown and serialize back on save through the same parse → serialize contract the round-trip suite gates; every construct the toolbar offers SHALL be covered by the corpus. The record form SHALL NOT offer a generic body field — the templates define every field of a record, and none declares a body. A mounted editor SHALL also follow externally supplied markdown changes (a record refetch while it stays mounted): the displayed document updates to the new content unless the DM is actively typing in that field — in-progress input is never clobbered.
+Prose fields declared by the record's template SHALL be edited through a TipTap rich-text editor offering: bold, italic, strikethrough, headings, inline code, fenced code, hard breaks, ordered/unordered/nested lists, blockquotes, GFM tables, links, images, and horizontal rules. The editor SHALL load the stored markdown and serialize back on save through the same parse → serialize contract the round-trip suite gates; every construct the toolbar offers SHALL be covered by the corpus. The record form SHALL NOT offer a generic body field — the templates define every field of a record, and none declares a body. A mounted editor SHALL also follow externally supplied markdown changes (a record refetch while it stays mounted): the displayed document updates to the new content unless the DM is actively typing in that field — in-progress input is never clobbered. The toolbar's image action SHALL open the asset manager, never a URL typed in a prompt; images are always stored assets (the `record-asset-references` capability owns the manager and the reference form).
 
 #### Scenario: Prose round-trips through the editor
 - **WHEN** a prose field is loaded into the editor and saved without edits
@@ -25,10 +25,13 @@ Prose fields declared by the record's template SHALL be edited through a TipTap 
 - **WHEN** the DM activates a mention in a reading view
 - **THEN** the application resolves the target by its slug and navigates to its domain URL — /lore/<uuid> for world records, the campaign hierarchy URL for campaign records
 
-
 #### Scenario: Toolbar constructs stay covered
 - **WHEN** a new construct is added to the toolbar or as a custom node
 - **THEN** the round-trip corpus gains a fixture for it before the editor ships it
+
+#### Scenario: Image action opens the library
+- **WHEN** the DM activates the toolbar's image action
+- **THEN** the asset manager opens and no URL prompt is shown
 
 ### Requirement: Mentions with autocompletion
 Typing `@` at a word start (preceded by space, punctuation or line start) SHALL open a debounced autocompletion searching record titles (optionally filtered by target template); selecting a result inserts a mention holding the target's slug and slug-charset typing. Mentions SHALL be parsed on save into the `mentions` table. At render time the mention SHALL display the target's current title — resolved dynamically, so renames follow without rewriting; a deleted target SHALL render as an explicitly marked dead link. Email-like text SHALL NOT become mentions.

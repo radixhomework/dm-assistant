@@ -1,5 +1,7 @@
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ProseEditor } from "../editor/prose-editor.js";
+import { ImageViewer } from "./image-viewer.js";
 import { TitleLinks } from "./record-sheet.js";
 import type { Entity } from "../types.js";
 
@@ -11,9 +13,89 @@ import type { Entity } from "../types.js";
  * and the Sonar duplication gate stays quiet.
  */
 
-/** The record's illustration as a banner image, when it has one. */
+/**
+ * The record's illustration as a banner, when it has one: the asset's
+ * thumbnail, activatable to the scaled viewer with the original bytes
+ * (record-asset-references capability). An asset path shows its
+ * thumbnail; any other value (a legacy external URL of a pre-gateway
+ * record) renders as a plain image, as before.
+ */
 export function IllustrationBanner(props: { readonly record: Entity; readonly src?: string }) {
+  const [viewing, setViewing] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // Set when the thumbnail failure closes an open viewer: the fallback
+  // paragraph then takes the focus.
+  const [focusFallback, setFocusFallback] = useState(false);
+  const fallbackRef = useRef<HTMLParagraphElement>(null);
+  // A new illustration resets the failure: the banner is usable again.
+  useEffect(() => setFailed(false), [props.src]);
+  // The viewer returns the focus to its trigger on close, but the
+  // trigger left with the failed thumbnail: the fallback paragraph
+  // catches it instead. A failure with no viewer open moves nothing.
+  useEffect(() => {
+    if (!focusFallback) return;
+    fallbackRef.current?.focus();
+    setFocusFallback(false);
+  }, [focusFallback]);
   if (props.src === undefined || props.src === "") return null;
+  const isAsset = /^\/api\/assets\/[0-9a-f-]{36}$/.test(props.src);
+  const inert = isAsset && failed;
+
+  // The failed thumbnail shows its alternative text only and opens no
+  // viewer (record-asset-references requirement). The paragraph is the
+  // stable focus target when the trigger the viewer captured is gone
+  // (PR review of 2026-12-07).
+  if (inert) {
+    return (
+      <p
+        ref={fallbackRef}
+        tabIndex={-1}
+        className="mb-4 rounded-md border border-border bg-surface px-3 py-2 text-sm text-muted focus:outline-none"
+      >
+        {props.record.title}
+      </p>
+    );
+  }
+
+  const onThumbnailError = (): void => {
+    // A thumbnail that fails while the viewer is open closes the
+    // viewer with its trigger; left open in the state, the next
+    // illustration would reopen it without a click (PR review of
+    // 2026-12-10).
+    setFocusFallback(viewing);
+    setFailed(true);
+    setViewing(false);
+  };
+
+  if (isAsset) {
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => setViewing(true)}
+          className="mb-4 block w-full overflow-hidden rounded-md border border-border"
+          aria-label={props.record.title}
+        >
+          <img
+            src={`${props.src}/thumbnail`}
+            alt={props.record.title}
+            onError={onThumbnailError}
+            className="max-h-64 w-full object-cover"
+          />
+        </button>
+        {viewing && (
+          <ImageViewer
+            src={props.src}
+            alt={props.record.title}
+            onClose={() => setViewing(false)}
+          />
+        )}
+      </>
+    );
+  }
+
+  // A legacy external URL of a pre-gateway record renders as a plain
+  // image, as before.
   return (
     <img
       src={props.src}

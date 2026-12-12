@@ -38,15 +38,59 @@ describe("ProseEditor toolbar", () => {
     emptyPrompt.mockRestore();
   });
 
-  it("inserts an image through the prompt", () => {
+  it("inserts the chosen asset at the caret, alt from the file name", async () => {
     const onChange = vi.fn();
-    renderWithProviders(<ProseEditor markdown="" onChange={onChange} />);
-    vi.spyOn(window, "prompt").mockReturnValue("/assets/map.png");
+    renderWithProviders(
+      <ProseEditor
+        markdown=""
+        onChange={onChange}
+        onPickImage={async () => ({ path: "/api/assets/a1", fileName: "north-realm.png" })}
+      />,
+    );
     const toolbar = screen.getByRole("toolbar", { name: "Formatting toolbar" });
     const image = [...toolbar.querySelectorAll("button")].find((b) => b.title === "Image")!;
     image.click();
-    const markdown = onChange.mock.calls.at(-1)![0] as string;
-    expect(markdown).toContain("![](/assets/map.png)");
+    await vi.waitFor(() => {
+      const markdown = onChange.mock.calls.at(-1)?.[0] as string | undefined;
+      expect(markdown).toContain("![north-realm](/api/assets/a1)");
+    });
+  });
+
+  it("inserts an uploaded asset the same way", async () => {
+    const onChange = vi.fn();
+    renderWithProviders(
+      <ProseEditor
+        markdown=""
+        onChange={onChange}
+        onPickImage={async () => ({ path: "/api/assets/new", fileName: "fresh.png" })}
+      />,
+    );
+    const toolbar = screen.getByRole("toolbar", { name: "Formatting toolbar" });
+    const image = [...toolbar.querySelectorAll("button")].find((b) => b.title === "Image")!;
+    image.click();
+    await vi.waitFor(() => {
+      const markdown = onChange.mock.calls.at(-1)?.[0] as string | undefined;
+      expect(markdown).toContain("![fresh](/api/assets/new)");
+    });
+  });
+
+  it("inserts nothing when the pick is cancelled and never shows a prompt", async () => {
+    const onChange = vi.fn();
+    const prompt = vi.spyOn(window, "prompt");
+    renderWithProviders(
+      <ProseEditor
+        markdown=""
+        onChange={onChange}
+        onPickImage={async () => null}
+      />,
+    );
+    const toolbar = screen.getByRole("toolbar", { name: "Formatting toolbar" });
+    const image = [...toolbar.querySelectorAll("button")].find((b) => b.title === "Image")!;
+    image.click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(prompt).not.toHaveBeenCalled();
+    expect(onChange.mock.calls.at(-1)?.[0] as string).toBe("");
+    prompt.mockRestore();
   });
 
   it("does not insert a dice node when the prompt is cancelled", () => {
