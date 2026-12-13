@@ -733,9 +733,12 @@ export function sanitizeFileName(name: string): string {
   return clean.length > 0 ? clean : "image";
 }
 
-/** The name the library shows: the stored name without its extension. */
+/** The name the library shows: the stored name without its extension.
+ * A name made of the extension alone keeps its dot — an empty label
+ * would break the card's accessible name (PR #15 review). */
 function displayNameOf(fileName: string): string {
-  return fileName.replace(/\.[^.]+$/, "");
+  const stripped = fileName.replace(/\.[^.]+$/, "");
+  return stripped === "" ? fileName : stripped;
 }
 
 /**
@@ -751,6 +754,7 @@ function renamedFileName(stored: string, displayName: string): string {
   const extension = dot > 0 ? stored.slice(dot) : "";
   const typed = extension !== "" && trimmed.toLowerCase().endsWith(extension.toLowerCase());
   const base = typed ? trimmed.slice(0, trimmed.length - extension.length) : trimmed;
-  if (displayNameOf(`${base}${extension}`) === "") throw new AssetIdInvalidError();
+  // A name made of the extension alone has nothing to display.
+  if (base === "") throw new AssetIdInvalidError();
   return base + extension;
 }

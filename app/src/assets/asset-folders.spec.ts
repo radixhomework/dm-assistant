@@ -247,6 +247,30 @@ describe("asset folders (service)", () => {
     expect(isForeignKeyViolationOf({ code: "23505" }, FOLDER_FK)).toBe(false);
   });
 
+  it("keeps a label for a file named after its extension alone", async () => {
+    // The library must never show an empty card label.
+    await testDb.insert(assets).values({
+      id: ASSET_B,
+      s3Key: `assets/${ASSET_B}/original`,
+      thumbnailKey: `assets/${ASSET_B}/thumbnail.webp`,
+      fileName: ".png",
+      contentType: "image/png",
+      size: 1000,
+      width: 100,
+      height: 100,
+    });
+    const listed = await assetsService.list(1, 60);
+    expect(listed.items[0]?.displayName).toBe(".png");
+    // A leading dot reads as no extension at all: the rename replaces
+    // the whole name.
+    const renamed = await assetsService.updateMetadata(ASSET_B, { fileName: "north keep" });
+    expect(renamed).toMatchObject({ fileName: "north keep", displayName: "north keep" });
+    // Renaming back to ".png" from an extension-less name is accepted,
+    // and the label still shows something.
+    const still = await assetsService.updateMetadata(ASSET_B, { fileName: ".png" });
+    expect(still).toMatchObject({ fileName: ".png", displayName: ".png" });
+  });
+
   it("resolves the renamed view's folder from the written row", async () => {
     const maps = await foldersService.create("Maps");
     await seedAsset(ASSET_A, maps.id);
