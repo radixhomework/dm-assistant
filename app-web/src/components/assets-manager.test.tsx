@@ -221,7 +221,9 @@ describe("AssetManager", () => {
     // picker. The keydown stops in the edit itself.
     const { createFolder, renameAsset } = await import("../api/folders.js");
     vi.mocked(createFolder).mockResolvedValue({ id: "f1", name: "Maps", assetCount: 0 });
-    vi.mocked(renameAsset).mockResolvedValue();
+    vi.mocked(renameAsset).mockResolvedValue(
+      asset({ id: "new", fileName: "north keep.png", displayName: "north keep" }),
+    );
     // The upload success re-reads page 1 of the open scope: the mock
     // answers as the server would.
     let known: assetsApi.AssetView[] = [];
@@ -383,7 +385,9 @@ describe("AssetManager", () => {
   it("renames an image and shows the name without extension", async () => {
     const { renameAsset, listFolders } = await import("../api/folders.js");
     vi.mocked(listFolders).mockResolvedValue([]);
-    vi.mocked(renameAsset).mockResolvedValue();
+    vi.mocked(renameAsset).mockResolvedValue(
+      asset({ fileName: "north keep.png", displayName: "north keep" }),
+    );
     vi.mocked(assetsApi.listAssets).mockResolvedValue({
       items: [asset()],
       page: 1,
@@ -647,5 +651,52 @@ describe("AssetManager", () => {
     // Flags' grid stays Flags': the deleted card never shows under it.
     expect(screen.queryByRole("button", { name: "map" })).toBeNull();
     expect(screen.getByRole("button", { name: "flag" })).toBeDefined();
+  });
+
+  it("keeps a failed thumbnail non-viewable", async () => {
+    // The folders spec pins it: as in reading views, a failed thumbnail
+    // keeps the image non-viewable.
+    vi.mocked(assetsApi.listAssets).mockResolvedValue({
+      items: [asset()],
+      page: 1,
+      pageSize: 60,
+      total: 1,
+    });
+    render(<AssetManager onPick={picked} onClose={() => {}} />);
+    fireEvent.click(await waitFor(() => screen.getByText("All images")));
+    const thumb = await waitFor(() => screen.getByRole("button", { name: "map" }));
+    fireEvent.error(thumb.querySelector("img")!);
+    const view = screen.getByRole("button", { name: "View — map" });
+    expect((view as HTMLButtonElement).disabled).toBe(true);
+    // The asset itself stays choosable and deletable.
+    expect((thumb as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole("button", { name: "Delete — map" })).toBeDefined();
+  });
+
+  it("gives Escape to the viewer before the manager dialog", async () => {
+    // PR #15 review: both surfaces listened on the document; one press
+    // closed the whole manager instead of returning to the grid.
+    const onClose = vi.fn();
+    vi.mocked(assetsApi.listAssets).mockResolvedValue({
+      items: [asset()],
+      page: 1,
+      pageSize: 60,
+      total: 1,
+    });
+    render(<AssetManager onPick={picked} onClose={onClose} />);
+    fireEvent.click(await waitFor(() => screen.getByText("All images")));
+    await waitFor(() => screen.getByRole("button", { name: "map" }));
+    fireEvent.click(screen.getByRole("button", { name: "View — map" }));
+    await waitFor(() => screen.getByRole("dialog", { name: "map" }));
+    // First press: the viewer closes, the manager stays.
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "map" })).toBeNull(),
+    );
+    expect(screen.getByRole("dialog", { name: "Images" })).toBeDefined();
+    expect(onClose).not.toHaveBeenCalled();
+    // Second press: the manager itself closes.
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

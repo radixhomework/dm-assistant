@@ -1,4 +1,5 @@
 import { ApiError, UnauthorizedError } from "./client.js";
+import type { AssetView } from "./assets.js";
 
 /** One organization folder with its asset count. */
 export type FolderView = {
@@ -73,8 +74,9 @@ export async function moveAsset(id: string, folderId: string | null): Promise<vo
 }
 
 /** Renames an asset (display name; the stored extension is kept
- * server-side, the path never changes). */
-export async function renameAsset(id: string, name: string): Promise<void> {
+ * server-side, the path never changes) and answers the updated asset:
+ * the card takes the server's canonical names, not a local guess. */
+export async function renameAsset(id: string, name: string): Promise<AssetView> {
   const res = await fetch(`/api/assets/${id}`, {
     method: "PATCH",
     credentials: "same-origin",
@@ -82,4 +84,5 @@ export async function renameAsset(id: string, name: string): Promise<void> {
     body: JSON.stringify({ fileName: name }),
   });
   if (!res.ok) throw await folderError(res);
+  return (await res.json()).asset as AssetView;
 }

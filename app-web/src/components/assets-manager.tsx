@@ -150,6 +150,9 @@ export function AssetManagerBody(props: {
   /** The upload ownership of a dialog host: closing releases it before
    * the host unmounts the surface. */
   readonly alive?: RefObject<boolean>;
+  /** Set while the scaled viewer is open over the grid: the dialog
+   * host lets the viewer own Escape (PR #15 review). */
+  readonly viewerOpen?: RefObject<boolean>;
 }) {
   const { t } = useTranslation();
   // The library: null = loading, otherwise the accumulated pages.
@@ -187,6 +190,14 @@ export function AssetManagerBody(props: {
 
   // The scaled viewer over a library image (without choosing it).
   const [viewing, setViewing] = useState<{ path: string; name: string } | null>(null);
+  // Reported to the dialog host: while it is open, the viewer owns
+  // Escape (PR #15 review).
+  const ownViewer = useRef(false);
+  const viewerRef = props.viewerOpen ?? ownViewer;
+  viewerRef.current = viewing !== null;
+  // The assets whose thumbnail failed to load: as in reading views, a
+  // failed thumbnail keeps the image non-viewable (PR #15 review).
+  const [failedThumbs, setFailedThumbs] = useState<ReadonlySet<string>>(new Set());
   // The asset rename: the id being renamed and its prefilled name.
   const [renamingAssetId, setRenamingAssetId] = useState<string | null>(null);
   const [assetNameValue, setAssetNameValue] = useState("");
@@ -426,26 +437,17 @@ export function AssetManagerBody(props: {
   }
 
   /** Renames an asset: display metadata only — path and references
-   * untouched (manager ergonomics round). */
+   * untouched (manager ergonomics round). The card takes the server's
+   * canonical names: how the stored extension is kept is its decision,
+   * not a local guess (PR #15 review). */
   async function handleRenameAsset(asset: AssetView): Promise<void> {
     const name = assetNameValue.trim();
     if (name === "") return;
     setUploadError(null);
     try {
-      await renameAsset(asset.id, name);
+      const updated = await renameAsset(asset.id, name);
       setRenamingAssetId(null);
-      const dot = asset.fileName.lastIndexOf(".");
-      const extension = dot > 0 ? asset.fileName.slice(dot) : "";
-      const stored = name.toLowerCase().endsWith(extension.toLowerCase()) && extension !== ""
-        ? name.slice(0, name.length - extension.length) + extension
-        : name + extension;
-      setItems((prev) =>
-        (prev ?? []).map((a) =>
-          a.id === asset.id
-            ? { ...a, fileName: stored, displayName: name }
-            : a,
-        ),
-      );
+      setItems((prev) => (prev ?? []).map((a) => (a.id === updated.id ? updated : a)));
     } catch {
       setUploadError(t("common.error"));
     }
@@ -717,6 +719,9 @@ export function AssetManagerBody(props: {
                     alt=""
                     loading="lazy"
                     aria-hidden
+                    onError={() =>
+                      setFailedThumbs((current) => new Set(current).add(asset.id))
+                    }
                     className="aspect-[4/3] w-full object-cover"
                   />
                 </button>
@@ -740,10 +745,11 @@ export function AssetManagerBody(props: {
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
+                    disabled={failedThumbs.has(asset.id)}
                     onClick={() => setViewing({ path: asset.path, name: asset.displayName })}
                     aria-label={`${t("assets.manager.view")} — ${asset.displayName}`}
                     title={t("assets.manager.view")}
-                    className="rounded-md p-1 text-muted transition-colors duration-200 hover:bg-surface hover:text-ink"
+                    className="rounded-md p-1 text-muted transition-colors duration-200 hover:bg-surface hover:text-ink disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-muted"
                   >
                     <Eye className="size-4" aria-hidden />
                   </button>
@@ -830,15 +836,19 @@ export function AssetManager(props: {
   // Upload ownership (PR review of 2026-12-06): the dialog releases it
   // as soon as it closes, before the host unmounts the surface.
   const aliveRef = useRef(true);
+  // While the viewer is open over the grid, it owns Escape: the first
+  // press closes the viewer, the second the manager (PR #15 review).
+  const viewerOpen = useRef(false);
   const close = useCallback(() => {
     aliveRef.current = false;
     props.onClose();
   }, [props]);
   return (
-    <Dialog title={t("assets.manager.title")} onClose={close} wide>
+    <Dialog title={t("assets.manager.title")} onClose={close} wide suspendEscape={viewerOpen}>
       <div className="max-h-[70vh] overflow-y-auto">
         <AssetManagerBody
           alive={aliveRef}
+          viewerOpen={viewerOpen}
           onPick={(picked) => {
             props.onPick(picked);
             props.onClose();
