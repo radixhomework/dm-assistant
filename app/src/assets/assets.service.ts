@@ -20,6 +20,7 @@ import { assetReferences, assets, entities, folders } from "../database/schema.j
 import { ENV } from "../config/env.js";
 import { SettingsService } from "../settings/settings.service.js";
 import { parseAssetReferences } from "./asset-references.js";
+import { FolderNotFoundError } from "./folder-errors.js";
 import { FoldersService } from "./folders.service.js";
 import {
   AssetIdInvalidError,
@@ -258,6 +259,18 @@ export class AssetsService {
         stream: Readable.from([image.thumbnail]),
         contentLength: image.thumbnail.length,
       });
+      // Everything the answer needs is read before the row is written.
+      // Nothing may fail after the insert: the cleanup below discards
+      // the objects, and a committed row would be left without them
+      // (PR #15 review).
+      const folderName =
+        input.folderId === undefined
+          ? null
+          : ((await this.folderNameOf(input.folderId)) ?? null);
+      // A destination that vanished since its check leaves nothing stored.
+      if (input.folderId !== undefined && folderName === null) {
+        throw new FolderNotFoundError();
+      }
       const inserted = await this.db
         .insert(assets)
         .values({
@@ -279,20 +292,16 @@ export class AssetsService {
         ours = false;
         throw new AssetIdTakenError();
       }
-      return this.toView(
-        {
-          ...inserted[0]!,
-          folderName:
-            input.folderId === undefined
-              ? null
-              : ((await this.folderNameOf(input.folderId)) ?? null),
-        },
-        0,
-      );
+      return this.toView({ ...inserted[0]!, folderName }, 0);
     } catch (error) {
       // Nothing of a failed upload stays behind — only its own objects.
       if (ours) await this.discard([key, thumbnailKey(id)]);
-      if (this.isRefusal(error)) throw error;
+      if (error instanceof FolderNotFoundError || this.isRefusal(error)) throw error;
+      // The destination vanished between its read and the insert: the
+      // foreign key stopped the row, nothing dangles.
+      if (input.folderId !== undefined && isForeignKeyViolation(error)) {
+        throw new FolderNotFoundError();
+      }
       this.logger.error(`Upload of "${id}" failed: ${String(error)}`);
       throw new ServiceUnavailableException("asset_storage_unavailable");
     }

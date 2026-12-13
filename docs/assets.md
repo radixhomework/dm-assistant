@@ -36,7 +36,7 @@ Flat, named groups for the library (asset-folders capability). Every authenticat
 
 Error codes: `folder_name_taken` (duplicate, case-insensitive), `folder_name_invalid` (empty or beyond 80 characters), `folder_not_found`.
 
-The upload accepts an optional destination: `PUT /api/assets/:id/:fileName?folder=<id>` - an unknown folder id is refused (`folder_not_found`) **before any byte moves**, and the created asset lands in that folder. Moving an asset (`PATCH /api/assets/:id`) never changes its gateway path `/api/assets/<id>`, so every record reference keeps resolving - the record sheets keep rendering the image without any edit.
+The upload accepts an optional destination: `PUT /api/assets/:id/:fileName?folder=<id>` - an unknown folder id is refused (`folder_not_found`) **before any byte moves**, and the created asset lands in that folder. A folder deleted while the bytes travel is refused the same way, leaving neither an asset nor an object. Moving an asset (`PATCH /api/assets/:id`) never changes its gateway path `/api/assets/<id>`, so every record reference keeps resolving - the record sheets keep rendering the image without any edit.
 
 `:id` is a UUID chosen by the client. It is never reused: uploading over an existing id is refused (`asset_id_taken`).
 

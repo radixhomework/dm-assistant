@@ -25,8 +25,12 @@ The application SHALL expose folder management to every authenticated account: c
 - **THEN** each step answers success, the asset counts move accordingly, and the assets survive the deletion
 
 ### Requirement: Upload destination folder
-The upload endpoint SHALL accept an optional destination folder (a query or header parameter naming an existing folder); a valid folder places the new asset in it, an unknown folder id refuses the upload (`folder_not_found`) before any byte is stored, and no parameter leaves the asset uncategorized.
+The upload endpoint SHALL accept an optional destination folder (a query parameter naming an existing folder); a valid folder places the new asset in it, an unknown folder id refuses the upload (`folder_not_found`) before any byte is stored, and no parameter leaves the asset uncategorized. A destination that disappears while the bytes are uploaded SHALL refuse the upload with the same code and leave neither an asset nor an object.
 
 #### Scenario: Upload names an unknown folder
 - **WHEN** the client uploads with a folder id that does not exist
 - **THEN** the upload is refused before any transfer and no object is stored
+
+#### Scenario: Upload destination vanishes during the transfer
+- **WHEN** the client uploads with a folder id that is deleted after the pre-transfer check and before the asset is recorded
+- **THEN** the upload is refused with `folder_not_found`, and neither an asset nor an object remains

@@ -5,13 +5,14 @@ import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import sharp from "sharp";
 import session from "express-session";
-import { sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { envSchema, type Env } from "@dm/schemas";
 import { AppModule } from "../app.module.js";
 import { registerBodyParsers } from "../api/body-parsers.js";
 import { SessionStore } from "../auth/session.store.js";
-import { sessions } from "../database/schema.js";
+import { assets, folders, sessions } from "../database/schema.js";
+import { AssetsService } from "./assets.service.js";
 import { testDb } from "../testing/test-db.js";
 import { sign } from "cookie-signature";
 import { emptyBucket, noisePng, png, s3TestConfig, testBucket } from "../testing/test-s3.js";
@@ -111,7 +112,7 @@ gatewaySuite("Asset gateway (integration)", () => {
   }
 
   beforeAll(async () => {
-    await testDb.execute(sql`TRUNCATE asset_references, assets, entities, sessions, users CASCADE`);
+    await testDb.execute(sql`TRUNCATE asset_references, assets, folders, entities, sessions, users CASCADE`);
     await testDb.execute(sql`DELETE FROM settings WHERE key = 'max_upload_mb'`);
     const [user] = await testDb.execute<{ id: string }>(sql`
       INSERT INTO users (email, display_name, password_hash, role, username)
@@ -413,6 +414,67 @@ gatewaySuite("Asset gateway (integration)", () => {
     expect((await del(`/api/assets/${asset.id}`)).status).toBe(409);
     await testDb.execute(sql`DELETE FROM entities WHERE id = ${entity!.id}`);
     expect((await del(`/api/assets/${asset.id}`)).status).toBe(204);
+  });
+
+  /** An upload into a destination folder, through the gateway. */
+  const putInFolder = (id: string, folderId: string, bytes: Buffer) =>
+    send(port, {
+      method: "PUT",
+      path: `/api/assets/${id}/image.png?folder=${folderId}`,
+      headers: { cookie, "content-type": "image/png", "content-length": String(bytes.length) },
+      chunks: [bytes],
+    });
+
+  /** The service behind the gateway, for fault injection on its folder lookup. */
+  const folderLookup = () =>
+    app.get(AssetsService) as unknown as {
+      folderNameOf: (id: string) => Promise<string | undefined>;
+    };
+
+  it("places an upload in its destination folder", async () => {
+    const [folder] = await testDb.insert(folders).values({ name: "Uploads" }).returning();
+    const id = crypto.randomUUID();
+    const answer = await putInFolder(id, folder!.id, await png(8, 8));
+    expect(answer.status).toBe(201);
+    const asset = JSON.parse(answer.body.toString("utf8")).asset;
+    expect(asset.folder).toEqual({ id: folder!.id, name: "Uploads" });
+    expect((await get(`/api/assets?folder=${folder!.id}`)).status).toBe(200);
+  });
+
+  it("leaves neither row nor object when a lookup fails around the insert", async () => {
+    // PR #15 review: a read failing after the insert used to discard the
+    // stored objects while the row stayed — a broken asset whose id was
+    // then refused as taken.
+    const [folder] = await testDb.insert(folders).values({ name: "Broken lookup" }).returning();
+    const lookup = vi.spyOn(folderLookup(), "folderNameOf").mockRejectedValue(new Error("lookup down"));
+    const id = crypto.randomUUID();
+    const answer = await putInFolder(id, folder!.id, await png(8, 8));
+    lookup.mockRestore();
+    expect(answer.status).toBe(503);
+    expect(JSON.parse(answer.body.toString("utf8")).message).toBe("asset_storage_unavailable");
+    expect(await testDb.select().from(assets).where(eq(assets.id, id))).toEqual([]);
+    expect(await storedObjects(id)).toEqual([]);
+    // The id is free again: the very same upload can be retried.
+    const retry = await putInFolder(id, folder!.id, await png(8, 8));
+    expect(retry.status).toBe(201);
+  });
+
+  it("answers folder_not_found when the destination vanishes during the upload", async () => {
+    const [folder] = await testDb.insert(folders).values({ name: "Vanishing" }).returning();
+    const lookup = vi.spyOn(folderLookup(), "folderNameOf").mockImplementation(async (id) => {
+      const [row] = await testDb.select({ name: folders.name }).from(folders).where(eq(folders.id, id));
+      // Gone right after its name was read: only the insert's foreign
+      // key can still stop the asset.
+      await testDb.delete(folders).where(eq(folders.id, id));
+      return row?.name;
+    });
+    const id = crypto.randomUUID();
+    const answer = await putInFolder(id, folder!.id, await png(8, 8));
+    lookup.mockRestore();
+    expect(answer.status).toBe(404);
+    expect(codeOf(answer)).toBe("folder_not_found");
+    expect(await testDb.select().from(assets).where(eq(assets.id, id))).toEqual([]);
+    expect(await storedObjects(id)).toEqual([]);
   });
 });
 
