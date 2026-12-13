@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  Body,
   Controller,
   Delete,
   Get,
@@ -7,6 +8,7 @@ import {
   HttpCode,
   Logger,
   Param,
+  Patch,
   Put,
   Query,
   Req,
@@ -14,10 +16,17 @@ import {
 } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import type { Response } from "express";
+import { moveAssetSchema } from "@dm/schemas";
 import { z } from "zod";
 import type { AuthedRequest } from "../auth/auth.guard.js";
 import { AssetIdInvalidError } from "./asset-errors.js";
-import { AssetsService, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "./assets.service.js";
+import { FolderNotFoundError } from "./folder-errors.js";
+import {
+  AssetsService,
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+  type FolderFilter,
+} from "./assets.service.js";
 
 const assetIdSchema = z.uuid();
 // Absent → the default; anything present but malformed is a client error.
@@ -73,6 +82,29 @@ function parsePageSize(value: QueryValue): number {
   return parsed.data;
 }
 
+/**
+ * The folder listing filter: an existing folder id or "none" for the
+ * uncategorized. A malformed value is a client error.
+ */
+function parseFolderFilter(value: QueryValue): FolderFilter | undefined {
+  const raw = single(value);
+  if (raw === undefined) return undefined;
+  if (raw === "none") return "none";
+  const parsed = assetIdSchema.safeParse(raw);
+  if (!parsed.success) throw new BadRequestException("Invalid folder filter");
+  return { id: parsed.data };
+}
+
+/** The upload destination folder: absent, or the id of an existing one
+ * (the service refuses an unknown id before any byte moves). */
+function parseFolderParam(value: QueryValue): string | undefined {
+  const raw = single(value);
+  if (raw === undefined) return undefined;
+  const parsed = assetIdSchema.safeParse(raw);
+  if (!parsed.success) throw new FolderNotFoundError();
+  return parsed.data;
+}
+
 /** `If-None-Match` carries one or more entity tags, possibly weak. */
 function etagMatches(ifNoneMatch: string, etag: string): boolean {
   const normalize = (tag: string): string => tag.trim().replace(/^W\//, "");
@@ -114,6 +146,7 @@ export class AssetsController {
     @Param("fileName") fileName: string,
     @Headers("content-length") contentLength: string | undefined,
     @Req() request: AuthedRequest,
+    @Query("folder") folder: QueryValue,
   ): Promise<{ asset: unknown }> {
     const length =
       contentLength !== undefined && /^\d{1,15}$/.test(contentLength)
@@ -126,6 +159,7 @@ export class AssetsController {
         body: request,
         contentLength: length,
         userId: request.user!.id,
+        folderId: parseFolderParam(folder),
       });
       return { asset };
     } catch (error) {
@@ -143,8 +177,21 @@ export class AssetsController {
   async list(
     @Query("page") page: string | string[] | undefined,
     @Query("pageSize") pageSize: string | string[] | undefined,
+    @Query("folder") folder: QueryValue,
   ) {
-    return this.assets.list(parsePage(page), parsePageSize(pageSize));
+    return this.assets.list(parsePage(page), parsePageSize(pageSize), parseFolderFilter(folder));
+  }
+
+  /** The mutable metadata of an asset: its folder and/or its display
+   * name, written together. */
+  @Patch(":id")
+  async patch(@Param("id") id: string, @Body() body: unknown) {
+    // A malformed body is the client's error, not a server one: the
+    // schema is checked here, as the page parameters are.
+    const parsed = moveAssetSchema.safeParse(body ?? {});
+    if (!parsed.success) throw new BadRequestException("Invalid asset metadata");
+    const asset = await this.assets.updateMetadata(parseAssetId(id), parsed.data);
+    return { asset };
   }
 
   @Get(":id")

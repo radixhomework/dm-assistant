@@ -3,6 +3,7 @@ import postgres from "postgres";
 import { envSchema } from "@dm/schemas";
 import type { Db } from "../database/database.module.js";
 import { AssetsService } from "./assets.service.js";
+import { FoldersService } from "./folders.service.js";
 
 /**
  * The deployment entry point for the untracked-reference sweep
@@ -18,12 +19,15 @@ async function main(): Promise<void> {
   const client = postgres(env.DATABASE_URL, { max: 1, connect_timeout: 10 });
   const db = drizzle(client) as Db;
   try {
-    // The sweep never touches the storage: a stub stands in for it.
+    // The sweep never touches the storage: a stub stands in for it. The
+    // folder service is only the constructor's dependency here — the
+    // sweep walks records, never folders.
     const assets = new AssetsService(
       db,
       env,
       {} as never,
       { getMaxUploadMb: () => Promise.resolve(50) } as never,
+      new FoldersService(db),
     );
     const result = await assets.sweepUntrackedReferences();
     console.log(

@@ -11,16 +11,23 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import sharp from "sharp";
-import { asc, count, desc, eq, inArray } from "drizzle-orm";
-import type { Env } from "@dm/schemas";
+import { asc, count, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import type { Env, MoveAssetInput } from "@dm/schemas";
 import type { Db } from "../database/database.module.js";
 import { DB } from "../database/database.module.js";
-import { isForeignKeyViolation } from "../database/foreign-key-violation.js";
-import { assetReferences, assets, entities } from "../database/schema.js";
+import { isForeignKeyViolation, isForeignKeyViolationOf } from "../database/foreign-key-violation.js";
+
+/** The assets' destination-folder foreign key: the only constraint
+ * whose failure means "this folder is gone". */
+const FOLDER_FK = "assets_folder_id_folders_id_fk";
+import { assetReferences, assets, entities, folders } from "../database/schema.js";
 import { ENV } from "../config/env.js";
 import { SettingsService } from "../settings/settings.service.js";
 import { parseAssetReferences } from "./asset-references.js";
+import { FolderNotFoundError } from "./folder-errors.js";
+import { FoldersService } from "./folders.service.js";
 import {
+  AssetIdInvalidError,
   AssetIdTakenError,
   AssetInUseError,
   AssetNotFoundError,
@@ -61,7 +68,16 @@ export type AssetView = {
   path: string;
   thumbnailPath: string;
   referenceCount: number;
+  /** Organization folder (asset-folders capability) — metadata only:
+   * the gateway path never carries it. */
+  folder: { id: string; name: string } | null;
+  /** The display name: the stored file name without its extension
+   * (the extension stays on the stored name for downloads). */
+  displayName: string;
 };
+
+/** A listing scope: everything, one folder, or the uncategorized. */
+export type FolderFilter = { id: string } | "none";
 
 export type AssetPage = {
   items: AssetView[];
@@ -77,6 +93,8 @@ export type UploadInput = {
   body: Readable;
   contentLength?: number;
   userId: string;
+  /** Optional destination folder — validated before any byte moves. */
+  folderId?: string;
 };
 
 export type OpenedAsset = {
@@ -101,6 +119,8 @@ type AssetRow = {
   width: number;
   height: number;
   uploadedAt: Date | string;
+  folderId: string | null;
+  folderName: string | null;
 };
 
 type ViewRow = Omit<AssetRow, "s3Key" | "thumbnailKey">;
@@ -205,6 +225,7 @@ export class AssetsService {
     @Inject(ENV) private readonly env: Env,
     private readonly storage: StorageService,
     private readonly settings: SettingsService,
+    private readonly foldersService: FoldersService,
   ) {}
 
   /**
@@ -214,6 +235,11 @@ export class AssetsService {
    */
   async upload(input: UploadInput): Promise<AssetView> {
     const { id } = input;
+    // The destination folder is checked before anything else — before
+    // the bucket, before any byte of the upload moves.
+    if (input.folderId !== undefined) {
+      await this.foldersService.assertExists(input.folderId);
+    }
     await this.storage.ensureBucket(this.env.S3_BUCKET);
     const taken = await this.db.select({ id: assets.id }).from(assets).where(eq(assets.id, id)).limit(1);
     if (taken.length > 0) throw new AssetIdTakenError();
@@ -228,7 +254,7 @@ export class AssetsService {
     // The objects this upload wrote. Losing the id race sets it false:
     // the winner owns assets/<id>/, and discarding them would destroy
     // another upload's data.
-    let ours = true;
+    const ours = { value: true };
     try {
       // Verify by decoding what was actually stored, never what was declared.
       const image = await this.storeOriginal(input, key, maxBytes);
@@ -237,34 +263,64 @@ export class AssetsService {
         stream: Readable.from([image.thumbnail]),
         contentLength: image.thumbnail.length,
       });
-      const inserted = await this.db
-        .insert(assets)
-        .values({
-          id,
-          s3Key: key,
-          thumbnailKey: thumbnail,
-          fileName: sanitizeFileName(input.fileName),
-          contentType: ACCEPTED_FORMATS[image.format],
-          size: image.size,
-          width: image.width,
-          height: image.height,
-          uploadedBy: input.userId,
-        })
-        .onConflictDoNothing()
-        .returning();
-      // Lost a race against an upload of the same id: this one leaves.
-      if (inserted.length === 0) {
-        ours = false;
-        throw new AssetIdTakenError();
-      }
-      return this.toView(inserted[0]!, 0);
+      return await this.recordUpload(input, key, thumbnail, image, ours);
     } catch (error) {
       // Nothing of a failed upload stays behind — only its own objects.
-      if (ours) await this.discard([key, thumbnailKey(id)]);
-      if (this.isRefusal(error)) throw error;
+      if (ours.value) await this.discard([key, thumbnailKey(id)]);
+      if (error instanceof FolderNotFoundError || this.isRefusal(error)) throw error;
+      // The destination vanished between its read and the insert: the
+      // folder's own foreign key stopped the row, nothing dangles.
+      // (Another key failing - an account deleted mid-transfer - stays
+      // a storage-unavailable fault.)
+      if (input.folderId !== undefined && isForeignKeyViolationOf(error, FOLDER_FK)) {
+        throw new FolderNotFoundError();
+      }
       this.logger.error(`Upload of "${id}" failed: ${String(error)}`);
       throw new ServiceUnavailableException("asset_storage_unavailable");
     }
+  }
+
+  /**
+   * Records a stored upload: everything the answer needs is read
+   * before the row is written — nothing may fail after the insert,
+   * whose cleanup discards the objects, and a committed row would be
+   * left without them (PR #15 review). A destination that vanished
+   * since its check refuses here; losing the id race leaves the
+   * winner's objects alone.
+   */
+  private async recordUpload(
+    input: UploadInput,
+    key: string,
+    thumbnailKeyOf: string,
+    image: { format: string; size: number; width: number; height: number },
+    ours: { value: boolean },
+  ): Promise<AssetView> {
+    const folderName =
+      input.folderId === undefined ? null : ((await this.folderNameOf(input.folderId)) ?? null);
+    if (folderName === null && input.folderId !== undefined) {
+      throw new FolderNotFoundError();
+    }
+    const inserted = await this.db
+      .insert(assets)
+      .values({
+        id: input.id,
+        s3Key: key,
+        thumbnailKey: thumbnailKeyOf,
+        fileName: sanitizeFileName(input.fileName),
+        contentType: ACCEPTED_FORMATS[image.format],
+        size: image.size,
+        width: image.width,
+        height: image.height,
+        folderId: input.folderId ?? null,
+        uploadedBy: input.userId,
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (inserted.length === 0) {
+      ours.value = false;
+      throw new AssetIdTakenError();
+    }
+    return this.toView({ ...inserted[0]!, folderName }, 0);
   }
 
   /**
@@ -416,8 +472,15 @@ export class AssetsService {
     };
   }
 
-  async list(page: number, pageSize: number): Promise<AssetPage> {
-    const [totals] = await this.db.select({ total: count() }).from(assets);
+  async list(page: number, pageSize: number, folder?: FolderFilter): Promise<AssetPage> {
+    // The scope of the page: everything, one folder, or the uncategorized.
+    let folderCondition: SQL | undefined;
+    if (folder === "none") folderCondition = isNull(assets.folderId);
+    else if (folder !== undefined) folderCondition = eq(assets.folderId, folder.id);
+    const [totals] = await this.db
+      .select({ total: count() })
+      .from(assets)
+      .where(folderCondition);
     const rows = await this.db
       .select({
         id: assets.id,
@@ -427,11 +490,15 @@ export class AssetsService {
         width: assets.width,
         height: assets.height,
         uploadedAt: assets.uploadedAt,
+        folderId: assets.folderId,
+        folderName: folders.name,
         referenceCount: count(assetReferences.entityId),
       })
       .from(assets)
       .leftJoin(assetReferences, eq(assetReferences.assetId, assets.id))
-      .groupBy(assets.id)
+      .leftJoin(folders, eq(assets.folderId, folders.id))
+      .where(folderCondition)
+      .groupBy(assets.id, folders.name)
       .orderBy(desc(assets.uploadedAt), desc(assets.id))
       .limit(pageSize)
       .offset((page - 1) * pageSize);
@@ -441,6 +508,51 @@ export class AssetsService {
       pageSize,
       total: Number(totals!.total),
     };
+  }
+
+  /**
+   * The mutable metadata of an asset — its folder and/or its display
+   * name — written in one statement: a request changing both lands
+   * whole or not at all. The gateway path and the objects are never
+   * touched, so every record reference keeps resolving.
+   */
+  async updateMetadata(id: string, changes: MoveAssetInput): Promise<AssetView> {
+    const { folderId, fileName } = changes;
+    // The asset's existence and the display name are settled before
+    // the row is written.
+    const row = await this.rowById(id);
+    const patch: { folderId?: string | null; fileName?: string } = {};
+    if (folderId !== undefined) {
+      // The destination must exist: refused before anything is written.
+      if (folderId !== null && (await this.folderNameOf(folderId)) === undefined) {
+        throw new FolderNotFoundError();
+      }
+      patch.folderId = folderId;
+    }
+    if (fileName !== undefined) patch.fileName = renamedFileName(row.fileName, fileName);
+    try {
+      const [updated] = await this.db
+        .update(assets)
+        .set(patch)
+        .where(eq(assets.id, id))
+        .returning();
+      // Deleted between the read above and the write.
+      if (!updated) throw new AssetNotFoundError(id);
+      // The view resolves the folder from the written row: a move that
+      // landed between the read and the write is reported as stored
+      // (PR #15 review).
+      const viewFolderName =
+        updated.folderId === null ? null : ((await this.folderNameOf(updated.folderId)) ?? null);
+      return this.toView(
+        { ...updated, folderName: viewFolderName },
+        await this.referenceCountOf(id),
+      );
+    } catch (error) {
+      // The destination vanished between its read and the write: the
+      // folder's own foreign key stopped the change.
+      if (isForeignKeyViolationOf(error, FOLDER_FK)) throw new FolderNotFoundError();
+      throw error;
+    }
   }
 
   /**
@@ -537,12 +649,32 @@ export class AssetsService {
         width: assets.width,
         height: assets.height,
         uploadedAt: assets.uploadedAt,
+        folderId: assets.folderId,
+        folderName: folders.name,
       })
       .from(assets)
+      .leftJoin(folders, eq(assets.folderId, folders.id))
       .where(eq(assets.id, id))
       .limit(1);
     if (rows.length === 0) throw new AssetNotFoundError(id);
     return rows[0]!;
+  }
+
+  private async folderNameOf(id: string): Promise<string | undefined> {
+    const [row] = await this.db
+      .select({ name: folders.name })
+      .from(folders)
+      .where(eq(folders.id, id))
+      .limit(1);
+    return row?.name;
+  }
+
+  private async referenceCountOf(id: string): Promise<number> {
+    const [row] = await this.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(assetReferences)
+      .where(eq(assetReferences.assetId, id));
+    return Number(row?.n ?? 0);
   }
 
   /** Best effort: an object that resists deletion is logged, the caller goes on. */
@@ -578,6 +710,11 @@ export class AssetsService {
       path: `/api/assets/${row.id}`,
       thumbnailPath: `/api/assets/${row.id}/thumbnail`,
       referenceCount,
+      folder:
+        row.folderId !== null && row.folderName !== null
+          ? { id: row.folderId, name: row.folderName }
+          : null,
+      displayName: displayNameOf(row.fileName),
     };
   }
 }
@@ -594,4 +731,30 @@ export function sanitizeFileName(name: string): string {
     .trim()
     .slice(0, 200);
   return clean.length > 0 ? clean : "image";
+}
+
+/** The name the library shows: the stored name without its extension.
+ * A name made of the extension alone keeps its dot — an empty label
+ * would break the card's accessible name (PR #15 review). */
+function displayNameOf(fileName: string): string {
+  const stripped = fileName.replace(/\.[^.]+$/, "");
+  return stripped === "" ? fileName : stripped;
+}
+
+/**
+ * The stored name after a display rename: the file's extension stays
+ * (downloads name themselves after it) — a display name typed without
+ * it gets it back, one typed with it is kept as typed. The library
+ * shows the stored name without that extension, so the result must
+ * still have a name to show: ".png" renames nothing.
+ */
+function renamedFileName(stored: string, displayName: string): string {
+  const trimmed = displayName.trim();
+  const dot = stored.lastIndexOf(".");
+  const extension = dot > 0 ? stored.slice(dot) : "";
+  const typed = extension !== "" && trimmed.toLowerCase().endsWith(extension.toLowerCase());
+  const base = typed ? trimmed.slice(0, trimmed.length - extension.length) : trimmed;
+  // A name made of the extension alone has nothing to display.
+  if (base === "") throw new AssetIdInvalidError();
+  return base + extension;
 }

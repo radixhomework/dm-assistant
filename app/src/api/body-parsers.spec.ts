@@ -73,10 +73,13 @@ describe("body parsers", () => {
     expect(answer.json).toEqual({ body: null, received: '{"not":"parsed"}' });
   });
 
-  it("recognizes exactly the asset routes", () => {
-    expect(isAssetRoute("/api/assets")).toBe(true);
-    expect(isAssetRoute("/api/assets/x/thumbnail")).toBe(true);
-    expect(isAssetRoute("/api/assetsy")).toBe(false);
-    expect(isAssetRoute("/api/records")).toBe(false);
+  it("recognizes exactly the asset upload routes (PUT only)", () => {
+    // Only the PUT upload is a raw-stream route; the folder move
+    // (PATCH) is a normal JSON route.
+    expect(isAssetRoute("/api/assets", "PUT")).toBe(true);
+    expect(isAssetRoute("/api/assets/x/thumbnail", "PUT")).toBe(true);
+    expect(isAssetRoute("/api/assets/x", "PATCH")).toBe(false);
+    expect(isAssetRoute("/api/assetsy", "PUT")).toBe(false);
+    expect(isAssetRoute("/api/records", "PUT")).toBe(false);
   });
 });

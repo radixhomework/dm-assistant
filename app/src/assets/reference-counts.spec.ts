@@ -3,6 +3,7 @@ import { envSchema } from "@dm/schemas";
 import { testDb, resetTables } from "../testing/test-db.js";
 import { assets } from "../database/schema.js";
 import { AssetsService } from "./assets.service.js";
+import { FoldersService } from "./folders.service.js";
 import { EntitiesService } from "../entities/entities.service.js";
 import { RelationshipsService } from "../relationships/relationships.service.js";
 import { CatalogSourcesService } from "../catalog-sources/sources.service.js";
@@ -20,6 +21,7 @@ describe("asset listing reference counts", () => {
     envSchema.parse({}),
     {} as StorageService,
     { getMaxUploadMb: async () => 50 } as SettingsService,
+    new FoldersService(testDb),
   );
   const entitiesService = new EntitiesService(
     testDb,

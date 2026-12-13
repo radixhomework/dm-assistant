@@ -4,6 +4,7 @@ import { envSchema } from "@dm/schemas";
 import { testDb, resetTables } from "../testing/test-db.js";
 import { assetReferences, assets, entities } from "../database/schema.js";
 import { AssetsService } from "./assets.service.js";
+import { FoldersService } from "./folders.service.js";
 import type { SettingsService } from "../settings/settings.service.js";
 import type { StorageService } from "./storage.service.js";
 
@@ -20,6 +21,7 @@ describe("AssetsService.sweepUntrackedReferences", () => {
     envSchema.parse({}),
     {} as StorageService,
     { getMaxUploadMb: async () => 50 } as SettingsService,
+    new FoldersService(testDb),
   );
 
   const ASSET_A = "9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b";

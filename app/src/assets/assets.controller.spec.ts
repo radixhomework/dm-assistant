@@ -1,10 +1,12 @@
 import type { Response } from "express";
 import { PassThrough, Readable } from "node:stream";
 import { BadRequestException, PayloadTooLargeException } from "@nestjs/common";
+import "reflect-metadata";
 import { PATH_METADATA } from "@nestjs/common/constants";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AssetsService, OpenedAsset } from "./assets.service.js";
 import { AssetsController } from "./assets.controller.js";
+import { FoldersController } from "./folders.controller.js";
 import type { AuthedRequest } from "../auth/auth.guard.js";
 
 function makeService(): vi.Mocked<AssetsService> {
@@ -24,6 +26,7 @@ function makeService(): vi.Mocked<AssetsService> {
     list: vi.fn(async (page: number, pageSize: number) => ({ items: [], page, pageSize, total: 0 })),
     open: vi.fn(),
     delete: vi.fn(async () => undefined),
+    updateMetadata: vi.fn(async () => ({ folder: null, displayName: "north keep" })),
   } as unknown as vi.Mocked<AssetsService>;
 }
 
@@ -228,12 +231,12 @@ describe("AssetsController", () => {
   describe("listing", () => {
     it("defaults to the first page of the default size", async () => {
       await controller.list(undefined, undefined);
-      expect(service.list).toHaveBeenCalledWith(1, 60);
+      expect(service.list).toHaveBeenCalledWith(1, 60, undefined);
     });
 
     it("passes the page parameters through", async () => {
       await controller.list("3", "25");
-      expect(service.list).toHaveBeenCalledWith(3, 25);
+      expect(service.list).toHaveBeenCalledWith(3, 25, undefined);
     });
 
     it("refuses malformed or repeated page parameters", async () => {
@@ -246,5 +249,155 @@ describe("AssetsController", () => {
 
   it("is mounted under /api/assets", () => {
     expect(Reflect.getMetadata(PATH_METADATA, AssetsController)).toBe("api/assets");
+  });
+});
+
+/** The folder endpoints (asset-folders capability): the controller is
+ * a thin mapper — parse, delegate, wrap. The service stands in. */
+describe("folder endpoints", () => {
+  let foldersService: { create: ReturnType<typeof vi.fn>; rename: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn>; list: ReturnType<typeof vi.fn> };
+  let controller: FoldersController;
+
+  beforeEach(() => {
+    foldersService = {
+      create: vi.fn(async (name: string) => ({ id: UUID, name, assetCount: 0 })),
+      rename: vi.fn(async () => ({ id: UUID, name: "Renamed", assetCount: 2 })),
+      delete: vi.fn(async () => ({ moved: 3 })),
+      list: vi.fn(async () => ({
+        folders: [{ id: UUID, name: "Maps", assetCount: 1 }],
+        uncategorizedCount: 2,
+        totalCount: 3,
+      })),
+    };
+    controller = new FoldersController(foldersService as never);
+  });
+
+  it("creates a folder and wraps it", async () => {
+    const answer = await controller.create({ name: "  Maps  " });
+    expect(foldersService.create).toHaveBeenCalledWith("Maps");
+    expect(answer).toEqual({ folder: { id: UUID, name: "Maps", assetCount: 0 } });
+  });
+
+  it("lists folders with the library's aggregate counts", async () => {
+    await expect(controller.list()).resolves.toEqual({
+      folders: [{ id: UUID, name: "Maps", assetCount: 1 }],
+      uncategorizedCount: 2,
+      totalCount: 3,
+    });
+  });
+
+  it("renames a folder", async () => {
+    const answer = await controller.rename(UUID, { name: "Renamed" });
+    expect(foldersService.rename).toHaveBeenCalledWith(UUID, "Renamed");
+    expect(answer).toEqual({ folder: { id: UUID, name: "Renamed", assetCount: 2 } });
+  });
+
+  it("deletes a folder answering with the moved count", async () => {
+    await expect(controller.delete(UUID)).resolves.toEqual({ moved: 3 });
+    expect(foldersService.delete).toHaveBeenCalledWith(UUID);
+  });
+
+  it("answers a malformed name with folder_name_invalid, not a server error", async () => {
+    // The schema trims and bounds the name: a body of the wrong shape
+    // is the name error itself, with its stable code (PR #15 review).
+    for (const body of [{ name: "  " }, { name: "x".repeat(81) }, {}, { name: 5 }, null, undefined]) {
+      await expect(controller.create(body as never)).rejects.toMatchObject({
+        status: 400,
+        response: { code: "folder_name_invalid" },
+      });
+      await expect(controller.rename(UUID, body as never)).rejects.toMatchObject({
+        status: 400,
+        response: { code: "folder_name_invalid" },
+      });
+    }
+    expect(foldersService.create).not.toHaveBeenCalled();
+    expect(foldersService.rename).not.toHaveBeenCalled();
+  });
+
+  it("answers a folder id that is not a UUID with folder_not_found, before any query", async () => {
+    // Handed to the database as-is, such an id fails the UUID column
+    // and turns into a server error.
+    for (const id of ["bad", "", "9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2zz"]) {
+      await expect(controller.rename(id, { name: "X" })).rejects.toMatchObject({
+        status: 404,
+        response: { code: "folder_not_found" },
+      });
+      await expect(controller.delete(id)).rejects.toMatchObject({
+        status: 404,
+        response: { code: "folder_not_found" },
+      });
+    }
+    expect(foldersService.rename).not.toHaveBeenCalled();
+    expect(foldersService.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe("AssetsController folder routes", () => {
+  let service: vi.Mocked<AssetsService>;
+  let controller: AssetsController;
+  const request = { user: { id: "8fcf0d98-7a53-40ad-b33d-9a2743a58559" }, readableEnded: true } as unknown as AuthedRequest;
+
+  beforeEach(() => {
+    service = makeService();
+    controller = new AssetsController(service);
+  });
+
+  it("maps the upload folder query onto the upload input", async () => {
+    await controller.upload(UUID, "map.png", "10", request);
+    expect(service.upload).toHaveBeenCalledWith(expect.objectContaining({ folderId: undefined }));
+    await controller.upload(UUID, "map.png", "10", request, UUID);
+    expect(service.upload).toHaveBeenLastCalledWith(expect.objectContaining({ folderId: UUID }));
+  });
+
+  it("maps the folder listing filter", async () => {
+    await controller.list("1", "60", "none");
+    expect(service.list).toHaveBeenLastCalledWith(1, 60, "none");
+    await controller.list("1", "60", UUID);
+    expect(service.list).toHaveBeenLastCalledWith(1, 60, { id: UUID });
+    await controller.list("1", "60", undefined);
+    expect(service.list).toHaveBeenLastCalledWith(1, 60, undefined);
+  });
+
+  it("refuses a malformed folder filter and an unknown upload folder with the stable codes", async () => {
+    await expect(controller.list("1", "60", "not-a-uuid")).rejects.toMatchObject({
+      response: { statusCode: 400 },
+    });
+    await expect(controller.upload(UUID, "map.png", "10", request, "not-a-uuid")).rejects.toMatchObject({
+      response: { code: "folder_not_found" },
+    });
+  });
+
+  it("updates the metadata through PATCH, both changes in one call", async () => {
+    await controller.patch(UUID, { folderId: null });
+    expect(service.updateMetadata).toHaveBeenLastCalledWith(UUID, { folderId: null });
+    await controller.patch(UUID, { folderId: UUID });
+    expect(service.updateMetadata).toHaveBeenLastCalledWith(UUID, { folderId: UUID });
+    await controller.patch(UUID, { fileName: "north keep" });
+    expect(service.updateMetadata).toHaveBeenLastCalledWith(UUID, { fileName: "north keep" });
+    // A request changing both reaches the service as one call: the two
+    // changes are written together or not at all (PR #15 review).
+    await controller.patch(UUID, { folderId: UUID, fileName: "north keep" });
+    expect(service.updateMetadata).toHaveBeenLastCalledWith(UUID, {
+      folderId: UUID,
+      fileName: "north keep",
+    });
+  });
+
+  it("answers a malformed metadata body as a client error, without reaching the service", async () => {
+    // Nothing to update, a folder id that is not a UUID, a blank name,
+    // a missing or a non-object body: the schema is checked here, as
+    // the page parameters are — not left to a server error.
+    for (const body of [{}, { folderId: "not-a-uuid" }, { fileName: "  " }, null, undefined, "junk"]) {
+      await expect(controller.patch(UUID, body as never)).rejects.toMatchObject({ status: 400 });
+    }
+    await expect(controller.patch("not-a-uuid", { folderId: null })).rejects.toMatchObject({
+      response: { code: "asset_id_invalid" },
+    });
+    expect(service.updateMetadata).not.toHaveBeenCalled();
+  });
+
+  it("exposes the folder routes under api/folders", () => {
+    const path = Reflect.getMetadata(PATH_METADATA, FoldersController);
+    expect(path).toBe("api/folders");
   });
 });

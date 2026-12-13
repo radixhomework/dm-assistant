@@ -75,7 +75,8 @@
     "logout": "Se déconnecter",
     "sidebar": "Fiches",
     "calendar": "Calendrier",
-    "search": "Recherche"
+    "search": "Recherche",
+    "assets": "Images"
   },
   "assets": {
     "manager": {
@@ -90,7 +91,9 @@
       "references": "{{count}} fiche(s) utilisent cette image",
       "chosen": "Choisie",
       "loadError": "La bibliothèque d'images n'a pas pu être chargée.",
-      "loadMore": "Charger plus"
+      "loadMore": "Charger plus",
+      "view": "Voir",
+      "rename": "Renommer l'image"
     },
     "field": {
       "choose": "Choisir une image",
@@ -104,7 +107,25 @@
       "loadError": "L'image n'a pas pu être chargée.",
       "backdrop": "Fermer la visionneuse"
     },
-    "pickImage": "Choisir une image"
+    "pickImage": "Choisir une image",
+    "folders": {
+      "panel": "Dossiers",
+      "all": "Toutes les images",
+      "uncategorized": "Non classées",
+      "new": "Nouveau dossier",
+      "rename": "Renommer",
+      "delete": "Supprimer le dossier",
+      "deleteConfirm": "Supprimer ce dossier ? Ses images sont conservées et deviennent non classées.",
+      "moveTo": "Déplacer vers",
+      "tilesBack": "Dossiers",
+      "tilesHint": "Ouvrir",
+      "loadError": "Les dossiers n'ont pas pu être chargés.",
+      "retry": "Réessayer",
+      "count": "{{count}} image(s)"
+    },
+    "page": {
+      "intro": "Organisez la bibliothèque : dossiers, envois, suppressions."
+    }
   },
   "common": {
     "loading": "Chargement…",
@@ -755,7 +776,10 @@
     "asset_too_large": "Ce fichier dépasse la taille maximale d'envoi.",
     "asset_type_unsupported": "Seules les images PNG, JPEG et WebP sont acceptées.",
     "asset_not_found": "Cet asset n'existe pas.",
-    "asset_in_use": "Cet asset est utilisé par des fiches — retirez-le d'abord de celles-ci."
+    "asset_in_use": "Cet asset est utilisé par des fiches — retirez-le d'abord de celles-ci.",
+    "folder_name_taken": "Un dossier porte déjà ce nom.",
+    "folder_name_invalid": "Le nom du dossier doit compter entre 1 et 80 caractères.",
+    "folder_not_found": "Ce dossier n'existe pas."
   },
   "attribution": {
     "title": "Attribution",

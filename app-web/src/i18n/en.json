@@ -75,7 +75,8 @@
     "logout": "Log out",
     "sidebar": "Records",
     "calendar": "Calendar",
-    "search": "Search"
+    "search": "Search",
+    "assets": "Images"
   },
   "assets": {
     "manager": {
@@ -90,7 +91,9 @@
       "references": "{{count}} record(s) use this image",
       "chosen": "Chosen",
       "loadError": "The image library could not be loaded.",
-      "loadMore": "Load more"
+      "loadMore": "Load more",
+      "view": "View",
+      "rename": "Rename image"
     },
     "field": {
       "choose": "Choose an image",
@@ -104,7 +107,25 @@
       "loadError": "The image could not be loaded.",
       "backdrop": "Close the image viewer"
     },
-    "pickImage": "Choose an image"
+    "pickImage": "Choose an image",
+    "folders": {
+      "panel": "Folders",
+      "all": "All images",
+      "uncategorized": "Uncategorized",
+      "new": "New folder",
+      "rename": "Rename",
+      "delete": "Delete folder",
+      "deleteConfirm": "Delete this folder? Its images are kept and become uncategorized.",
+      "moveTo": "Move to folder",
+      "tilesBack": "Folders",
+      "tilesHint": "Open",
+      "loadError": "The folders could not be loaded.",
+      "retry": "Retry",
+      "count": "{{count}} image(s)"
+    },
+    "page": {
+      "intro": "Organize the library: folders, uploads, deletions."
+    }
   },
   "common": {
     "loading": "Loading…",
@@ -755,7 +776,10 @@
     "asset_too_large": "This file exceeds the maximum upload size.",
     "asset_type_unsupported": "Only PNG, JPEG and WebP images are accepted.",
     "asset_not_found": "This asset does not exist.",
-    "asset_in_use": "This asset is used by records — remove it from them first."
+    "asset_in_use": "This asset is used by records — remove it from them first.",
+    "folder_name_taken": "A folder already carries this name.",
+    "folder_name_invalid": "The folder name must have between 1 and 80 characters.",
+    "folder_not_found": "This folder does not exist."
   },
   "attribution": {
     "title": "Attribution",

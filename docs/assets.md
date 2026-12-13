@@ -18,8 +18,25 @@ All endpoints require the session cookie and answer with a stable error code (`e
 | `PUT` | `/api/assets/:id/:fileName` | Upload. The body is the file's raw bytes. |
 | `GET` | `/api/assets/:id` | The original bytes. |
 | `GET` | `/api/assets/:id/thumbnail` | The WebP thumbnail (longest edge ≤ 1024 px, never upscaled). |
-| `GET` | `/api/assets?page=1&pageSize=60` | The library: newest first, with each asset's reference count. |
+| `GET` | `/api/assets?page=1&pageSize=60` | The library: newest first, with each asset's reference count and folder. |
+| `GET` | `/api/assets?folder=<id>` / `?folder=none` | Filter by folder, or the uncategorized assets. |
+| `PATCH` | `/api/assets/:id` | Move and/or rename an asset: `{ "folderId": "<uuid> or null" }`, `{ "fileName": "<display name>" }`, or both in one request - they land together or not at all. Metadata only, references keep resolving. A malformed body answers 400. |
 | `DELETE` | `/api/assets/:id` | Delete an unreferenced asset with its objects. |
+
+### Folders
+
+Flat, named groups for the library (asset-folders capability). Every authenticated account manages them, like assets.
+
+| Method | Path | Role |
+|---|---|---|
+| `POST` | `/api/folders` | Create: `{ "name": "Maps" }` (trimmed, 1-80 chars, unique case-insensitively). |
+| `GET` | `/api/folders` | The folders with their asset counts, name-sorted, plus the library's aggregate counts (`uncategorizedCount`, `totalCount`). |
+| `PATCH` | `/api/folders/:id` | Rename: `{ "name": "Dungeon maps" }`. |
+| `DELETE` | `/api/folders/:id` | Delete the folder only - its assets return to uncategorized, never deleted; the answer carries `{ "moved": <count> }`, the count of the assets this deletion uncategorized. |
+
+Error codes: `folder_name_taken` (duplicate, case-insensitive), `folder_name_invalid` (name missing, blank or beyond 80 characters), `folder_not_found` (unknown id, or one that is not a folder id). A folder being deleted holds its row: a move into it waits, then fails with `folder_not_found`.
+
+The upload accepts an optional destination: `PUT /api/assets/:id/:fileName?folder=<id>` - an unknown folder id is refused (`folder_not_found`) **before any byte moves**, and the created asset lands in that folder. A folder deleted while the bytes travel is refused the same way, leaving neither an asset nor an object. Moving an asset (`PATCH /api/assets/:id`) never changes its gateway path `/api/assets/<id>`, so every record reference keeps resolving - the record sheets keep rendering the image without any edit.
 
 `:id` is a UUID chosen by the client. It is never reused: uploading over an existing id is refused (`asset_id_taken`).
 

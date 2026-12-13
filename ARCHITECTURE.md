@@ -70,7 +70,9 @@ proposals        (entity_id → entities, proposed JSONB, reason,
 annotations      (entity_id → entities, kind, message, resolved_at NULL)
 external_sources (id, name, url_template, enabled)
 external_refs    (source_id → external_sources, kind, name, url)
+folders          (id, name unique-ci, created_at)
 assets           (id, s3_key, thumbnail_key, file_name, content_type, size, width, height,
+                  folder_id -> folders ON DELETE SET NULL,
                   uploaded_by → users NULL, uploaded_at)
 asset_references (entity_id → entities, asset_id → assets; PRIMARY KEY (entity_id, asset_id))
 mcp_tokens       (id, dm_id → users, name, token_hash, scopes[], created_at, revoked_at NULL)
@@ -90,7 +92,8 @@ settings         (key UNIQUE, value JSONB, updated_at)
 - `PUT /api/assets/:id/:fileName`: the body streams to S3 (parsers disabled on these routes, zero in-memory buffering of the original). The id is a UUID chosen by the client and never reused — an upload over an existing id is refused, so an asset is never rewritten. Type whitelist: PNG, JPEG and WebP, decided by decoding the bytes ("map sources" parked until a format is defined); a refusal leaves no object. Session auth.
 - Size cap: an instance setting (Admin > Instance, default 50 MB). A declared `Content-Length` above it is refused before any byte moves; a body that crosses it in flight is aborted. A client that sends no length (browsers always do) is spooled to a temporary file first — S3 takes a stream only against a known length. A refused upload's unread bytes are drained so the client reads the reason instead of a reset connection.
 - `GET /api/assets/:id` and `/thumbnail`: S3 stream → client, native S3 ETag (`If-None-Match` → 304), `Cache-Control: private, max-age=31536000, immutable`; proxy-level caching optional.
-- `DELETE /api/assets/:id`: session auth; refused while records reference the asset — the service answers with the records, the database (`asset_references.asset_id ON DELETE RESTRICT`) holds the invariant. Until reference tracking ships (assets change, round 2), record fields refuse gateway asset paths, so no reference can predate its tracking.
+- `DELETE /api/assets/:id`: session auth; refused while records reference the asset — the service answers with the records, the database (`asset_references.asset_id ON DELETE RESTRICT`) holds the invariant.
+- **Folders** (asset-folders capability): flat, named groups — pure organization metadata on the asset row (`assets.folder_id`). The gateway path never carries the folder, so moving an asset never breaks a record reference; deleting a folder returns its assets to uncategorized (ON DELETE SET NULL) and never deletes one. Every authenticated account manages folders, like assets.
 - Exact Content-Type re-served + `X-Content-Type-Options: nosniff` + controlled `Content-Disposition` (SVG excluded from the whitelist).
 - Storage: `@aws-sdk/client-s3`, path-style, custom endpoint — MinIO in the dev compose, any S3-compatible store in production. HTTP keep-alive (reused agent); the bucket is created on first use. v1 upload = simple PUT; chunked/multipart = parking lot.
 - `docs/assets.md` documents the endpoints and the operator setup.

@@ -137,11 +137,30 @@ describe("RootLayout navigation", () => {
     await vi.waitFor(() => {
       // Search sits in the utility group, icon-only.
       expect(screen.getByRole("link", { name: "Search" })).toBeDefined();
+      // The images entry (the standalone asset manager) is icon-only
+      // too, on every page.
+      expect(screen.getByRole("link", { name: "Images" })).toBeDefined();
+      // The stub Link renders "#" for any `to`; the route is covered by
+      // the router itself — here the entry and its state matter.
+      expect(screen.getByRole("link", { name: "Images" }).getAttribute("href")).toBe("#");
       // The account icon keeps its accessible name without the text.
       expect(screen.getByRole("link", { name: "My account" })).toBeDefined();
       expect(screen.getByRole("button", { name: "Log out" })).toBeDefined();
       expect(screen.queryByText("DM")).toBeNull();
     });
+  });
+
+  it("marks the images entry, not the Lore section, as current on the assets page", async () => {
+    mockSession("admin");
+    routerState.pathname = "/assets";
+    renderWithProviders(<RootLayout />);
+    await vi.waitFor(() => {
+      expect(screen.getByRole("link", { name: "Images" }).getAttribute("aria-current")).toBe("page");
+    });
+    // The assets page is a shell page: no Lore section highlighted, no
+    // records sidebar.
+    expect(screen.getByRole("link", { name: "Lore" }).getAttribute("aria-current")).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Records" })).toBeNull();
   });
 
   it("shows the gap inventory entry in the header with the pending count", async () => {
@@ -256,10 +275,11 @@ describe("RootLayout navigation", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("hides the sidebar on Admin, Account, the inventory and the campaign list", () => {
+  it("hides the sidebar on Admin, Account, the inventory, the assets page and the campaign list", () => {
     mockSession("admin");
     for (const path of [
       "/", "/home", "/admin", "/account", "/campaigns", "/calendar", "/search", "/gaps", "/attribution",
+      "/assets",
     ]) {
       routerState.pathname = path;
       renderWithProviders(<RootLayout />);

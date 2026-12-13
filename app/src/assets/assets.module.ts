@@ -4,6 +4,8 @@ import { ENV } from "../config/env.js";
 import { SettingsModule } from "../settings/settings.module.js";
 import { AssetsController } from "./assets.controller.js";
 import { AssetsService } from "./assets.service.js";
+import { FoldersController } from "./folders.controller.js";
+import { FoldersService } from "./folders.service.js";
 import { createS3Client, S3, StorageService } from "./storage.service.js";
 
 /**
@@ -13,7 +15,7 @@ import { createS3Client, S3, StorageService } from "./storage.service.js";
  */
 @Module({
   imports: [SettingsModule],
-  controllers: [AssetsController],
+  controllers: [AssetsController, FoldersController],
   providers: [
     {
       provide: S3,
@@ -22,6 +24,7 @@ import { createS3Client, S3, StorageService } from "./storage.service.js";
     },
     StorageService,
     AssetsService,
+    FoldersService,
   ],
 })
 export class AssetsModule {}
