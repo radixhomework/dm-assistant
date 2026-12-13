@@ -91,7 +91,17 @@ export class FoldersService {
   }
 
   async list(): Promise<FolderList> {
-    const rows = await this.db
+    // One repeatable-read snapshot: the per-folder counts and the two
+    // aggregates cannot answer from different states of the assets
+    // (PR #15 review).
+    return this.db.transaction(async (tx) => {
+      await tx.execute(sql`set transaction isolation level repeatable read`);
+      return this.listFrom(tx);
+    });
+  }
+
+  private async listFrom(db: Db): Promise<FolderList> {
+    const rows = await db
       .select({
         id: folders.id,
         name: folders.name,
@@ -101,11 +111,11 @@ export class FoldersService {
       .leftJoin(assets, eq(assets.folderId, folders.id))
       .groupBy(folders.id, folders.name, folders.createdAt)
       .orderBy(asc(folders.name));
-    const [uncategorized] = await this.db
+    const [uncategorized] = await db
       .select({ n: sql<number>`count(*)::int` })
       .from(assets)
       .where(isNull(assets.folderId));
-    const [total] = await this.db.select({ n: sql<number>`count(*)::int` }).from(assets);
+    const [total] = await db.select({ n: sql<number>`count(*)::int` }).from(assets);
     return {
       folders: rows.map((row) => this.toView(row, Number(row.assetCount))),
       uncategorizedCount: Number(uncategorized?.n ?? 0),

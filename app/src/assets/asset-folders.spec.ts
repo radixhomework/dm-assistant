@@ -2,6 +2,9 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { envSchema } from "@dm/schemas";
 import { eq } from "drizzle-orm";
 import { resetTables, testDb } from "../testing/test-db.js";
+import { isForeignKeyViolationOf } from "../database/foreign-key-violation.js";
+
+const FOLDER_FK = "assets_folder_id_folders_id_fk";
 import { assetReferences, assets, folders } from "../database/schema.js";
 import { AssetsService } from "./assets.service.js";
 import { FoldersService } from "./folders.service.js";
@@ -229,6 +232,27 @@ describe("asset folders (service)", () => {
     );
     read.mockRestore();
     expect(await storedAsset(ASSET_A)).toEqual({ folderId: null, fileName: `${ASSET_A}.png` });
+  });
+
+  it("maps only the folder constraint to folder_not_found", () => {
+    // The uploader's own foreign key failing (an account deleted
+    // mid-transfer) must stay a fault, not a folder answer.
+    expect(isForeignKeyViolationOf({ code: "23503", constraint_name: FOLDER_FK }, FOLDER_FK)).toBe(true);
+    expect(
+      isForeignKeyViolationOf(
+        { code: "23503", constraint_name: "assets_uploaded_by_users_id_fk" },
+        FOLDER_FK,
+      ),
+    ).toBe(false);
+    expect(isForeignKeyViolationOf({ code: "23505" }, FOLDER_FK)).toBe(false);
+  });
+
+  it("resolves the renamed view's folder from the written row", async () => {
+    const maps = await foldersService.create("Maps");
+    await seedAsset(ASSET_A, maps.id);
+    const renamed = await assetsService.updateMetadata(ASSET_A, { fileName: "north keep" });
+    expect(renamed.displayName).toBe("north keep");
+    expect(renamed.folder).toEqual({ id: maps.id, name: "Maps" });
   });
 
   it("answers asset_not_found when the asset vanishes before the write", async () => {

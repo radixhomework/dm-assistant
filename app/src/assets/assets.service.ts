@@ -15,7 +15,11 @@ import { asc, count, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-or
 import type { Env, MoveAssetInput } from "@dm/schemas";
 import type { Db } from "../database/database.module.js";
 import { DB } from "../database/database.module.js";
-import { isForeignKeyViolation } from "../database/foreign-key-violation.js";
+import { isForeignKeyViolation, isForeignKeyViolationOf } from "../database/foreign-key-violation.js";
+
+/** The assets' destination-folder foreign key: the only constraint
+ * whose failure means "this folder is gone". */
+const FOLDER_FK = "assets_folder_id_folders_id_fk";
 import { assetReferences, assets, entities, folders } from "../database/schema.js";
 import { ENV } from "../config/env.js";
 import { SettingsService } from "../settings/settings.service.js";
@@ -265,8 +269,10 @@ export class AssetsService {
       if (ours.value) await this.discard([key, thumbnailKey(id)]);
       if (error instanceof FolderNotFoundError || this.isRefusal(error)) throw error;
       // The destination vanished between its read and the insert: the
-      // foreign key stopped the row, nothing dangles.
-      if (input.folderId !== undefined && isForeignKeyViolation(error)) {
+      // folder's own foreign key stopped the row, nothing dangles.
+      // (Another key failing - an account deleted mid-transfer - stays
+      // a storage-unavailable fault.)
+      if (input.folderId !== undefined && isForeignKeyViolationOf(error, FOLDER_FK)) {
         throw new FolderNotFoundError();
       }
       this.logger.error(`Upload of "${id}" failed: ${String(error)}`);
@@ -512,16 +518,14 @@ export class AssetsService {
    */
   async updateMetadata(id: string, changes: MoveAssetInput): Promise<AssetView> {
     const { folderId, fileName } = changes;
-    // Everything the answer needs is read before the row is written.
+    // The asset's existence and the display name are settled before
+    // the row is written.
     const row = await this.rowById(id);
     const patch: { folderId?: string | null; fileName?: string } = {};
-    let folderName = row.folderName ?? null;
     if (folderId !== undefined) {
-      if (folderId === null) {
-        folderName = null;
-      } else {
-        folderName = (await this.folderNameOf(folderId)) ?? null;
-        if (folderName === null) throw new FolderNotFoundError();
+      // The destination must exist: refused before anything is written.
+      if (folderId !== null && (await this.folderNameOf(folderId)) === undefined) {
+        throw new FolderNotFoundError();
       }
       patch.folderId = folderId;
     }
@@ -534,11 +538,19 @@ export class AssetsService {
         .returning();
       // Deleted between the read above and the write.
       if (!updated) throw new AssetNotFoundError(id);
-      return this.toView({ ...updated, folderName }, await this.referenceCountOf(id));
+      // The view resolves the folder from the written row: a move that
+      // landed between the read and the write is reported as stored
+      // (PR #15 review).
+      const viewFolderName =
+        updated.folderId === null ? null : ((await this.folderNameOf(updated.folderId)) ?? null);
+      return this.toView(
+        { ...updated, folderName: viewFolderName },
+        await this.referenceCountOf(id),
+      );
     } catch (error) {
       // The destination vanished between its read and the write: the
-      // foreign key stopped the change.
-      if (isForeignKeyViolation(error)) throw new FolderNotFoundError();
+      // folder's own foreign key stopped the change.
+      if (isForeignKeyViolationOf(error, FOLDER_FK)) throw new FolderNotFoundError();
       throw error;
     }
   }

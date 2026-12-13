@@ -56,6 +56,8 @@ function InlineEdit(props: {
       onChange={(event) => props.onChange(event.target.value)}
       onBlur={props.onCancel}
       onKeyDown={(event) => {
+        // An Enter that confirms an IME candidate is not a submission.
+        if (event.nativeEvent.isComposing) return;
         if (event.key === "Enter") {
           event.preventDefault();
           event.stopPropagation();
@@ -109,6 +111,8 @@ function NewFolderControl(props: {
         setName("");
       }}
       onKeyDown={(event) => {
+        // An Enter that confirms an IME candidate is not a submission.
+        if (event.nativeEvent.isComposing) return;
         if (event.key === "Enter") {
           event.preventDefault();
           event.stopPropagation();
@@ -467,7 +471,15 @@ export function AssetManagerBody(props: {
     try {
       const updated = await renameAsset(asset.id, name);
       setRenamingAssetId(null);
-      setItems((prev) => (prev ?? []).map((a) => (a.id === updated.id ? updated : a)));
+      // Only the names come from the answer: a delayed response must
+      // not restore a folder the card has since left (PR #15 review).
+      setItems((prev) =>
+        (prev ?? []).map((a) =>
+          a.id === updated.id
+            ? { ...a, fileName: updated.fileName, displayName: updated.displayName }
+            : a,
+        ),
+      );
     } catch {
       setUploadError(t("common.error"));
     }

@@ -30,7 +30,15 @@ export const moveAssetSchema = z
     fileName: z
       .string()
       .transform((value) => value.trim())
-      .pipe(z.string().min(1).max(120))
+      .pipe(
+        z
+          .string()
+          .min(1)
+          .max(120)
+          // PostgreSQL rejects NUL bytes in text values: refusing here
+          // answers a client error where the write would be a fault.
+          .refine((value) => !value.includes("\u0000"), { message: "NUL byte" }),
+      )
       .optional(),
   })
   .refine((input) => input.folderId !== undefined || input.fileName !== undefined, {

@@ -773,4 +773,62 @@ describe("AssetManager", () => {
     const actions = row.parentElement!.querySelector("span.opacity-0");
     expect(actions?.className).toContain("group-focus-within:opacity-100");
   });
+
+  it("does not confirm an inline edit during IME composition", async () => {
+    // An Enter that confirms an IME candidate is not a submission.
+    const { renameAsset } = await import("../api/folders.js");
+    vi.mocked(renameAsset).mockResolvedValue(
+      asset({ fileName: "north keep.png", displayName: "north keep" }),
+    );
+    vi.mocked(assetsApi.listAssets).mockResolvedValue({
+      items: [asset()],
+      page: 1,
+      pageSize: 60,
+      total: 1,
+    });
+    render(<AssetManager onPick={picked} onClose={() => {}} />);
+    fireEvent.click(await waitFor(() => screen.getByText("All images")));
+    fireEvent.click(
+      await waitFor(() => screen.getByRole("button", { name: "Rename image — map" })),
+    );
+    const input = await waitFor(() => screen.getByDisplayValue("map"));
+    fireEvent.change(input, { target: { value: "north keep" } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(renameAsset).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(renameAsset).toHaveBeenCalledWith("a1", "north keep"));
+  });
+
+  it("keeps the card's folder when the rename answer carries a stale one", async () => {
+    // PR #15 review: only the names come from the answer — a delayed
+    // rename must not restore a folder the card has since left.
+    const { renameAsset, listFolders } = await import("../api/folders.js");
+    vi.mocked(listFolders).mockResolvedValue({
+      folders: [{ id: "f1", name: "Maps", assetCount: 1 }],
+      uncategorizedCount: 0,
+      totalCount: 1,
+    });
+    vi.mocked(renameAsset).mockResolvedValue(
+      asset({ fileName: "north keep.png", displayName: "north keep", folder: null }),
+    );
+    vi.mocked(assetsApi.listAssets).mockResolvedValue({
+      items: [asset({ folder: { id: "f1", name: "Maps" } })],
+      page: 1,
+      pageSize: 60,
+      total: 1,
+    });
+    render(<AssetManager onPick={picked} onClose={() => {}} />);
+    fireEvent.click(await waitFor(() => screen.getByText("All images")));
+    fireEvent.click(
+      await waitFor(() => screen.getByRole("button", { name: "Rename image — map" })),
+    );
+    const input = await waitFor(() => screen.getByDisplayValue("map"));
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(screen.getByText("north keep")).toBeDefined());
+    // The move select still shows Maps.
+    const select = screen.getByRole("combobox", {
+      name: "Move to folder — north keep",
+    }) as HTMLSelectElement;
+    expect(select.value).toBe("f1");
+  });
 });
