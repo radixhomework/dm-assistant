@@ -165,6 +165,9 @@ export function AssetManagerBody(props: {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [inUseRecords, setInUseRecords] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  // The assets with a move in flight: their select is disabled until
+  // the request settles (PR #15 review).
+  const [movingIds, setMovingIds] = useState<ReadonlySet<string>>(new Set());
   const [folderError, setFolderError] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -204,6 +207,14 @@ export function AssetManagerBody(props: {
   // after a deletion or a scope change — runs once the request settles
   // (PR review of 2026-12-07).
   const refreshQueued = useRef(false);
+  // The scope as of the latest render: a move or an upload completing
+  // reconciles against the view now open, not the one it started from
+  // (PR #15 review).
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
+  // A folder response that started before the last refresh is stale —
+  // see refreshFolders (PR #15 review).
+  const folderGeneration = useRef(0);
   // The queued refresh re-enters load from its own finally: the call
   // goes through a ref to break the initializer cycle.
   const loadRef = useRef<(targetPage: number) => Promise<void>>(async () => {});
@@ -238,10 +249,15 @@ export function AssetManagerBody(props: {
   }, [folderParam]);
 
   const refreshFolders = useCallback(async () => {
+    // A folder response that started before the last refresh is stale:
+    // a mount request settling after a creation would drop the folder
+    // it created (PR #15 review).
+    const generation = ++folderGeneration.current;
     try {
-      setFolders(await listFolders());
+      const list = await listFolders();
+      if (generation === folderGeneration.current) setFolders(list);
     } catch {
-      setFolders([]);
+      if (generation === folderGeneration.current) setFolders([]);
     }
   }, []);
 
@@ -275,12 +291,15 @@ export function AssetManagerBody(props: {
     setUploadError(null);
     setUploadState({ fileName: file.name, percent: 0 });
     const id = crypto.randomUUID();
+    // The destination is the scope at upload start: the DM may have
+    // switched views by the time the bytes arrive (PR #15 review).
+    const destination = scopeRef.current;
     try {
       const created = await uploadAsset({
         id,
         fileName: file.name,
         file,
-        folderId: scope.kind === "folder" ? scope.id : undefined,
+        folderId: destination.kind === "folder" ? destination.id : undefined,
         onProgress: (percent) => {
           if (!aliveRef.current) return;
           setUploadState((current) =>
@@ -289,8 +308,22 @@ export function AssetManagerBody(props: {
         },
       });
       if (!aliveRef.current) return;
-      setItems((prev) => [created, ...(prev ?? [])]);
-      setTotal((value) => value + 1);
+      const open = scopeRef.current;
+      const belongs =
+        open.kind === "all" ||
+        (destination.kind === "folder"
+          ? open.kind === "folder" && open.id === destination.id
+          : open.kind === "none");
+      if (belongs) {
+        // A page response read before this upload would drop the new
+        // card: pending responses are discarded and page 1 re-read,
+        // while the card stays visible (PR #15 review).
+        listGeneration.current += 1;
+        setItems((prev) => [created, ...(prev ?? [])]);
+        setTotal((value) => value + 1);
+        if (pendingLoad.current) refreshQueued.current = true;
+        else void loadRef.current(1);
+      }
       setUploadState(null);
       void refreshFolders();
     } catch (error) {
@@ -321,7 +354,7 @@ export function AssetManagerBody(props: {
       setItems((prev) => (prev ?? []).filter((a) => a.id !== asset.id));
       setTotal((value) => Math.max(0, value - 1));
       if (pendingLoad.current) refreshQueued.current = true;
-      else await load(1);
+      else await loadRef.current(1);
       setDeletingId(null);
       void refreshFolders();
     } catch (error) {
@@ -338,38 +371,57 @@ export function AssetManagerBody(props: {
     }
   }
 
-  /** Moves an asset into the chosen folder (or uncategorized). */
+  /** Moves an asset into the chosen folder (or uncategorized). One
+   * move per asset at a time: two overlapping moves could commit in
+   * one order and answer in the other, leaving the card wrong (PR #15
+   * review). */
   async function handleMove(asset: AssetView, folderId: string | null): Promise<void> {
+    if (movingIds.has(asset.id)) return;
     setUploadError(null);
+    const startedFrom = scopeRef.current;
+    setMovingIds((current) => new Set(current).add(asset.id));
     try {
       await moveAsset(asset.id, folderId);
-      // Out of the current scope: drop the card; within it, update it.
-      setItems((prev) => {
-        const next = (prev ?? []).filter((a) => a.id !== asset.id);
-        if (scope.kind === "all") {
-          const target =
-            folderId === null
-              ? null
-              : (folders ?? []).find((folder) => folder.id === folderId) ?? null;
-          return (prev ?? []).map((a) =>
+      // Reconciled against the view now open: a scope change mid-move
+      // already reloaded the new view with the moved state (PR #15
+      // review).
+      const current = scopeRef.current;
+      if (current !== startedFrom) return;
+      const inScope =
+        current.kind === "all" ||
+        (current.kind === "none" && folderId === null) ||
+        (current.kind === "folder" && folderId === current.id);
+      if (!inScope) {
+        // Out of the view: like a deletion, page 1 must be re-read —
+        // offset pagination shifts the unseen asset into page 1, and
+        // "Load more" would never recover it (PR #15 review).
+        listGeneration.current += 1;
+        setItems((prev) => (prev ?? []).filter((a) => a.id !== asset.id));
+        setTotal((value) => Math.max(0, value - 1));
+        if (pendingLoad.current) refreshQueued.current = true;
+        else void loadRef.current(1);
+      } else {
+        const target =
+          folderId === null
+            ? null
+            : ((folders ?? []).find((folder) => folder.id === folderId) ?? null);
+        setItems((prev) =>
+          (prev ?? []).map((a) =>
             a.id === asset.id
               ? { ...a, folder: target ? { id: target.id, name: target.name } : null }
               : a,
-          );
-        }
-        if (scope.kind === "folder" && folderId === scope.id) {
-          const target = (folders ?? []).find((folder) => folder.id === folderId);
-          return (prev ?? []).map((a) =>
-            a.id === asset.id
-              ? { ...a, folder: target ? { id: target.id, name: target.name } : null }
-              : a,
-          );
-        }
-        return next;
-      });
+          ),
+        );
+      }
       void refreshFolders();
     } catch {
       setUploadError(t("common.error"));
+    } finally {
+      setMovingIds((current) => {
+        const next = new Set(current);
+        next.delete(asset.id);
+        return next;
+      });
     }
   }
 
@@ -446,12 +498,21 @@ export function AssetManagerBody(props: {
   async function handleDeleteFolder(id: string): Promise<void> {
     if (!confirm(t("assets.folders.deleteConfirm"))) return;
     setFolderError(null);
+    const wasCurrent = scopeRef.current.kind === "folder" && scopeRef.current.id === id;
     try {
       await deleteFolder(id);
       await refreshFolders();
       setScope((current) =>
         current.kind === "folder" && current.id === id ? { kind: "all" } : current,
       );
+      // Its assets became uncategorized: an open view must re-read page
+      // 1 even though its filter did not change — the scope change above
+      // already reloads the deleted folder's own view (PR #15 review).
+      if (!wasCurrent) {
+        listGeneration.current += 1;
+        if (pendingLoad.current) refreshQueued.current = true;
+        else void loadRef.current(1);
+      }
     } catch {
       setFolderError(t("common.error"));
     }
@@ -701,6 +762,7 @@ export function AssetManagerBody(props: {
                 </div>
                 <select
                   value={asset.folder?.id ?? ""}
+                  disabled={movingIds.has(asset.id)}
                   onChange={(event) =>
                     void handleMove(asset, event.target.value === "" ? null : event.target.value)
                   }

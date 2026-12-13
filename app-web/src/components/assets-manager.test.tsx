@@ -97,7 +97,20 @@ describe("AssetManager", () => {
   it("uploads, puts the new asset at the top, and keeps the manager open", async () => {
     const onPick = vi.fn();
     const onClose = vi.fn();
-    vi.mocked(assetsApi.uploadAsset).mockResolvedValue(asset({ id: "new", fileName: "fresh.png", path: "/api/assets/new" }));
+    // The upload success re-reads page 1: the mock answers as the
+    // server would, with the new asset in the library.
+    let known: assetsApi.AssetView[] = [];
+    vi.mocked(assetsApi.listAssets).mockImplementation(async () => ({
+      items: known,
+      page: 1,
+      pageSize: 60,
+      total: known.length,
+    }));
+    vi.mocked(assetsApi.uploadAsset).mockImplementation(async () => {
+      const created = asset({ id: "new", fileName: "fresh.png", path: "/api/assets/new" });
+      known = [created, ...known];
+      return created;
+    });
     render(<AssetManager onPick={onPick} onClose={onClose} />);
     await waitFor(() => screen.getByText("All images"));
     fireEvent.click(screen.getByText("All images"));
@@ -209,9 +222,20 @@ describe("AssetManager", () => {
     const { createFolder, renameAsset } = await import("../api/folders.js");
     vi.mocked(createFolder).mockResolvedValue({ id: "f1", name: "Maps", assetCount: 0 });
     vi.mocked(renameAsset).mockResolvedValue();
-    vi.mocked(assetsApi.uploadAsset).mockResolvedValue(
-      asset({ id: "new", fileName: "fresh.png", displayName: "fresh" }),
-    );
+    // The upload success re-reads page 1 of the open scope: the mock
+    // answers as the server would.
+    let known: assetsApi.AssetView[] = [];
+    vi.mocked(assetsApi.listAssets).mockImplementation(async () => ({
+      items: known,
+      page: 1,
+      pageSize: 60,
+      total: known.length,
+    }));
+    vi.mocked(assetsApi.uploadAsset).mockImplementation(async () => {
+      const created = asset({ id: "new", fileName: "fresh.png", displayName: "fresh" });
+      known = [created, ...known];
+      return created;
+    });
     const onSave = vi.fn((event: React.FormEvent) => event.preventDefault());
     const onClose = vi.fn();
     function Harness() {
@@ -453,5 +477,175 @@ describe("AssetManager", () => {
       expect(screen.getByText("This image is used by: The North Realm")).toBeDefined(),
     );
     expect(screen.getByRole("button", { name: "map" })).toBeDefined();
+  });
+  it("keeps an upload out of the view the DM switched to", async () => {
+    // PR #15 review: the destination is the scope at upload start. An
+    // upload into "Maps" finishing after "Flags" opened must not land
+    // in Flags' grid.
+    const { listFolders } = await import("../api/folders.js");
+    vi.mocked(listFolders).mockResolvedValue([
+      { id: "f1", name: "Maps", assetCount: 1 },
+      { id: "f2", name: "Flags", assetCount: 1 },
+    ]);
+    const inMaps = asset({ id: "a1", folder: { id: "f1", name: "Maps" } });
+    const inFlags = asset({ id: "a2", fileName: "flag.png", folder: { id: "f2", name: "Flags" } });
+    let resolveUpload!: (value: assetsApi.AssetView) => void;
+    vi.mocked(assetsApi.uploadAsset).mockImplementation(
+      () =>
+        new Promise<assetsApi.AssetView>((resolve) => {
+          resolveUpload = resolve;
+        }),
+    );
+    vi.mocked(assetsApi.listAssets).mockImplementation(async (_page, _pageSize, folder) => {
+      if (folder === "f1") return { items: [inMaps], page: 1, pageSize: 60, total: 1 };
+      return { items: [inFlags], page: 1, pageSize: 60, total: 1 };
+    });
+    render(<AssetManager onPick={picked} onClose={() => {}} />);
+    await waitFor(() => screen.getByText("Maps"));
+    // Open Maps, start the upload, then open Flags and let it finish
+    // loading before the upload completes.
+    fireEvent.click(screen.getByText("Maps"));
+    await waitFor(() => screen.getByRole("button", { name: "map" }));
+    fireEvent.change(await waitFor(() => screen.getByLabelText("Upload an image")), {
+      target: { files: [new File(["x"], "fresh.png", { type: "image/png" })] },
+    });
+    await waitFor(() => expect(assetsApi.uploadAsset).toHaveBeenCalled());
+    // The panel's row is the Flags button carrying aria-current (the
+    // folder's own rename and delete buttons also name it).
+    fireEvent.click(
+      await waitFor(() => {
+        const row = screen
+          .getAllByRole("button", { name: /Flags/ })
+          .find((button) => button.getAttribute("aria-current") !== null);
+        if (!row) throw new Error("folder row not rendered yet");
+        return row;
+      }),
+    );
+    await waitFor(() => expect(assetsApi.listAssets).toHaveBeenCalledWith(1, 60, "f2"));
+    await waitFor(() => screen.getByRole("button", { name: "flag" }));
+    resolveUpload(inMaps);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "map" })).toBeNull());
+    // Flags' grid is untouched by the upload destined to Maps.
+    expect(screen.getByRole("button", { name: "flag" })).toBeDefined();
+  });
+
+  it("serializes moves and reloads page 1 when a move leaves the scope", async () => {
+    // PR #15 review: two overlapping moves could commit in one order
+    // and answer in the other; and a move out of the open folder must
+    // re-read page 1, whose content the offset pagination shifts.
+    const { moveAsset, listFolders } = await import("../api/folders.js");
+    vi.mocked(listFolders).mockResolvedValue([
+      { id: "f1", name: "Maps", assetCount: 2 },
+      { id: "f2", name: "Flags", assetCount: 0 },
+    ]);
+    let page1: assetsApi.AssetPage = { items: [asset()], page: 1, pageSize: 60, total: 2 };
+    const shifted = asset({ id: "a2", fileName: "shifted.png", folder: { id: "f1", name: "Maps" } });
+    let resolveMove!: () => void;
+    vi.mocked(moveAsset).mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveMove = resolve;
+        }),
+    );
+    vi.mocked(assetsApi.listAssets).mockImplementation(async (_page, _pageSize, folder) => {
+      if (folder === "f1") return page1;
+      return { items: [], page: 1, pageSize: 60, total: 0 };
+    });
+    render(<AssetManager onPick={picked} onClose={() => {}} />);
+    fireEvent.click(await waitFor(() => screen.getByText("Maps")));
+    const select = await waitFor(() =>
+      screen.getByRole("combobox", { name: "Move to folder — map" }),
+    );
+    // While the move is in flight, the select is locked: a second move
+    // of the same asset cannot reorder the answers.
+    fireEvent.change(select, { target: { value: "" } });
+    expect((select as HTMLSelectElement).disabled).toBe(true);
+    expect(moveAsset).toHaveBeenCalledTimes(1);
+    fireEvent.change(select, { target: { value: "f2" } });
+    expect(moveAsset).toHaveBeenCalledTimes(1);
+    // The move commits; the server answers with the shifted page 1.
+    page1 = { items: [shifted], page: 1, pageSize: 60, total: 1 };
+    resolveMove();
+    await waitFor(() => screen.getByRole("button", { name: "shifted" }));
+    expect(screen.queryByRole("button", { name: "map" })).toBeNull();
+    // The re-read page 1 made "Load more" pointless: it is gone.
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  });
+
+  it("refreshes the open view when a folder deletion uncategorizes assets", async () => {
+    // PR #15 review: the moved assets only appear after a re-read of
+    // the uncategorized page, whose filter did not change.
+    const { deleteFolder, listFolders } = await import("../api/folders.js");
+    vi.mocked(listFolders).mockResolvedValue([{ id: "f1", name: "Maps", assetCount: 1 }]);
+    vi.mocked(deleteFolder).mockResolvedValue({ moved: 1 });
+    const movedBack = asset({ id: "a2", fileName: "moved.png" });
+    let uncategorized: assetsApi.AssetPage = { items: [], page: 1, pageSize: 60, total: 0 };
+    vi.mocked(assetsApi.listAssets).mockImplementation(async (_page, _pageSize, folder) => {
+      if (folder === "none") return uncategorized;
+      return { items: [asset({ folder: { id: "f1", name: "Maps" } })], page: 1, pageSize: 60, total: 1 };
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<AssetManager onPick={picked} onClose={() => {}} />);
+    // The tiles' accessible name carries the hint text: click the text.
+    fireEvent.click(await waitFor(() => screen.getByText("Uncategorized")));
+    await waitFor(() => expect(assetsApi.listAssets).toHaveBeenCalledWith(1, 60, "none"));
+    fireEvent.click(
+      await waitFor(() => screen.getByRole("button", { name: "Delete folder — Maps" })),
+    );
+    uncategorized = { items: [movedBack], page: 1, pageSize: 60, total: 1 };
+    await waitFor(() => screen.getByRole("button", { name: "moved" }));
+    expect(assetsApi.listAssets).toHaveBeenCalledWith(1, 60, "none");
+  });
+
+  it("refreshes with the current loader when a deletion lands after a scope change", async () => {
+    // PR #15 review: the direct refresh captured the folder it started
+    // from, and showed Maps' assets under the newly opened Flags.
+    const { deleteAsset } = await import("../api/assets.js");
+    const { listFolders } = await import("../api/folders.js");
+    vi.mocked(listFolders).mockResolvedValue([
+      { id: "f1", name: "Maps", assetCount: 1 },
+      { id: "f2", name: "Flags", assetCount: 1 },
+    ]);
+    const inMaps = asset({ id: "a1", folder: { id: "f1", name: "Maps" } });
+    const inFlags = asset({ id: "a2", fileName: "flag.png", folder: { id: "f2", name: "Flags" } });
+    let resolveDelete!: () => void;
+    vi.mocked(deleteAsset).mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveDelete = resolve;
+        }),
+    );
+    vi.mocked(assetsApi.listAssets).mockImplementation(async (_page, _pageSize, folder) => {
+      if (folder === "f1") return { items: [inMaps], page: 1, pageSize: 60, total: 1 };
+      if (folder === "f2") return { items: [inFlags], page: 1, pageSize: 60, total: 1 };
+      return { items: [inMaps, inFlags], page: 1, pageSize: 60, total: 2 };
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<AssetManager onPick={picked} onClose={() => {}} />);
+    fireEvent.click(await waitFor(() => screen.getByText("Maps")));
+    await waitFor(() => screen.getByRole("button", { name: "map" }));
+    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Delete — map" })));
+    await waitFor(() => expect(deleteAsset).toHaveBeenCalledWith("a1"));
+    // Flags opens and finishes loading while the deletion is in flight.
+    // The panel's row is the Flags button carrying aria-current (the
+    // folder's own rename and delete buttons also name it).
+    fireEvent.click(
+      await waitFor(() => {
+        const row = screen
+          .getAllByRole("button", { name: /Flags/ })
+          .find((button) => button.getAttribute("aria-current") !== null);
+        if (!row) throw new Error("folder row not rendered yet");
+        return row;
+      }),
+    );
+    await waitFor(() => expect(assetsApi.listAssets).toHaveBeenCalledWith(1, 60, "f2"));
+    await waitFor(() => screen.getByRole("button", { name: "flag" }));
+    resolveDelete();
+    await waitFor(() =>
+      expect(assetsApi.listAssets).toHaveBeenLastCalledWith(1, 60, "f2"),
+    );
+    // Flags' grid stays Flags': the deleted card never shows under it.
+    expect(screen.queryByRole("button", { name: "map" })).toBeNull();
+    expect(screen.getByRole("button", { name: "flag" })).toBeDefined();
   });
 });
