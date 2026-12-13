@@ -332,11 +332,13 @@ export function AssetManagerBody(props: {
       });
       if (!aliveRef.current) return;
       const open = scopeRef.current;
-      const belongs =
-        open.kind === "all" ||
-        (destination.kind === "folder"
-          ? open.kind === "folder" && open.id === destination.id
-          : open.kind === "none");
+      // Whether the uploaded asset belongs in the view now open.
+      let belongs = open.kind === "all";
+      if (!belongs && destination.kind === "folder") {
+        belongs = open.kind === "folder" && open.id === destination.id;
+      } else if (!belongs) {
+        belongs = open.kind === "none";
+      }
       if (belongs) {
         // A page response read before this upload would drop the new
         // card: pending responses are discarded and page 1 re-read,

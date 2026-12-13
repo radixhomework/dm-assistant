@@ -250,7 +250,7 @@ export class AssetsService {
     // The objects this upload wrote. Losing the id race sets it false:
     // the winner owns assets/<id>/, and discarding them would destroy
     // another upload's data.
-    let ours = true;
+    const ours = { value: true };
     try {
       // Verify by decoding what was actually stored, never what was declared.
       const image = await this.storeOriginal(input, key, maxBytes);
@@ -259,43 +259,10 @@ export class AssetsService {
         stream: Readable.from([image.thumbnail]),
         contentLength: image.thumbnail.length,
       });
-      // Everything the answer needs is read before the row is written.
-      // Nothing may fail after the insert: the cleanup below discards
-      // the objects, and a committed row would be left without them
-      // (PR #15 review).
-      const folderName =
-        input.folderId === undefined
-          ? null
-          : ((await this.folderNameOf(input.folderId)) ?? null);
-      // A destination that vanished since its check leaves nothing stored.
-      if (input.folderId !== undefined && folderName === null) {
-        throw new FolderNotFoundError();
-      }
-      const inserted = await this.db
-        .insert(assets)
-        .values({
-          id,
-          s3Key: key,
-          thumbnailKey: thumbnail,
-          fileName: sanitizeFileName(input.fileName),
-          contentType: ACCEPTED_FORMATS[image.format],
-          size: image.size,
-          width: image.width,
-          height: image.height,
-          folderId: input.folderId ?? null,
-          uploadedBy: input.userId,
-        })
-        .onConflictDoNothing()
-        .returning();
-      // Lost a race against an upload of the same id: this one leaves.
-      if (inserted.length === 0) {
-        ours = false;
-        throw new AssetIdTakenError();
-      }
-      return this.toView({ ...inserted[0]!, folderName }, 0);
+      return await this.recordUpload(input, key, thumbnail, image, ours);
     } catch (error) {
       // Nothing of a failed upload stays behind — only its own objects.
-      if (ours) await this.discard([key, thumbnailKey(id)]);
+      if (ours.value) await this.discard([key, thumbnailKey(id)]);
       if (error instanceof FolderNotFoundError || this.isRefusal(error)) throw error;
       // The destination vanished between its read and the insert: the
       // foreign key stopped the row, nothing dangles.
@@ -305,6 +272,49 @@ export class AssetsService {
       this.logger.error(`Upload of "${id}" failed: ${String(error)}`);
       throw new ServiceUnavailableException("asset_storage_unavailable");
     }
+  }
+
+  /**
+   * Records a stored upload: everything the answer needs is read
+   * before the row is written — nothing may fail after the insert,
+   * whose cleanup discards the objects, and a committed row would be
+   * left without them (PR #15 review). A destination that vanished
+   * since its check refuses here; losing the id race leaves the
+   * winner's objects alone.
+   */
+  private async recordUpload(
+    input: UploadInput,
+    key: string,
+    thumbnailKeyOf: string,
+    image: { format: string; size: number; width: number; height: number },
+    ours: { value: boolean },
+  ): Promise<AssetView> {
+    const folderName =
+      input.folderId === undefined ? null : ((await this.folderNameOf(input.folderId)) ?? null);
+    if (folderName === null && input.folderId !== undefined) {
+      throw new FolderNotFoundError();
+    }
+    const inserted = await this.db
+      .insert(assets)
+      .values({
+        id: input.id,
+        s3Key: key,
+        thumbnailKey: thumbnailKeyOf,
+        fileName: sanitizeFileName(input.fileName),
+        contentType: ACCEPTED_FORMATS[image.format],
+        size: image.size,
+        width: image.width,
+        height: image.height,
+        folderId: input.folderId ?? null,
+        uploadedBy: input.userId,
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (inserted.length === 0) {
+      ours.value = false;
+      throw new AssetIdTakenError();
+    }
+    return this.toView({ ...inserted[0]!, folderName }, 0);
   }
 
   /**
