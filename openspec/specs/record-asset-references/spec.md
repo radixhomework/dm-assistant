@@ -45,15 +45,20 @@ On every record save the application SHALL recompute the set of assets reference
 - **THEN** the save is refused and the stored record is unchanged
 
 ### Requirement: Asset manager
-The application SHALL offer one asset manager, a dialog opened on the library of already-uploaded assets — newest first, as thumbnails, scrollable by pages — with a way to upload a new asset from inside it. Activating a listed asset chooses it. Uploading SHALL show its progress and translated errors (too large, unsupported type), and a completed upload SHALL place the new asset at the top of the library already chosen. Uploading from the manager SHALL NOT alter the unsaved edits of the form or editor it was opened from. The manager SHALL offer a delete action per asset, confirmed before it runs; a deletion refused because records reference the asset SHALL display the in-use message with those records' titles.
+
+The application SHALL offer one asset manager surface shared by the record form's asset fields, the editor's image action, and the standalone `/assets` page — a folder-panel library (all assets / per folder / uncategorized, newest first, scrollable by pages) with upload, per-asset delete with confirmation, and folder organization inside the dialog as well. Uploading SHALL show its progress and translated errors (too large, unsupported type), and a completed upload SHALL place the new asset at the top of the current view and keep the manager open — the DM chooses an asset by explicitly activating it, and choosing closes the manager. Uploading SHALL NOT alter the unsaved edits of the form or editor it was opened from. A deletion refused because records reference the asset SHALL display the in-use message with those records' titles.
 
 #### Scenario: Reusing an uploaded image
-- **WHEN** the DM opens the manager and activates the thumbnail of an asset uploaded earlier
-- **THEN** that asset is chosen and the manager closes
+- **WHEN** the DM uploads a PNG from the manager opened over the Illustration field
+- **THEN** the manager stays open with the new asset at the top, and activating it chooses it and closes the manager
 
 #### Scenario: Uploading a new image
 - **WHEN** the DM uploads a PNG from the manager
-- **THEN** the progress is displayed, then the new asset appears at the top of the library and is chosen
+- **THEN** the progress is displayed, then the new asset appears at the top of the current view and the manager stays open
+
+#### Scenario: Upload without choosing
+- **WHEN** the DM uploads an image and closes the manager without activating any asset
+- **THEN** the field's value is unchanged and the upload itself is kept (the asset is in the library)
 
 #### Scenario: Unsaved edits are preserved
 - **WHEN** the DM uploads an image from the manager opened over an edit form with other fields modified
@@ -74,7 +79,6 @@ The application SHALL offer one asset manager, a dialog opened on the library of
 #### Scenario: Upload error is explained
 - **WHEN** the DM tries to upload a file that is not a PNG, JPEG or WebP
 - **THEN** the manager displays the unsupported-type message and the library is unchanged
-
 ### Requirement: Asset manager for the Illustration field
 The edit form SHALL edit an asset-typed field through the asset manager instead of a free-text input: the field previews the current asset's thumbnail, lets the DM remove it, and opens the manager to reuse an existing asset or upload a new one. Choosing an asset SHALL replace the field's current value with the chosen asset's path; the record stores it on save.
 
@@ -91,6 +95,7 @@ The edit form SHALL edit an asset-typed field through the asset manager instead 
 - **THEN** the record has no illustration
 
 ### Requirement: Images in prose
+
 The editor toolbar's image action SHALL open the asset manager instead of asking for a URL. Choosing an asset SHALL insert at the caret an image node whose destination is the asset's path and whose alternative text is the file name without its extension.
 
 #### Scenario: Inserting an existing map into running notes
@@ -98,13 +103,12 @@ The editor toolbar's image action SHALL open the asset manager instead of asking
 - **THEN** the editor shows the image at the caret and the saved markdown contains `![north-realm](/api/assets/<id>)`
 
 #### Scenario: Uploading then inserting
-- **WHEN** the DM activates the image action, uploads a new PNG from the manager and the upload completes
+- **WHEN** the DM activates the image action, uploads a new PNG from the manager and activates the new asset
 - **THEN** the image is inserted at the caret and the manager closes
 
 #### Scenario: Cancelled insertion
 - **WHEN** the DM opens the manager from the image action and closes it without choosing
 - **THEN** the document is unchanged
-
 ### Requirement: Scaled viewer
 In reading views, an image whose asset is referenced (record illustration, image in prose) SHALL display the asset's thumbnail; activating it SHALL open a viewer showing the original scaled to fit the viewport, with a way to see it at natural size and a close action. An image whose asset cannot be loaded SHALL display its alternative text only and SHALL NOT open the viewer.
 
