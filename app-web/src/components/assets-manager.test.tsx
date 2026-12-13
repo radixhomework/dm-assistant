@@ -131,7 +131,7 @@ describe("AssetManager", () => {
     fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "New folder" })));
     const nameInput = await waitFor(() => screen.getByLabelText("New folder"));
     fireEvent.change(nameInput, { target: { value: "Maps" } });
-    fireEvent.submit(nameInput.closest("form")!);
+    fireEvent.keyDown(nameInput, { key: "Enter" });
     // The new folder becomes the scope; upload from inside it.
     await waitFor(() => expect(assetsApi.listAssets).toHaveBeenCalledWith(1, 60, "f1"));
     vi.mocked(assetsApi.listAssets).mockClear();
@@ -173,7 +173,7 @@ describe("AssetManager", () => {
     fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "New folder" })));
     const input = await waitFor(() => screen.getByLabelText("New folder"));
     fireEvent.change(input, { target: { value: "maps" } });
-    fireEvent.submit(input.closest("form")!);
+    fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() =>
       expect(screen.getByText("A folder already carries this name.")).toBeDefined(),
     );
@@ -200,6 +200,57 @@ describe("AssetManager", () => {
     });
     await waitFor(() => expect(assetsApi.uploadAsset).toHaveBeenCalled());
     expect(field.value).toBe("edited by the DM");
+  });
+
+  it("never submits the record form it is hosted by", async () => {
+    // PR #15 review: the manager's inline edits sit inside the record
+    // form; an Enter in them used to save the record and close the
+    // picker. The keydown stops in the edit itself.
+    const { createFolder, renameAsset } = await import("../api/folders.js");
+    vi.mocked(createFolder).mockResolvedValue({ id: "f1", name: "Maps", assetCount: 0 });
+    vi.mocked(renameAsset).mockResolvedValue();
+    vi.mocked(assetsApi.uploadAsset).mockResolvedValue(
+      asset({ id: "new", fileName: "fresh.png", displayName: "fresh" }),
+    );
+    const onSave = vi.fn((event: React.FormEvent) => event.preventDefault());
+    const onClose = vi.fn();
+    function Harness() {
+      return (
+        <form onSubmit={onSave}>
+          <button type="submit">Save record</button>
+          <AssetManager onPick={picked} onClose={onClose} />
+        </form>
+      );
+    }
+    render(<Harness />);
+    // New folder, confirmed with Enter.
+    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "New folder" })));
+    const folder = await waitFor(() => screen.getByLabelText("New folder"));
+    fireEvent.change(folder, { target: { value: "Maps" } });
+    fireEvent.keyDown(folder, { key: "Enter" });
+    await waitFor(() => expect(createFolder).toHaveBeenCalledWith("Maps"));
+    expect(onSave).not.toHaveBeenCalled();
+    // The upload lands in the open scope: rename its card, confirmed
+    // with Enter.
+    fireEvent.change(await waitFor(() => screen.getByLabelText("Upload an image")), {
+      target: { files: [new File(["x"], "fresh.png", { type: "image/png" })] },
+    });
+    await waitFor(() => expect(assetsApi.uploadAsset).toHaveBeenCalled());
+    fireEvent.click(
+      await waitFor(() => screen.getByRole("button", { name: "Rename image — fresh" })),
+    );
+    const name = await waitFor(() => screen.getByDisplayValue("fresh"));
+    fireEvent.change(name, { target: { value: "north keep" } });
+    fireEvent.keyDown(name, { key: "Enter" });
+    await waitFor(() => expect(renameAsset).toHaveBeenCalledWith("new", "north keep"));
+    expect(onSave).not.toHaveBeenCalled();
+    // Escape in an edit cancels the edit, not the whole manager.
+    fireEvent.click(screen.getByRole("button", { name: "Rename image — north keep" }));
+    const again = await waitFor(() => screen.getByDisplayValue("north keep"));
+    fireEvent.keyDown(again, { key: "Escape" });
+    expect(screen.queryByDisplayValue("north keep")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   it("explains an upload refusal with the translated error", async () => {
@@ -324,7 +375,7 @@ describe("AssetManager", () => {
     fireEvent.click(screen.getByRole("button", { name: "Rename image — map" }));
     const input = await waitFor(() => screen.getByDisplayValue("map"));
     fireEvent.change(input, { target: { value: "north keep" } });
-    fireEvent.submit(input.closest("form")!);
+    fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(renameAsset).toHaveBeenCalledWith("a1", "north keep"));
     await waitFor(() => expect(screen.getByText("north keep")).toBeDefined());
   });

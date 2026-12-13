@@ -27,6 +27,109 @@ export type PickedAsset = { path: string; fileName: string };
 
 type UploadState = { fileName: string; percent: number };
 
+/**
+ * An inline single-line edit — a folder rename, an image rename —
+ * focused when it appears (the programmatic replacement of the
+ * `autoFocus` attribute, S9379, which slows the first paint of
+ * everything after it). Enter confirms, Escape cancels, leaving
+ * cancels. The keydown stops here: an Enter reaching the record form
+ * that hosts the manager submits the record (PR #15 review) —
+ * `preventDefault` on the submit event cannot stop that, since the
+ * keydown's own default action is the submission.
+ */
+function InlineEdit(props: {
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly onConfirm: () => void;
+  readonly onCancel: () => void;
+  readonly label: string;
+  readonly className: string;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+  }, []);
+  return (
+    <input
+      ref={ref}
+      value={props.value}
+      onChange={(event) => props.onChange(event.target.value)}
+      onBlur={props.onCancel}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          event.stopPropagation();
+          props.onConfirm();
+        } else if (event.key === "Escape") {
+          event.stopPropagation();
+          props.onCancel();
+        }
+      }}
+      aria-label={props.label}
+      className={props.className}
+    />
+  );
+}
+
+/**
+ * The new-folder control, shared by the tiles landing and the panel:
+ * a button that becomes an input. Enter confirms; Escape and leaving
+ * give the name up. The keydown stops here, as in InlineEdit — the
+ * control lives inside the record form when the manager is a dialog.
+ */
+function NewFolderControl(props: {
+  readonly onCreate: (name: string) => Promise<boolean>;
+}) {
+  const { t } = useTranslation();
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (creating) ref.current?.focus();
+  }, [creating]);
+  if (!creating) {
+    return (
+      <button
+        type="button"
+        onClick={() => setCreating(true)}
+        className="flex items-center gap-1 rounded-md px-2 py-1 text-left text-sm text-accent transition-colors duration-200 hover:underline"
+      >
+        <Plus className="size-3.5" aria-hidden />
+        {t("assets.folders.new")}
+      </button>
+    );
+  }
+  return (
+    <input
+      ref={ref}
+      value={name}
+      onChange={(event) => setName(event.target.value)}
+      onBlur={() => {
+        setCreating(false);
+        setName("");
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          event.stopPropagation();
+          void props.onCreate(name).then((created) => {
+            if (created) {
+              setName("");
+              setCreating(false);
+            }
+          });
+        } else if (event.key === "Escape") {
+          event.stopPropagation();
+          setCreating(false);
+          setName("");
+        }
+      }}
+      aria-label={t("assets.folders.new")}
+      className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm"
+    />
+  );
+}
+
 /** Which assets the library shows right now. */
 type FolderScope =
   | { kind: "tiles" }
@@ -63,8 +166,6 @@ export function AssetManagerBody(props: {
   const [inUseRecords, setInUseRecords] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [folderError, setFolderError] = useState<string | null>(null);
-  const [newFolderName, setNewFolderName] = useState("");
-  const [creatingFolder, setCreatingFolder] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -298,16 +399,16 @@ export function AssetManagerBody(props: {
     }
   }
 
-  async function handleCreateFolder(): Promise<void> {
-    const name = newFolderName.trim();
-    if (name === "") return;
+  /** Creates a folder; answers whether it worked, so the control that
+   * asked for the name knows when to give it up. */
+  async function handleCreateFolder(name: string): Promise<boolean> {
+    if (name.trim() === "") return false;
     setFolderError(null);
     try {
       const created = await createFolder(name);
-      setNewFolderName("");
-      setCreatingFolder(false);
       await refreshFolders();
       setScope({ kind: "folder", id: created.id, name: created.name });
+      return true;
     } catch (error) {
       const apiError = error instanceof ApiError ? error : null;
       setFolderError(
@@ -315,6 +416,7 @@ export function AssetManagerBody(props: {
           ? t(`errors.${apiError.code}`, { defaultValue: apiError.message })
           : t("common.error"),
       );
+      return false;
     }
   }
 
@@ -404,32 +506,7 @@ export function AssetManagerBody(props: {
           ))}
         </div>
         <div>
-          {creatingFolder ? (
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                void handleCreateFolder();
-              }}
-            >
-              <input
-                value={newFolderName}
-                onChange={(event) => setNewFolderName(event.target.value)}
-                onBlur={() => setCreatingFolder(false)}
-                autoFocus
-                aria-label={t("assets.folders.new")}
-                className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm"
-              />
-            </form>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setCreatingFolder(true)}
-              className="flex items-center gap-1 rounded-md px-2 py-1 text-left text-sm text-accent transition-colors duration-200 hover:underline"
-            >
-              <Plus className="size-3.5" aria-hidden />
-              {t("assets.folders.new")}
-            </button>
-          )}
+          <NewFolderControl onCreate={handleCreateFolder} />
           {folderError !== null && (
             <p className="text-xs text-radish">{folderError}</p>
           )}
@@ -462,22 +539,15 @@ export function AssetManagerBody(props: {
         </button>
         {(folders ?? []).map((folder) =>
           renamingId === folder.id ? (
-            <form
+            <InlineEdit
               key={folder.id}
-              onSubmit={(event) => {
-                event.preventDefault();
-                void handleRenameFolder(folder.id);
-              }}
-            >
-              <input
-                value={renameValue}
-                onChange={(event) => setRenameValue(event.target.value)}
-                onBlur={() => setRenamingId(null)}
-                autoFocus
-                aria-label={`${t("assets.folders.rename")} — ${folder.name}`}
-                className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm"
-              />
-            </form>
+              value={renameValue}
+              onChange={setRenameValue}
+              onConfirm={() => void handleRenameFolder(folder.id)}
+              onCancel={() => setRenamingId(null)}
+              label={`${t("assets.folders.rename")} — ${folder.name}`}
+              className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm"
+            />
           ) : (
             <div
               key={folder.id}
@@ -516,32 +586,7 @@ export function AssetManagerBody(props: {
             </div>
           ),
         )}
-        {creatingFolder ? (
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void handleCreateFolder();
-            }}
-          >
-            <input
-              value={newFolderName}
-              onChange={(event) => setNewFolderName(event.target.value)}
-              onBlur={() => setCreatingFolder(false)}
-              autoFocus
-              aria-label={t("assets.folders.new")}
-              className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm"
-            />
-          </form>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setCreatingFolder(true)}
-            className="flex items-center gap-1 rounded-md px-2 py-1 text-left text-sm text-accent transition-colors duration-200 hover:underline"
-          >
-            <Plus className="size-3.5" aria-hidden />
-            {t("assets.folders.new")}
-          </button>
-        )}
+        <NewFolderControl onCreate={handleCreateFolder} />
         {folderError !== null && (
           <p className="px-2 text-xs text-radish">{folderError}</p>
         )}
@@ -615,21 +660,14 @@ export function AssetManagerBody(props: {
                   />
                 </button>
                 {renamingAssetId === asset.id ? (
-                  <form
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void handleRenameAsset(asset);
-                    }}
-                  >
-                    <input
-                      value={assetNameValue}
-                      onChange={(event) => setAssetNameValue(event.target.value)}
-                      onBlur={() => setRenamingAssetId(null)}
-                      autoFocus
-                      aria-label={`${t("assets.manager.rename")} — ${asset.displayName}`}
-                      className="w-full rounded-md border border-border bg-surface px-1 py-0.5 text-sm"
-                    />
-                  </form>
+                  <InlineEdit
+                    value={assetNameValue}
+                    onChange={setAssetNameValue}
+                    onConfirm={() => void handleRenameAsset(asset)}
+                    onCancel={() => setRenamingAssetId(null)}
+                    label={`${t("assets.manager.rename")} — ${asset.displayName}`}
+                    className="w-full rounded-md border border-border bg-surface px-1 py-0.5 text-sm"
+                  />
                 ) : (
                   <p className="truncate text-sm text-ink">{asset.displayName}</p>
                 )}
