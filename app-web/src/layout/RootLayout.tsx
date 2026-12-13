@@ -6,6 +6,7 @@ import {
   BookOpen,
   CalendarDays,
   FileQuestion,
+  ScanSearch,
   LogOut,
   Menu,
   Images,
@@ -54,6 +55,7 @@ const SHELL_PAGES = new Set([
   "/calendar",
   "/search",
   "/gaps",
+  "/audit",
   "/assets",
   "/attribution",
 ]);
@@ -234,6 +236,17 @@ export function RootLayout() {
                         {gapCount}
                       </span>
                     )}
+                  </Link>
+                  {/* The coherence audit: one click from every page, next
+                   * to the gap inventory it completes (report-only). */}
+                  <Link
+                    to="/audit"
+                    aria-label={t("audit.title")}
+                    title={t("audit.title")}
+                    aria-current={currentOn(pathname === "/audit")}
+                    className={iconNavClass(pathname === "/audit")}
+                  >
+                    <ScanSearch className="size-5" aria-hidden />
                   </Link>
                   <Link
                     to="/assets"
