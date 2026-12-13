@@ -47,8 +47,10 @@ export class FoldersService {
         .set({ name })
         .where(eq(folders.id, id))
         .returning();
+      // Deleted between the check above and the write.
+      if (!row) throw new FolderNotFoundError();
       const count = await this.assetCount(id);
-      return this.toView(row!, count);
+      return this.toView(row, count);
     } catch (error) {
       if (isUniqueViolation(error)) throw new FolderNameTakenError();
       throw error;
@@ -56,15 +58,27 @@ export class FoldersService {
   }
 
   /**
-   * Deletes the folder only: its assets return to uncategorized (the
-   * SET NULL foreign key), never deleted. The answer carries how many
-   * moved.
+   * Deletes the folder only: its assets return to uncategorized, never
+   * deleted. The answer counts the assets this deletion actually
+   * uncategorized: the folder row is locked first, so an upload or a
+   * move that reaches its write meanwhile waits, then finds no folder.
    */
   async delete(id: string): Promise<{ moved: number }> {
-    await this.assertExists(id);
-    const moved = await this.assetCount(id);
-    await this.db.delete(folders).where(eq(folders.id, id));
-    return { moved };
+    return this.db.transaction(async (tx) => {
+      const [folder] = await tx
+        .select({ id: folders.id })
+        .from(folders)
+        .where(eq(folders.id, id))
+        .for("update");
+      if (!folder) throw new FolderNotFoundError();
+      const uncategorized = await tx
+        .update(assets)
+        .set({ folderId: null })
+        .where(eq(assets.folderId, id))
+        .returning({ id: assets.id });
+      await tx.delete(folders).where(eq(folders.id, id));
+      return { moved: uncategorized.length };
+    });
   }
 
   async list(): Promise<FolderView[]> {

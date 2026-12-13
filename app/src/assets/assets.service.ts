@@ -11,7 +11,7 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import sharp from "sharp";
-import { asc, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { asc, count, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { Env, MoveAssetInput } from "@dm/schemas";
 import type { Db } from "../database/database.module.js";
 import { DB } from "../database/database.module.js";
@@ -457,12 +457,10 @@ export class AssetsService {
   }
 
   async list(page: number, pageSize: number, folder?: FolderFilter): Promise<AssetPage> {
-    const folderCondition =
-      folder === undefined
-        ? undefined
-        : folder === "none"
-          ? isNull(assets.folderId)
-          : eq(assets.folderId, folder.id);
+    // The scope of the page: everything, one folder, or the uncategorized.
+    let folderCondition: SQL | undefined;
+    if (folder === "none") folderCondition = isNull(assets.folderId);
+    else if (folder !== undefined) folderCondition = eq(assets.folderId, folder.id);
     const [totals] = await this.db
       .select({ total: count() })
       .from(assets)

@@ -18,11 +18,19 @@ The application SHALL provide an authenticated listing of the assets, newest fir
 ## ADDED Requirements
 
 ### Requirement: Folder endpoints
-The application SHALL expose folder management to every authenticated account: create (`POST /api/folders`), rename (`PATCH /api/folders/:id`), delete (`DELETE /api/folders/:id` — the assets return to uncategorized, never deleted) and list (`GET /api/folders`, with per-folder asset counts). A duplicate or empty trimmed name is refused (`folder_name_taken`, `folder_name_invalid`); an unknown id answers 404 (`folder_not_found`).
+The application SHALL expose folder management to every authenticated account: create (`POST /api/folders`), rename (`PATCH /api/folders/:id`), delete (`DELETE /api/folders/:id` — the assets return to uncategorized, never deleted, and the answer counts the assets this deletion uncategorized) and list (`GET /api/folders`, with per-folder asset counts). A duplicate name SHALL be refused (`folder_name_taken`), and so SHALL a name that is missing, blank or beyond 80 characters (`folder_name_invalid`); an unknown id, or one that is not a folder id, SHALL answer 404 (`folder_not_found`). None of these SHALL be a server error.
 
 #### Scenario: Folder lifecycle through the API
 - **WHEN** the client creates "Maps", renames it to "Maps dungeon", then deletes it
 - **THEN** each step answers success, the asset counts move accordingly, and the assets survive the deletion
+
+#### Scenario: A request the client got wrong
+- **WHEN** the client creates a folder with a blank name, or renames or deletes a folder whose id is not a folder id
+- **THEN** the answers are the stable client errors `folder_name_invalid` and `folder_not_found`, never a server error
+
+#### Scenario: A move racing a folder deletion
+- **WHEN** an asset is moved into a folder while that folder is being deleted
+- **THEN** the move waits for the deletion, then fails with `folder_not_found`, and the deletion's answer counts only the assets it uncategorized
 
 ### Requirement: Upload destination folder
 The upload endpoint SHALL accept an optional destination folder (a query parameter naming an existing folder); a valid folder places the new asset in it, an unknown folder id refuses the upload (`folder_not_found`) before any byte is stored, and no parameter leaves the asset uncategorized. A destination that disappears while the bytes are uploaded SHALL refuse the upload with the same code and leave neither an asset nor an object.

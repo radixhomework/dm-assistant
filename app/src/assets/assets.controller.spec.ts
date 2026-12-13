@@ -290,6 +290,40 @@ describe("folder endpoints", () => {
     await expect(controller.delete(UUID)).resolves.toEqual({ moved: 3 });
     expect(foldersService.delete).toHaveBeenCalledWith(UUID);
   });
+
+  it("answers a malformed name with folder_name_invalid, not a server error", async () => {
+    // The schema trims and bounds the name: a body of the wrong shape
+    // is the name error itself, with its stable code (PR #15 review).
+    for (const body of [{ name: "  " }, { name: "x".repeat(81) }, {}, { name: 5 }, null, undefined]) {
+      await expect(controller.create(body as never)).rejects.toMatchObject({
+        status: 400,
+        response: { code: "folder_name_invalid" },
+      });
+      await expect(controller.rename(UUID, body as never)).rejects.toMatchObject({
+        status: 400,
+        response: { code: "folder_name_invalid" },
+      });
+    }
+    expect(foldersService.create).not.toHaveBeenCalled();
+    expect(foldersService.rename).not.toHaveBeenCalled();
+  });
+
+  it("answers a folder id that is not a UUID with folder_not_found, before any query", async () => {
+    // Handed to the database as-is, such an id fails the UUID column
+    // and turns into a server error.
+    for (const id of ["bad", "", "9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2zz"]) {
+      await expect(controller.rename(id, { name: "X" })).rejects.toMatchObject({
+        status: 404,
+        response: { code: "folder_not_found" },
+      });
+      await expect(controller.delete(id)).rejects.toMatchObject({
+        status: 404,
+        response: { code: "folder_not_found" },
+      });
+    }
+    expect(foldersService.rename).not.toHaveBeenCalled();
+    expect(foldersService.delete).not.toHaveBeenCalled();
+  });
 });
 
 describe("AssetsController folder routes", () => {

@@ -431,6 +431,23 @@ gatewaySuite("Asset gateway (integration)", () => {
       folderNameOf: (id: string) => Promise<string | undefined>;
     };
 
+  /** A JSON request with the session: the body it declares is sent. */
+  const jsonRequest = (method: string, path: string, payload: unknown) => {
+    const body = JSON.stringify(payload);
+    return send(port, {
+      method,
+      path,
+      headers: {
+        cookie,
+        "content-type": "application/json",
+        "content-length": String(Buffer.byteLength(body)),
+      },
+      chunks: [Buffer.from(body)],
+    });
+  };
+
+  const post = (path: string, payload: unknown) => jsonRequest("POST", path, payload);
+
   it("places an upload in its destination folder", async () => {
     const [folder] = await testDb.insert(folders).values({ name: "Uploads" }).returning();
     const id = crypto.randomUUID();
@@ -475,6 +492,29 @@ gatewaySuite("Asset gateway (integration)", () => {
     expect(codeOf(answer)).toBe("folder_not_found");
     expect(await testDb.select().from(assets).where(eq(assets.id, id))).toEqual([]);
     expect(await storedObjects(id)).toEqual([]);
+  });
+
+  it("answers folder requests the client got wrong with their stable codes", async () => {
+    // Through the gateway: a blank name and a folder id that is not a
+    // UUID are client errors with the documented codes, never 500s.
+    const blank = await post("/api/folders", { name: "  " });
+    expect(blank.status).toBe(400);
+    expect(codeOf(blank)).toBe("folder_name_invalid");
+    const missing = await post("/api/folders", {});
+    expect(missing.status).toBe(400);
+    expect(codeOf(missing)).toBe("folder_name_invalid");
+    const renamed = await jsonRequest("PATCH", "/api/folders/not-a-uuid", { name: "X" });
+    expect(renamed.status).toBe(404);
+    expect(codeOf(renamed)).toBe("folder_not_found");
+    const deleted = await del("/api/folders/not-a-uuid");
+    expect(deleted.status).toBe(404);
+    expect(codeOf(deleted)).toBe("folder_not_found");
+    // A metadata update with nothing to update is a client error too.
+    const asset = JSON.parse((await put(crypto.randomUUID(), await png(4, 4))).body.toString("utf8")).asset;
+    const empty = await jsonRequest("PATCH", `/api/assets/${asset.id}`, {});
+    expect(empty.status).toBe(400);
+    const moved = await jsonRequest("PATCH", `/api/assets/${asset.id}`, { folderId: "not-a-uuid" });
+    expect(moved.status).toBe(400);
   });
 });
 

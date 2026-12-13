@@ -32,9 +32,9 @@ Flat, named groups for the library (asset-folders capability). Every authenticat
 | `POST` | `/api/folders` | Create: `{ "name": "Maps" }` (trimmed, 1-80 chars, unique case-insensitively). |
 | `GET` | `/api/folders` | The folders with their asset counts, name-sorted. |
 | `PATCH` | `/api/folders/:id` | Rename: `{ "name": "Dungeon maps" }`. |
-| `DELETE` | `/api/folders/:id` | Delete the folder only - its assets return to uncategorized, never deleted; the answer carries `{ "moved": <count> }`. |
+| `DELETE` | `/api/folders/:id` | Delete the folder only - its assets return to uncategorized, never deleted; the answer carries `{ "moved": <count> }`, the count of the assets this deletion uncategorized. |
 
-Error codes: `folder_name_taken` (duplicate, case-insensitive), `folder_name_invalid` (empty or beyond 80 characters), `folder_not_found`.
+Error codes: `folder_name_taken` (duplicate, case-insensitive), `folder_name_invalid` (name missing, blank or beyond 80 characters), `folder_not_found` (unknown id, or one that is not a folder id). A folder being deleted holds its row: a move into it waits, then fails with `folder_not_found`.
 
 The upload accepts an optional destination: `PUT /api/assets/:id/:fileName?folder=<id>` - an unknown folder id is refused (`folder_not_found`) **before any byte moves**, and the created asset lands in that folder. A folder deleted while the bytes travel is refused the same way, leaving neither an asset nor an object. Moving an asset (`PATCH /api/assets/:id`) never changes its gateway path `/api/assets/<id>`, so every record reference keeps resolving - the record sheets keep rendering the image without any edit.
 
