@@ -54,6 +54,7 @@ const SHELL_PAGES = new Set([
   "/calendar",
   "/search",
   "/gaps",
+  "/assets",
   "/attribution",
 ]);
 
@@ -62,7 +63,7 @@ const SHELL_PAGES = new Set([
  * no record fetch needed: lore records live at /lore/<uuid> and
  * campaign records inside their /campaigns/<uuid>[/<chapter>[/<scene>]]
  * hierarchy; the shell pages (home, admin, account, lists, search,
- * inventory, attribution) show no sidebar.
+ * inventory, assets, attribution) show no sidebar.
  */
 function resolveShellContext(pathname: string) {
   const loreRecordMatch = /^\/lore\/([^/]+)$/.exec(pathname);

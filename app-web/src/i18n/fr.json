@@ -774,7 +774,10 @@
     "asset_too_large": "Ce fichier dépasse la taille maximale d'envoi.",
     "asset_type_unsupported": "Seules les images PNG, JPEG et WebP sont acceptées.",
     "asset_not_found": "Cet asset n'existe pas.",
-    "asset_in_use": "Cet asset est utilisé par des fiches — retirez-le d'abord de celles-ci."
+    "asset_in_use": "Cet asset est utilisé par des fiches — retirez-le d'abord de celles-ci.",
+    "folder_name_taken": "Un dossier porte déjà ce nom.",
+    "folder_name_invalid": "Le nom du dossier doit compter entre 1 et 80 caractères.",
+    "folder_not_found": "Ce dossier n'existe pas."
   },
   "attribution": {
     "title": "Attribution",

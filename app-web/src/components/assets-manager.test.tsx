@@ -162,6 +162,24 @@ describe("AssetManager", () => {
     await waitFor(() => expect(moveAsset).toHaveBeenCalledWith("a1", "f1"));
   });
 
+  it("explains a refused folder creation with the translated error", async () => {
+    // The backend answers with the stable code only: the catalog entry
+    // is the text the DM reads, never the code itself.
+    const { createFolder } = await import("../api/folders.js");
+    vi.mocked(createFolder).mockRejectedValue(
+      new ApiError("folder_name_taken", "folder_name_taken"),
+    );
+    render(<AssetManager onPick={picked} onClose={() => {}} />);
+    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "New folder" })));
+    const input = await waitFor(() => screen.getByLabelText("New folder"));
+    fireEvent.change(input, { target: { value: "maps" } });
+    fireEvent.submit(input.closest("form")!);
+    await waitFor(() =>
+      expect(screen.getByText("A folder already carries this name.")).toBeDefined(),
+    );
+    expect(screen.queryByText("folder_name_taken")).toBeNull();
+  });
+
   it("keeps the unsaved edits of the form it was opened from", async () => {
     vi.mocked(assetsApi.uploadAsset).mockResolvedValue(asset({ id: "new" }));
     function Harness() {

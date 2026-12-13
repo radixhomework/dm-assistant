@@ -774,7 +774,10 @@
     "asset_too_large": "This file exceeds the maximum upload size.",
     "asset_type_unsupported": "Only PNG, JPEG and WebP images are accepted.",
     "asset_not_found": "This asset does not exist.",
-    "asset_in_use": "This asset is used by records — remove it from them first."
+    "asset_in_use": "This asset is used by records — remove it from them first.",
+    "folder_name_taken": "A folder already carries this name.",
+    "folder_name_invalid": "The folder name must have between 1 and 80 characters.",
+    "folder_not_found": "This folder does not exist."
   },
   "attribution": {
     "title": "Attribution",
