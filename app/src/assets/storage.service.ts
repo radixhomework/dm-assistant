@@ -4,6 +4,7 @@ import {
   HeadBucketCommand,
   HeadObjectCommand,
   CreateBucketCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -170,5 +171,26 @@ export class StorageService {
   /** Removing a missing key is a no-op — cleanup paths call it blind. */
   async delete(bucket: string, key: string): Promise<void> {
     await this.client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+  }
+
+  /**
+   * Every stored key, paginated (ListObjectsV2, continuation-token
+   * cursor — never an unbounded single call). Read side of the
+   * asset-anomaly audit: the object→row direction needs the listing,
+   * the per-row `head()` cannot provide it.
+   */
+  async listKeys(bucket: string): Promise<string[]> {
+    const keys: string[] = [];
+    let token: string | undefined;
+    do {
+      const page = await this.client.send(
+        new ListObjectsV2Command({ Bucket: bucket, ContinuationToken: token }),
+      );
+      for (const object of page.Contents ?? []) {
+        if (object.Key !== undefined) keys.push(object.Key);
+      }
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (token !== undefined);
+    return keys;
   }
 }

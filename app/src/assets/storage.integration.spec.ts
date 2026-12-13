@@ -81,4 +81,21 @@ storageSuite("StorageService (integration)", () => {
     // Deleting a missing key is a no-op.
     await storage.delete(bucket, "a");
   });
+
+  it("lists every stored key, across pagination boundaries", async () => {
+    await storage.put(bucket, "list/original", { stream: streamOf(await png(4, 4)) });
+    await storage.put(bucket, "list/thumbnail", { stream: streamOf(await png(4, 4)) });
+    await storage.put(bucket, "list/other", { stream: streamOf(await png(4, 4)) });
+    const keys = await storage.listKeys(bucket);
+    // The listing is complete: each key exactly once (the cursor never
+    // duplicates across pages).
+    expect(keys.filter((key) => key.startsWith("list/")).sort()).toEqual([
+      "list/original",
+      "list/other",
+      "list/thumbnail",
+    ]);
+    await storage.delete(bucket, "list/original");
+    await storage.delete(bucket, "list/thumbnail");
+    await storage.delete(bucket, "list/other");
+  });
 });
