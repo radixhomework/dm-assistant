@@ -137,6 +137,13 @@ type FolderScope =
   | { kind: "folder"; id: string; name: string }
   | { kind: "none" };
 
+/** The folder scope as the listing filter: a folder id, "none" for the
+ * uncategorized, absent for everything (S3358: no nested ternary). */
+function folderFilter(scope: FolderScope): string | undefined {
+  if (scope.kind === "folder") return scope.id;
+  return scope.kind === "none" ? "none" : undefined;
+}
+
 /**
  * The shared manager surface (record-asset-references + asset-folders):
  * a folder-panel library — all assets / per folder / uncategorized,
@@ -208,8 +215,7 @@ export function AssetManagerBody(props: {
   const [renamingAssetId, setRenamingAssetId] = useState<string | null>(null);
   const [assetNameValue, setAssetNameValue] = useState("");
 
-  const folderParam =
-    scope.kind === "folder" ? scope.id : scope.kind === "none" ? "none" : undefined;
+  const folderParam = folderFilter(scope);
 
   // One page request at a time: overlapping "Load more" activations
   // could append pages out of order and break the newest-first order
