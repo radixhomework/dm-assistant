@@ -14,7 +14,11 @@ vi.mock("../api/assets.js", () => ({
 }));
 
 vi.mock("../api/folders.js", () => ({
-  listFolders: vi.fn(async () => []),
+  listFolders: vi.fn(async () => ({
+    folders: [],
+    uncategorizedCount: 0,
+    totalCount: 0,
+  })),
   createFolder: vi.fn(),
   renameFolder: vi.fn(),
   deleteFolder: vi.fn(),
@@ -130,9 +134,9 @@ describe("AssetManager", () => {
 
   it("uploads into the selected folder", async () => {
     const { createFolder, listFolders } = await import("../api/folders.js");
-    vi.mocked(listFolders).mockResolvedValue([
+    vi.mocked(listFolders).mockResolvedValue({ folders: [
       { id: "f1", name: "Maps", assetCount: 0 },
-    ]);
+    ], uncategorizedCount: 0, totalCount: 0 });
     vi.mocked(createFolder).mockResolvedValue({ id: "f1", name: "Maps", assetCount: 0 });
     vi.mocked(assetsApi.uploadAsset).mockResolvedValue(asset({ id: "new", fileName: "fresh.png", path: "/api/assets/new", folder: { id: "f1", name: "Maps" }, displayName: "fresh" }));
     const onPick = vi.fn();
@@ -157,7 +161,7 @@ describe("AssetManager", () => {
 
   it("moves an asset to a folder from the move select", async () => {
     const { moveAsset, listFolders } = await import("../api/folders.js");
-    vi.mocked(listFolders).mockResolvedValue([{ id: "f1", name: "Maps", assetCount: 0 }]);
+    vi.mocked(listFolders).mockResolvedValue({ folders: [{ id: "f1", name: "Maps", assetCount: 0 }], uncategorizedCount: 0, totalCount: 0 });
     vi.mocked(moveAsset).mockResolvedValue(undefined);
     vi.mocked(assetsApi.listAssets).mockResolvedValue({
       items: [asset()],
@@ -336,7 +340,7 @@ describe("AssetManager", () => {
 
   it("opens on the folder tiles, and a tile opens its scope", async () => {
     const { listFolders } = await import("../api/folders.js");
-    vi.mocked(listFolders).mockResolvedValue([{ id: "f1", name: "Maps", assetCount: 1 }]);
+    vi.mocked(listFolders).mockResolvedValue({ folders: [{ id: "f1", name: "Maps", assetCount: 1 }], uncategorizedCount: 0, totalCount: 0 });
     vi.mocked(assetsApi.listAssets).mockResolvedValue({
       items: [asset({ folder: { id: "f1", name: "Maps" } })],
       page: 1,
@@ -384,7 +388,7 @@ describe("AssetManager", () => {
 
   it("renames an image and shows the name without extension", async () => {
     const { renameAsset, listFolders } = await import("../api/folders.js");
-    vi.mocked(listFolders).mockResolvedValue([]);
+    vi.mocked(listFolders).mockResolvedValue({ folders: [], uncategorizedCount: 0, totalCount: 0 });
     vi.mocked(renameAsset).mockResolvedValue(
       asset({ fileName: "north keep.png", displayName: "north keep" }),
     );
@@ -448,7 +452,7 @@ describe("AssetManager", () => {
     render(<AssetManager onPick={picked} onClose={() => {}} />);
     fireEvent.click(await waitFor(() => screen.getByText("All images")));
     fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Load more" })));
-    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Uncategorized" })));
+    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: /Uncategorized/ })));
     // The previous scope's assets leave the screen at once; the new
     // first page is not requested before the pending one settles.
     expect(screen.queryByRole("button", { name: "map" })).toBeNull();
@@ -487,10 +491,10 @@ describe("AssetManager", () => {
     // upload into "Maps" finishing after "Flags" opened must not land
     // in Flags' grid.
     const { listFolders } = await import("../api/folders.js");
-    vi.mocked(listFolders).mockResolvedValue([
+    vi.mocked(listFolders).mockResolvedValue({ folders: [
       { id: "f1", name: "Maps", assetCount: 1 },
       { id: "f2", name: "Flags", assetCount: 1 },
-    ]);
+    ], uncategorizedCount: 0, totalCount: 0 });
     const inMaps = asset({ id: "a1", folder: { id: "f1", name: "Maps" } });
     const inFlags = asset({ id: "a2", fileName: "flag.png", folder: { id: "f2", name: "Flags" } });
     let resolveUpload!: (value: assetsApi.AssetView) => void;
@@ -538,10 +542,10 @@ describe("AssetManager", () => {
     // and answer in the other; and a move out of the open folder must
     // re-read page 1, whose content the offset pagination shifts.
     const { moveAsset, listFolders } = await import("../api/folders.js");
-    vi.mocked(listFolders).mockResolvedValue([
+    vi.mocked(listFolders).mockResolvedValue({ folders: [
       { id: "f1", name: "Maps", assetCount: 2 },
       { id: "f2", name: "Flags", assetCount: 0 },
-    ]);
+    ], uncategorizedCount: 0, totalCount: 0 });
     let page1: assetsApi.AssetPage = { items: [asset()], page: 1, pageSize: 60, total: 2 };
     const shifted = asset({ id: "a2", fileName: "shifted.png", folder: { id: "f1", name: "Maps" } });
     let resolveMove!: () => void;
@@ -580,7 +584,7 @@ describe("AssetManager", () => {
     // PR #15 review: the moved assets only appear after a re-read of
     // the uncategorized page, whose filter did not change.
     const { deleteFolder, listFolders } = await import("../api/folders.js");
-    vi.mocked(listFolders).mockResolvedValue([{ id: "f1", name: "Maps", assetCount: 1 }]);
+    vi.mocked(listFolders).mockResolvedValue({ folders: [{ id: "f1", name: "Maps", assetCount: 1 }], uncategorizedCount: 0, totalCount: 0 });
     vi.mocked(deleteFolder).mockResolvedValue({ moved: 1 });
     const movedBack = asset({ id: "a2", fileName: "moved.png" });
     let uncategorized: assetsApi.AssetPage = { items: [], page: 1, pageSize: 60, total: 0 };
@@ -606,10 +610,10 @@ describe("AssetManager", () => {
     // from, and showed Maps' assets under the newly opened Flags.
     const { deleteAsset } = await import("../api/assets.js");
     const { listFolders } = await import("../api/folders.js");
-    vi.mocked(listFolders).mockResolvedValue([
+    vi.mocked(listFolders).mockResolvedValue({ folders: [
       { id: "f1", name: "Maps", assetCount: 1 },
       { id: "f2", name: "Flags", assetCount: 1 },
-    ]);
+    ], uncategorizedCount: 0, totalCount: 0 });
     const inMaps = asset({ id: "a1", folder: { id: "f1", name: "Maps" } });
     const inFlags = asset({ id: "a2", fileName: "flag.png", folder: { id: "f2", name: "Flags" } });
     let resolveDelete!: () => void;
@@ -698,5 +702,75 @@ describe("AssetManager", () => {
     // Second press: the manager itself closes.
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a failed folder listing as an error with a retry, not as no folders", async () => {
+    // PR #15 review: the failed refresh used to empty the panel.
+    const { listFolders } = await import("../api/folders.js");
+    vi.mocked(listFolders)
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValue({
+        folders: [{ id: "f1", name: "Maps", assetCount: 1 }],
+        uncategorizedCount: 0,
+        totalCount: 1,
+      });
+    render(<AssetManager onPick={picked} onClose={() => {}} />);
+    // The failure says itself, with a way to try again.
+    await waitFor(() =>
+      expect(screen.getByText("The folders could not be loaded.")).toBeDefined(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    // The retry succeeds: the folder appears, the error is gone.
+    await waitFor(() => screen.getByText("Maps"));
+    expect(screen.queryByText("The folders could not be loaded.")).toBeNull();
+  });
+
+  it("shows the aggregate counts beside all assets and uncategorized", async () => {
+    // The folders requirement: each entry of the panel carries its
+    // count — the two aggregate views included.
+    const { listFolders } = await import("../api/folders.js");
+    vi.mocked(listFolders).mockResolvedValue({
+      folders: [{ id: "f1", name: "Maps", assetCount: 1 }],
+      uncategorizedCount: 1,
+      totalCount: 2,
+    });
+    vi.mocked(assetsApi.listAssets).mockResolvedValue({
+      items: [asset()],
+      page: 1,
+      pageSize: 60,
+      total: 1,
+    });
+    render(<AssetManager onPick={picked} onClose={() => {}} />);
+    fireEvent.click(await waitFor(() => screen.getByText("All images")));
+    await waitFor(() => screen.getByRole("button", { name: "map" }));
+    // The panel rows read like the folder rows: name plus count. The
+    // Maps row and the uncategorized row both hold one asset here.
+    expect(screen.getByText("(2)")).toBeDefined();
+    expect(screen.getAllByText("(1)")).toHaveLength(2);
+  });
+
+  it("reveals the folder actions when they receive keyboard focus", async () => {
+    // PR #15 review: tabbing to a hidden rename or delete button left
+    // both the button and its focus ring invisible.
+    const { listFolders } = await import("../api/folders.js");
+    vi.mocked(listFolders).mockResolvedValue({
+      folders: [{ id: "f1", name: "Maps", assetCount: 1 }],
+      uncategorizedCount: 0,
+      totalCount: 1,
+    });
+    vi.mocked(assetsApi.listAssets).mockResolvedValue({
+      items: [asset()],
+      page: 1,
+      pageSize: 60,
+      total: 1,
+    });
+    render(<AssetManager onPick={picked} onClose={() => {}} />);
+    fireEvent.click(await waitFor(() => screen.getByText("All images")));
+    await waitFor(() => screen.getByRole("button", { name: "map" }));
+    const row = screen
+      .getAllByRole("button", { name: /Maps/ })
+      .find((button) => button.getAttribute("aria-current") !== null)!;
+    const actions = row.parentElement!.querySelector("span.opacity-0");
+    expect(actions?.className).toContain("group-focus-within:opacity-100");
   });
 });

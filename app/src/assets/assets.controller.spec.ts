@@ -263,7 +263,11 @@ describe("folder endpoints", () => {
       create: vi.fn(async (name: string) => ({ id: UUID, name, assetCount: 0 })),
       rename: vi.fn(async () => ({ id: UUID, name: "Renamed", assetCount: 2 })),
       delete: vi.fn(async () => ({ moved: 3 })),
-      list: vi.fn(async () => [{ id: UUID, name: "Maps", assetCount: 1 }]),
+      list: vi.fn(async () => ({
+        folders: [{ id: UUID, name: "Maps", assetCount: 1 }],
+        uncategorizedCount: 2,
+        totalCount: 3,
+      })),
     };
     controller = new FoldersController(foldersService as never);
   });
@@ -274,9 +278,11 @@ describe("folder endpoints", () => {
     expect(answer).toEqual({ folder: { id: UUID, name: "Maps", assetCount: 0 } });
   });
 
-  it("lists folders", async () => {
+  it("lists folders with the library's aggregate counts", async () => {
     await expect(controller.list()).resolves.toEqual({
       folders: [{ id: UUID, name: "Maps", assetCount: 1 }],
+      uncategorizedCount: 2,
+      totalCount: 3,
     });
   });
 

@@ -30,7 +30,7 @@ Flat, named groups for the library (asset-folders capability). Every authenticat
 | Method | Path | Role |
 |---|---|---|
 | `POST` | `/api/folders` | Create: `{ "name": "Maps" }` (trimmed, 1-80 chars, unique case-insensitively). |
-| `GET` | `/api/folders` | The folders with their asset counts, name-sorted. |
+| `GET` | `/api/folders` | The folders with their asset counts, name-sorted, plus the library's aggregate counts (`uncategorizedCount`, `totalCount`). |
 | `PATCH` | `/api/folders/:id` | Rename: `{ "name": "Dungeon maps" }`. |
 | `DELETE` | `/api/folders/:id` | Delete the folder only - its assets return to uncategorized, never deleted; the answer carries `{ "moved": <count> }`, the count of the assets this deletion uncategorized. |
 

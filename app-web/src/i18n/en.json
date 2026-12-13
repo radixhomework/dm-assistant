@@ -119,6 +119,8 @@
       "moveTo": "Move to folder",
       "tilesBack": "Folders",
       "tilesHint": "Open",
+      "loadError": "The folders could not be loaded.",
+      "retry": "Retry",
       "count": "{{count}} image(s)"
     },
     "page": {

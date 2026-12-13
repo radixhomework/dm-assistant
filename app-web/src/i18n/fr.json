@@ -119,6 +119,8 @@
       "moveTo": "Déplacer vers",
       "tilesBack": "Dossiers",
       "tilesHint": "Ouvrir",
+      "loadError": "Les dossiers n'ont pas pu être chargés.",
+      "retry": "Réessayer",
       "count": "{{count}} image(s)"
     },
     "page": {

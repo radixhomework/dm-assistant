@@ -51,7 +51,7 @@ export class FoldersController {
 
   @Get()
   async list() {
-    return { folders: await this.folders.list() };
+    return await this.folders.list();
   }
 
   @Patch(":id")

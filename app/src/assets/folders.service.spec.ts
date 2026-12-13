@@ -86,8 +86,11 @@ describe("FoldersService", () => {
     const flags = await service.create("Flags");
     await seedAsset(ASSET_A, maps.id);
     const listed = await service.list();
-    expect(listed.map((folder) => folder.name)).toEqual(["Flags", "Maps"]);
-    expect(listed.find((folder) => folder.id === maps.id)?.assetCount).toBe(1);
+    expect(listed.folders.map((folder) => folder.name)).toEqual(["Flags", "Maps"]);
+    expect(listed.folders.find((folder) => folder.id === maps.id)?.assetCount).toBe(1);
+    // The aggregates the manager shows beside "all" and "uncategorized".
+    expect(listed.totalCount).toBe(1);
+    expect(listed.uncategorizedCount).toBe(0);
     const renamed = await service.rename(flags.id, "  Dungeon flags  ");
     expect(renamed.name).toBe("Dungeon flags");
     expect(renamed.assetCount).toBe(0);
@@ -107,7 +110,11 @@ describe("FoldersService", () => {
     await seedAsset(ASSET_B, maps.id);
     const answer = await service.delete(maps.id);
     expect(answer.moved).toBe(2);
-    await expect(service.list()).resolves.toEqual([]);
+    await expect(service.list()).resolves.toEqual({
+      folders: [],
+      uncategorizedCount: 2,
+      totalCount: 2,
+    });
     const rows = await testDb
       .select({ id: assets.id, folderId: assets.folderId })
       .from(assets)

@@ -14,7 +14,11 @@ vi.mock("../api/assets.js", () => ({
 }));
 
 vi.mock("../api/folders.js", () => ({
-  listFolders: vi.fn(async () => []),
+  listFolders: vi.fn(async () => ({
+    folders: [],
+    uncategorizedCount: 0,
+    totalCount: 0,
+  })),
   createFolder: vi.fn(),
   renameFolder: vi.fn(),
   deleteFolder: vi.fn(),
@@ -57,8 +61,12 @@ describe("AssetsPage (standalone manager)", () => {
     fireEvent.click(screen.getByText("All images"));
     expect(await waitFor(() => screen.getByRole("button", { name: "map" }))).toBeDefined();
     expect(screen.getByRole("navigation", { name: "Folders" })).toBeDefined();
-    expect(screen.getByRole("button", { name: "All images" })).toBeDefined();
-    expect(screen.getByRole("button", { name: "Uncategorized" })).toBeDefined();
+    // The aggregate rows carry their count beside the name.
+    expect(screen.getByText("All images")).toBeDefined();
+    // Both aggregate rows start at zero.
+    expect(screen.getAllByText("(0)")).toHaveLength(2);
+    // "Uncategorized" also names the move select's option of the card.
+    expect(screen.getAllByText("Uncategorized").length).toBeGreaterThan(0);
   });
 
   it("offers no choosing affordance: thumbnails are not activatable", async () => {
@@ -86,9 +94,9 @@ describe("AssetsPage (standalone manager)", () => {
   });
 
   it("moves an asset to a folder and the page keeps listing all", async () => {
-    vi.mocked(foldersApi.listFolders).mockResolvedValue([
+    vi.mocked(foldersApi.listFolders).mockResolvedValue({ folders: [
       { id: "f1", name: "Maps", assetCount: 0 },
-    ]);
+    ], uncategorizedCount: 0, totalCount: 0 });
     vi.mocked(foldersApi.moveAsset).mockResolvedValue();
     render(<AssetsPage />);
     await waitFor(() => screen.getByText("All images"));

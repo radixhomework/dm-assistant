@@ -158,6 +158,12 @@ export function AssetManagerBody(props: {
   // The library: null = loading, otherwise the accumulated pages.
   const [items, setItems] = useState<AssetView[] | null>(null);
   const [folders, setFolders] = useState<FolderView[] | null>(null);
+  // The library's aggregate counts, beside "all assets" and
+  // "uncategorized" (PR #15 review).
+  const [aggregate, setAggregate] = useState<{ total: number; none: number } | null>(null);
+  // The folder listing itself failed: distinct from an empty list, and
+  // retryable (PR #15 review).
+  const [folderLoadError, setFolderLoadError] = useState(false);
   // The manager opens on the tiles: one per folder plus the
   // uncategorized and all-assets tiles (manager ergonomics round).
   const [scope, setScope] = useState<FolderScope>({ kind: "tiles" });
@@ -266,9 +272,15 @@ export function AssetManagerBody(props: {
     const generation = ++folderGeneration.current;
     try {
       const list = await listFolders();
-      if (generation === folderGeneration.current) setFolders(list);
+      if (generation === folderGeneration.current) {
+        setFolders(list.folders);
+        setAggregate({ total: list.totalCount, none: list.uncategorizedCount });
+        setFolderLoadError(false);
+      }
     } catch {
-      if (generation === folderGeneration.current) setFolders([]);
+      // The last known list stays: a failed refresh must not read as
+      // "no folders" (PR #15 review).
+      if (generation === folderGeneration.current) setFolderLoadError(true);
     }
   }, []);
 
@@ -544,7 +556,11 @@ export function AssetManagerBody(props: {
             className="flex flex-col items-start gap-1 rounded-lg border border-border bg-background p-4 text-left transition-colors duration-200 hover:bg-surface"
           >
             <span className="font-display text-lg text-ink">{t("assets.folders.all")}</span>
-            <span className="text-sm text-muted">{t("assets.folders.tilesHint")}</span>
+            <span className="text-sm text-muted">
+              {aggregate !== null
+                ? t("assets.folders.count", { count: aggregate.total })
+                : t("assets.folders.tilesHint")}
+            </span>
           </button>
           <button
             type="button"
@@ -552,7 +568,11 @@ export function AssetManagerBody(props: {
             className="flex flex-col items-start gap-1 rounded-lg border border-border bg-background p-4 text-left transition-colors duration-200 hover:bg-surface"
           >
             <span className="font-display text-lg text-ink">{t("assets.folders.uncategorized")}</span>
-            <span className="text-sm text-muted">{t("assets.folders.tilesHint")}</span>
+            <span className="text-sm text-muted">
+              {aggregate !== null
+                ? t("assets.folders.count", { count: aggregate.none })
+                : t("assets.folders.tilesHint")}
+            </span>
           </button>
           {(folders ?? []).map((folder) => (
             <button
@@ -568,6 +588,18 @@ export function AssetManagerBody(props: {
             </button>
           ))}
         </div>
+        {folderLoadError && (
+          <div className="flex items-center justify-between gap-2 px-2">
+            <p className="text-xs text-radish">{t("assets.folders.loadError")}</p>
+            <button
+              type="button"
+              onClick={() => void refreshFolders()}
+              className="text-xs text-accent transition-colors duration-200 hover:underline"
+            >
+              {t("assets.folders.retry")}
+            </button>
+          </div>
+        )}
         <div>
           <NewFolderControl onCreate={handleCreateFolder} />
           {folderError !== null && (
@@ -599,6 +631,7 @@ export function AssetManagerBody(props: {
           className={`rounded-md px-2 py-1 text-left text-sm transition-colors duration-200 hover:bg-surface ${scope.kind === "all" ? "bg-surface font-medium text-ink" : "text-muted"}`}
         >
           {t("assets.folders.all")}
+          {aggregate !== null && <span className="text-xs"> ({aggregate.total})</span>}
         </button>
         {(folders ?? []).map((folder) =>
           renamingId === folder.id ? (
@@ -625,7 +658,7 @@ export function AssetManagerBody(props: {
                 {folder.name}
                 <span className="text-xs"> ({folder.assetCount})</span>
               </button>
-              <span className="flex shrink-0 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+              <span className="flex shrink-0 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
                 <button
                   type="button"
                   aria-label={`${t("assets.folders.rename")} — ${folder.name}`}
@@ -649,6 +682,18 @@ export function AssetManagerBody(props: {
             </div>
           ),
         )}
+        {folderLoadError && (
+          <div className="flex items-center justify-between gap-2 px-2">
+            <p className="text-xs text-radish">{t("assets.folders.loadError")}</p>
+            <button
+              type="button"
+              onClick={() => void refreshFolders()}
+              className="text-xs text-accent transition-colors duration-200 hover:underline"
+            >
+              {t("assets.folders.retry")}
+            </button>
+          </div>
+        )}
         <NewFolderControl onCreate={handleCreateFolder} />
         {folderError !== null && (
           <p className="px-2 text-xs text-radish">{folderError}</p>
@@ -660,6 +705,7 @@ export function AssetManagerBody(props: {
           className={`rounded-md px-2 py-1 text-left text-sm transition-colors duration-200 hover:bg-surface ${scope.kind === "none" ? "bg-surface font-medium text-ink" : "text-muted"}`}
         >
           {t("assets.folders.uncategorized")}
+          {aggregate !== null && <span className="text-xs"> ({aggregate.none})</span>}
         </button>
       </nav>
 

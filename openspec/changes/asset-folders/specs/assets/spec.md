@@ -18,7 +18,7 @@ The application SHALL provide an authenticated listing of the assets, newest fir
 ## ADDED Requirements
 
 ### Requirement: Folder endpoints
-The application SHALL expose folder management to every authenticated account: create (`POST /api/folders`), rename (`PATCH /api/folders/:id`), delete (`DELETE /api/folders/:id` — the assets return to uncategorized, never deleted, and the answer counts the assets this deletion uncategorized) and list (`GET /api/folders`, with per-folder asset counts). A duplicate name SHALL be refused (`folder_name_taken`), and so SHALL a name that is missing, blank or beyond 80 characters (`folder_name_invalid`); an unknown id, or one that is not a folder id, SHALL answer 404 (`folder_not_found`). None of these SHALL be a server error.
+The application SHALL expose folder management to every authenticated account: create (`POST /api/folders`), rename (`PATCH /api/folders/:id`), delete (`DELETE /api/folders/:id` — the assets return to uncategorized, never deleted, and the answer counts the assets this deletion uncategorized) and list (`GET /api/folders`, with per-folder asset counts and the library's two aggregate counts — uncategorized and total). A duplicate name SHALL be refused (`folder_name_taken`), and so SHALL a name that is missing, blank or beyond 80 characters (`folder_name_invalid`); an unknown id, or one that is not a folder id, SHALL answer 404 (`folder_not_found`). None of these SHALL be a server error.
 
 #### Scenario: Folder lifecycle through the API
 - **WHEN** the client creates "Maps", renames it to "Maps dungeon", then deletes it

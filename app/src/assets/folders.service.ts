@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq, isNull, sql } from "drizzle-orm";
 import { isUniqueViolation } from "../database/unique-violation.js";
 import type { Db } from "../database/database.module.js";
 import { DB } from "../database/database.module.js";
@@ -14,6 +14,15 @@ export type FolderView = {
   id: string;
   name: string;
   assetCount: number;
+};
+
+/** The whole listing: the folders, and the two aggregate counts the
+ * manager shows beside "all assets" and "uncategorized" (PR #15
+ * review). */
+export type FolderList = {
+  folders: FolderView[];
+  uncategorizedCount: number;
+  totalCount: number;
 };
 
 /**
@@ -81,7 +90,7 @@ export class FoldersService {
     });
   }
 
-  async list(): Promise<FolderView[]> {
+  async list(): Promise<FolderList> {
     const rows = await this.db
       .select({
         id: folders.id,
@@ -92,7 +101,16 @@ export class FoldersService {
       .leftJoin(assets, eq(assets.folderId, folders.id))
       .groupBy(folders.id, folders.name, folders.createdAt)
       .orderBy(asc(folders.name));
-    return rows.map((row) => this.toView(row, Number(row.assetCount)));
+    const [uncategorized] = await this.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(assets)
+      .where(isNull(assets.folderId));
+    const [total] = await this.db.select({ n: sql<number>`count(*)::int` }).from(assets);
+    return {
+      folders: rows.map((row) => this.toView(row, Number(row.assetCount))),
+      uncategorizedCount: Number(uncategorized?.n ?? 0),
+      totalCount: Number(total?.n ?? 0),
+    };
   }
 
   /** The existence check the upload destination and moves rely on. */

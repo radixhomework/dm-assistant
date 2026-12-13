@@ -8,13 +8,21 @@ export type FolderView = {
   assetCount: number;
 };
 
+/** The listing of the folders: the folders themselves, plus the two
+ * aggregate counts the manager shows beside "all assets" and
+ * "uncategorized". */
+export type FolderList = {
+  folders: FolderView[];
+  uncategorizedCount: number;
+  totalCount: number;
+};
+
 /** The folder list, name-sorted, with per-folder asset counts. */
-export async function listFolders(): Promise<FolderView[]> {
+export async function listFolders(): Promise<FolderList> {
   const res = await fetch("/api/folders", { credentials: "same-origin" });
   if (res.status === 401) throw new UnauthorizedError();
   if (!res.ok) throw new Error(res.statusText);
-  const payload = (await res.json()) as { folders: FolderView[] };
-  return payload.folders;
+  return (await res.json()) as FolderList;
 }
 
 /** Error payload shape: the translated code, or a bare message. */

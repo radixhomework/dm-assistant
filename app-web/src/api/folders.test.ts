@@ -12,13 +12,21 @@ function mockApi(handler: (path: string, init?: RequestInit) => unknown) {
 describe("folders api client", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("lists folders with their asset counts", async () => {
+  it("lists folders with their asset counts and the aggregates", async () => {
     mockApi(() => ({
       ok: true,
-      json: async () => ({ folders: [{ id: "f1", name: "Maps", assetCount: 3 }] }),
+      json: async () => ({
+        folders: [{ id: "f1", name: "Maps", assetCount: 3 }],
+        uncategorizedCount: 2,
+        totalCount: 5,
+      }),
     }));
     const folders = await listFolders();
-    expect(folders).toEqual([{ id: "f1", name: "Maps", assetCount: 3 }]);
+    expect(folders).toEqual({
+      folders: [{ id: "f1", name: "Maps", assetCount: 3 }],
+      uncategorizedCount: 2,
+      totalCount: 5,
+    });
     const [path] = (fetch as ReturnType<typeof vi.fn>).mock.calls[0] as [string];
     expect(path).toBe("/api/folders");
   });
