@@ -16,7 +16,7 @@ import {
 } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import type { Response } from "express";
-import { moveAssetSchema, type MoveAssetInput } from "@dm/schemas";
+import { moveAssetSchema } from "@dm/schemas";
 import { z } from "zod";
 import type { AuthedRequest } from "../auth/auth.guard.js";
 import { AssetIdInvalidError } from "./asset-errors.js";
@@ -183,18 +183,14 @@ export class AssetsController {
   }
 
   /** The mutable metadata of an asset: its folder and/or its display
-   * name (the manager ergonomics round). */
+   * name, written together. */
   @Patch(":id")
-  async patch(@Param("id") id: string, @Body() body: MoveAssetInput) {
-    const input = moveAssetSchema.parse(body);
-    const assetId = parseAssetId(id);
-    let asset;
-    if (input.folderId !== undefined) {
-      asset = await this.assets.move(assetId, input.folderId);
-    }
-    if (input.fileName !== undefined) {
-      asset = await this.assets.rename(assetId, input.fileName);
-    }
+  async patch(@Param("id") id: string, @Body() body: unknown) {
+    // A malformed body is the client's error, not a server one: the
+    // schema is checked here, as the page parameters are.
+    const parsed = moveAssetSchema.safeParse(body ?? {});
+    if (!parsed.success) throw new BadRequestException("Invalid asset metadata");
+    const asset = await this.assets.updateMetadata(parseAssetId(id), parsed.data);
     return { asset };
   }
 

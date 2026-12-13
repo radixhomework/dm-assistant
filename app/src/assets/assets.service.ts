@@ -12,7 +12,7 @@ import {
 } from "@nestjs/common";
 import sharp from "sharp";
 import { asc, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import type { Env } from "@dm/schemas";
+import type { Env, MoveAssetInput } from "@dm/schemas";
 import type { Db } from "../database/database.module.js";
 import { DB } from "../database/database.module.js";
 import { isForeignKeyViolation } from "../database/foreign-key-violation.js";
@@ -497,51 +497,42 @@ export class AssetsService {
   }
 
   /**
-   * The folder move (asset-folders capability): the only mutable field
-   * of an asset. The gateway path and the objects are untouched — every
-   * record reference keeps resolving across the move.
+   * The mutable metadata of an asset — its folder and/or its display
+   * name — written in one statement: a request changing both lands
+   * whole or not at all. The gateway path and the objects are never
+   * touched, so every record reference keeps resolving.
    */
-  async move(id: string, folderId: string | null): Promise<AssetView> {
-    if (folderId !== null) await this.foldersService.assertExists(folderId);
-    await this.rowById(id);
-    const [row] = await this.db
-      .update(assets)
-      .set({ folderId })
-      .where(eq(assets.id, id))
-      .returning();
-    return this.toView(
-      { ...row!, folderName: folderId === null ? null : ((await this.folderNameOf(folderId)) ?? null) },
-      (await this.referenceCountOf(id)),
-    );
-  }
-
-  /**
-   * The display rename (manager ergonomics round): only the display
-   * name changes — the gateway path, the objects and the references
-   * keep working untouched. The stored name keeps the file's
-   * extension (downloads name themselves after it); a display name
-   * typed without the extension gets it back on the stored name.
-   */
-  async rename(id: string, displayName: string): Promise<AssetView> {
+  async updateMetadata(id: string, changes: MoveAssetInput): Promise<AssetView> {
+    const { folderId, fileName } = changes;
+    // Everything the answer needs is read before the row is written.
     const row = await this.rowById(id);
-    const trimmed = displayName.trim();
-    if (trimmed === "") throw new AssetIdInvalidError();
-    const stored = row.fileName;
-    const dot = stored.lastIndexOf(".");
-    const extension = dot > 0 ? stored.slice(dot) : "";
-    const nextName =
-      trimmed.toLowerCase().endsWith(extension.toLowerCase()) && extension !== ""
-        ? trimmed.slice(0, trimmed.length - extension.length) + extension
-        : trimmed + extension;
-    const [updated] = await this.db
-      .update(assets)
-      .set({ fileName: nextName })
-      .where(eq(assets.id, id))
-      .returning();
-    return this.toView(
-      { ...updated!, folderName: updated!.folderId === null ? null : ((await this.folderNameOf(updated!.folderId)) ?? null) },
-      await this.referenceCountOf(id),
-    );
+    const patch: { folderId?: string | null; fileName?: string } = {};
+    let folderName = row.folderName ?? null;
+    if (folderId !== undefined) {
+      if (folderId === null) {
+        folderName = null;
+      } else {
+        folderName = (await this.folderNameOf(folderId)) ?? null;
+        if (folderName === null) throw new FolderNotFoundError();
+      }
+      patch.folderId = folderId;
+    }
+    if (fileName !== undefined) patch.fileName = renamedFileName(row.fileName, fileName);
+    try {
+      const [updated] = await this.db
+        .update(assets)
+        .set(patch)
+        .where(eq(assets.id, id))
+        .returning();
+      // Deleted between the read above and the write.
+      if (!updated) throw new AssetNotFoundError(id);
+      return this.toView({ ...updated, folderName }, await this.referenceCountOf(id));
+    } catch (error) {
+      // The destination vanished between its read and the write: the
+      // foreign key stopped the change.
+      if (isForeignKeyViolation(error)) throw new FolderNotFoundError();
+      throw error;
+    }
   }
 
   /**
@@ -703,7 +694,7 @@ export class AssetsService {
         row.folderId !== null && row.folderName !== null
           ? { id: row.folderId, name: row.folderName }
           : null,
-      displayName: row.fileName.replace(/\.[^.]+$/, ""),
+      displayName: displayNameOf(row.fileName),
     };
   }
 }
@@ -720,4 +711,26 @@ export function sanitizeFileName(name: string): string {
     .trim()
     .slice(0, 200);
   return clean.length > 0 ? clean : "image";
+}
+
+/** The name the library shows: the stored name without its extension. */
+function displayNameOf(fileName: string): string {
+  return fileName.replace(/\.[^.]+$/, "");
+}
+
+/**
+ * The stored name after a display rename: the file's extension stays
+ * (downloads name themselves after it) — a display name typed without
+ * it gets it back, one typed with it is kept as typed. The library
+ * shows the stored name without that extension, so the result must
+ * still have a name to show: ".png" renames nothing.
+ */
+function renamedFileName(stored: string, displayName: string): string {
+  const trimmed = displayName.trim();
+  const dot = stored.lastIndexOf(".");
+  const extension = dot > 0 ? stored.slice(dot) : "";
+  const typed = extension !== "" && trimmed.toLowerCase().endsWith(extension.toLowerCase());
+  const base = typed ? trimmed.slice(0, trimmed.length - extension.length) : trimmed;
+  if (displayNameOf(`${base}${extension}`) === "") throw new AssetIdInvalidError();
+  return base + extension;
 }

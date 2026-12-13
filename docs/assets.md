@@ -20,7 +20,7 @@ All endpoints require the session cookie and answer with a stable error code (`e
 | `GET` | `/api/assets/:id/thumbnail` | The WebP thumbnail (longest edge ≤ 1024 px, never upscaled). |
 | `GET` | `/api/assets?page=1&pageSize=60` | The library: newest first, with each asset's reference count and folder. |
 | `GET` | `/api/assets?folder=<id>` / `?folder=none` | Filter by folder, or the uncategorized assets. |
-| `PATCH` | `/api/assets/:id` | Move an asset: `{ "folderId": "<uuid> or null" }` — metadata only, references keep resolving. |
+| `PATCH` | `/api/assets/:id` | Move and/or rename an asset: `{ "folderId": "<uuid> or null" }`, `{ "fileName": "<display name>" }`, or both in one request - they land together or not at all. Metadata only, references keep resolving. A malformed body answers 400. |
 | `DELETE` | `/api/assets/:id` | Delete an unreferenced asset with its objects. |
 
 ### Folders

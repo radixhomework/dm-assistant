@@ -23,7 +23,7 @@ The manager SHALL let the DM open an image of the library in the scaled viewer (
 - **THEN** the viewer opens with the original, without closing the manager and without changing any field's draft
 
 ### Requirement: Renaming an image
-The application SHALL let the DM rename a listed image. A rename SHALL change only the display name — the gateway path, the objects and the references keep working untouched. The stored name keeps the file's extension for downloads; the displayed name SHALL omit it. Renaming to an empty display name SHALL be refused.
+The application SHALL let the DM rename a listed image. A rename SHALL change only the display name — the gateway path, the objects and the references keep working untouched. The stored name keeps the file's extension for downloads; the displayed name SHALL omit it. Renaming to an empty display name SHALL be refused, including a name that leaves nothing once the file's extension is removed.
 
 #### Scenario: Renaming an image keeps its references
 - **WHEN** a record references asset A and the DM renames asset A from "map.png" to "north keep"
@@ -32,6 +32,10 @@ The application SHALL let the DM rename a listed image. A rename SHALL change on
 #### Scenario: Displayed names carry no extension
 - **WHEN** an image was uploaded as "north-realm-map.png"
 - **THEN** the library lists it as "north-realm-map"
+
+#### Scenario: A name made of the extension alone is refused
+- **WHEN** the DM renames "map.png" to ".png"
+- **THEN** the rename is refused and the image keeps its name
 
 ### Requirement: Folder management
 The application SHALL let every authenticated account create, rename and delete folders from the asset manager (dialog and standalone page alike). Folder names SHALL be trimmed and unique per instance, case-insensitively; a duplicate or empty name SHALL be refused with a stable error code. Deleting a folder SHALL NOT delete its assets — its contents become uncategorized.
@@ -49,7 +53,7 @@ The application SHALL let every authenticated account create, rename and delete 
 - **THEN** the folder disappears and the three assets are listed as uncategorized, still referenced by any record that references them
 
 ### Requirement: Moving assets between folders
-The application SHALL let the DM move an asset into a folder, into the uncategorized area, or from one folder to another. A move SHALL only change the asset's folder metadata: the asset's gateway path is unchanged, so every record reference continues to resolve, and the record sheets keep displaying the same image without any edit.
+The application SHALL let the DM move an asset into a folder, into the uncategorized area, or from one folder to another. A move SHALL only change the asset's folder metadata: the asset's gateway path is unchanged, so every record reference continues to resolve, and the record sheets keep displaying the same image without any edit. A move and a rename requested together SHALL land whole or not at all. An asset deleted in the meantime SHALL answer `asset_not_found`, a destination deleted in the meantime `folder_not_found`; a malformed request SHALL be refused as a client error.
 
 #### Scenario: Moving an asset keeps record references
 - **WHEN** a record references asset A and the DM moves asset A from "Uncategorized" to "Maps"
@@ -58,6 +62,10 @@ The application SHALL let the DM move an asset into a folder, into the uncategor
 #### Scenario: Moving to uncategorized
 - **WHEN** the DM removes asset A from folder "Maps"
 - **THEN** asset A is listed under uncategorized and still resolves at its gateway path
+
+#### Scenario: A move and a rename in one request
+- **WHEN** the DM moves asset A to "Maps" and renames it in the same request, with a name the application refuses
+- **THEN** neither change is applied: the asset stays where it was under its former name
 
 ### Requirement: Folder-aware library
 The manager (dialog and standalone page) SHALL show a folder panel with every folder, an "all assets" view and an uncategorized view, each with the asset count. Selecting a folder SHALL list only its assets, newest first. Uploading while a folder is selected SHALL place the new asset in that folder; uploading from the uncategorized or all-assets view SHALL leave it uncategorized. The listing of each asset carries its folder so the standalone page can show and change it.

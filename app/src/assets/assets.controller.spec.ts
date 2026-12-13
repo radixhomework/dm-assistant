@@ -26,6 +26,7 @@ function makeService(): vi.Mocked<AssetsService> {
     list: vi.fn(async (page: number, pageSize: number) => ({ items: [], page, pageSize, total: 0 })),
     open: vi.fn(),
     delete: vi.fn(async () => undefined),
+    updateMetadata: vi.fn(async () => ({ folder: null, displayName: "north keep" })),
   } as unknown as vi.Mocked<AssetsService>;
 }
 
@@ -326,18 +327,33 @@ describe("AssetsController folder routes", () => {
     });
   });
 
-  it("moves and renames through PATCH", async () => {
-    service.move = vi.fn(async () => ({ folder: null })) as never;
-    service.rename = vi.fn(async () => ({ displayName: "north keep" })) as never;
+  it("updates the metadata through PATCH, both changes in one call", async () => {
     await controller.patch(UUID, { folderId: null });
-    expect(service.move).toHaveBeenCalledWith(UUID, null);
+    expect(service.updateMetadata).toHaveBeenLastCalledWith(UUID, { folderId: null });
     await controller.patch(UUID, { folderId: UUID });
-    expect(service.move).toHaveBeenCalledWith(UUID, UUID);
-    // The rename goes through the same route, as its own metadata write.
+    expect(service.updateMetadata).toHaveBeenLastCalledWith(UUID, { folderId: UUID });
     await controller.patch(UUID, { fileName: "north keep" });
-    expect(service.rename).toHaveBeenCalledWith(UUID, "north keep");
-    // Nothing to update is refused by the schema.
-    await expect(controller.patch(UUID, {})).rejects.toThrow();
+    expect(service.updateMetadata).toHaveBeenLastCalledWith(UUID, { fileName: "north keep" });
+    // A request changing both reaches the service as one call: the two
+    // changes are written together or not at all (PR #15 review).
+    await controller.patch(UUID, { folderId: UUID, fileName: "north keep" });
+    expect(service.updateMetadata).toHaveBeenLastCalledWith(UUID, {
+      folderId: UUID,
+      fileName: "north keep",
+    });
+  });
+
+  it("answers a malformed metadata body as a client error, without reaching the service", async () => {
+    // Nothing to update, a folder id that is not a UUID, a blank name,
+    // a missing or a non-object body: the schema is checked here, as
+    // the page parameters are — not left to a server error.
+    for (const body of [{}, { folderId: "not-a-uuid" }, { fileName: "  " }, null, undefined, "junk"]) {
+      await expect(controller.patch(UUID, body as never)).rejects.toMatchObject({ status: 400 });
+    }
+    await expect(controller.patch("not-a-uuid", { folderId: null })).rejects.toMatchObject({
+      response: { code: "asset_id_invalid" },
+    });
+    expect(service.updateMetadata).not.toHaveBeenCalled();
   });
 
   it("exposes the folder routes under api/folders", () => {
