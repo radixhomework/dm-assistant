@@ -817,6 +817,7 @@
       "title": "Anomalies d'images",
       "description": "Objets stockés et entrées d'images en désaccord — à résoudre dans la bibliothèque d'images.",
       "empty": "Aucune anomalie : objets et entrées concordent.",
+      "managerLink": "Ouvrir la bibliothèque d'images",
       "objectWithoutRow": "Objet stocké sans entrée : {{key}}",
       "rowWithoutObject": "{{fileName}} : {{side}} manquant(e) dans le stockage",
       "side": {

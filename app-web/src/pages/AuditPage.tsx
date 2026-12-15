@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { useId } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
@@ -99,6 +100,9 @@ export function AuditPage() {
             title={t("audit.assetAnomalies.title")}
             description={t("audit.assetAnomalies.description")}
             slot={audit.data.assetAnomalies}
+            // The findings carry no action: resolving one is the DM's
+            // work in the image manager, which this link opens.
+            linkTo={{ to: "/assets", label: t("audit.assetAnomalies.managerLink") }}
             renderEmpty={t("audit.assetAnomalies.empty")}
             renderItems={(slot) =>
               slot.anomalies.map((anomaly, index) => (
@@ -121,11 +125,16 @@ function CheckCard<T extends { readonly count: number }>(props: {
   readonly slot: AuditSlot<T>;
   readonly renderEmpty: string;
   readonly renderItems: (slot: T) => React.ReactNode;
+  /** Navigation the card offers next to its findings — report-only. */
+  readonly linkTo?: { readonly to: "/assets"; readonly label: string };
 }) {
   const { t } = useTranslation();
+  // One id per card: four cards sharing a hard-coded id would make
+  // every section answer to the same heading.
+  const headingId = useId();
   return (
-    <section aria-labelledby="audit-heading">
-      <h2 id="audit-heading" className="font-display text-2xl font-semibold text-ink">
+    <section aria-labelledby={headingId}>
+      <h2 id={headingId} className="font-display text-2xl font-semibold text-ink">
         {props.title}
         {props.slot.ok && props.slot.count > 0 && (
           <span className="ml-2 text-base text-muted tabular-nums">
@@ -133,7 +142,14 @@ function CheckCard<T extends { readonly count: number }>(props: {
           </span>
         )}
       </h2>
-      <p className="mt-1 text-sm text-muted">{props.description}</p>
+      <p className="mt-1 text-sm text-muted">
+        {props.description}{" "}
+        {props.linkTo && (
+          <Link to={props.linkTo.to} className="text-accent underline">
+            {props.linkTo.label}
+          </Link>
+        )}
+      </p>
 
       {!props.slot.ok && (
         <p className="mt-2 text-sm text-muted" role="status">

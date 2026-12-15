@@ -817,6 +817,7 @@
       "title": "Asset anomalies",
       "description": "Stored objects and image entries that disagree — resolve in the image library.",
       "empty": "No anomaly: objects and entries agree.",
+      "managerLink": "Open the image library",
       "objectWithoutRow": "Stored object without an entry: {{key}}",
       "rowWithoutObject": "{{fileName}}: missing {{side}} in storage",
       "side": {

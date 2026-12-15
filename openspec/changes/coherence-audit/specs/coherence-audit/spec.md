@@ -110,6 +110,10 @@ The application SHALL offer an audit page listing the four checks' results, each
 - **WHEN** the DM opens the audit page
 - **THEN** no control resolves, corrects or deletes any finding — only navigation to the concerned record or the asset manager
 
+#### Scenario: Asset findings lead to the image manager
+- **WHEN** the asset-anomaly check ran
+- **THEN** the page offers a link to the image manager beside its description, whether or not it found anything
+
 #### Scenario: Gap count alongside the checks
 - **WHEN** the inventory counts five pending markers
 - **THEN** the audit page shows that count and links to the gap inventory page

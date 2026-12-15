@@ -12,7 +12,7 @@ vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => h.navigate,
   Link: (props: Record<string, unknown>) => {
     h.linkProps = props;
-    return <a href="#">{props.children as React.ReactNode}</a>;
+    return <a href={String(props.to)}>{props.children as React.ReactNode}</a>;
   },
 }));
 
@@ -90,7 +90,30 @@ describe("AuditPage", () => {
   it("shows the gap count with its link to the inventory", async () => {
     renderWithProviders(<AuditPage />);
     await screen.findByText("5 pending gaps");
-    expect(screen.getByRole("link", { name: "See the inventory" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "See the inventory" })?.getAttribute("href")).toBe("/gaps");
+  });
+
+  it("gives every check card its own heading id", async () => {
+    renderWithProviders(<AuditPage />);
+    await screen.findByRole("link", { name: "Tour Nord" });
+    const labelled = screen.getAllByRole("region");
+    const ids = labelled.map((region) => region.getAttribute("aria-labelledby"));
+    // Four checks, four distinct ids, and each names the heading of
+    // its own region — a region navigation can tell the checks apart.
+    expect(ids).toHaveLength(4);
+    expect(new Set(ids).size).toBe(4);
+    for (const [index, region] of labelled.entries()) {
+      const heading = within(region).getByRole("heading", { level: 2 });
+      expect(heading.id).toBe(ids[index]);
+    }
+  });
+
+  it("leads from the asset findings to the image manager, with no action on them", async () => {
+    renderWithProviders(<AuditPage />);
+    const manager = await screen.findByRole("link", { name: "Open the image library" });
+    expect(manager.getAttribute("href")).toBe("/assets");
+    expect(screen.getByText(/Stored object without an entry: ghost-key/)).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("renders empty groups and stays free of any fix/resolve/delete control", async () => {
