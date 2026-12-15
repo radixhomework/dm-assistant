@@ -148,5 +148,26 @@ describe("AuditPage", () => {
     await screen.findByText("This check could not run (asset_anomalies).");
     // The other checks still render their findings alongside.
     expect(screen.getByText("No dead link: every mention reaches an existing record.")).toBeTruthy();
+    // Announced as a live status on every device: the status role is
+    // the output element's own, not one lent to a paragraph.
+    const status = screen.getByRole("status");
+    expect(status.tagName).toBe("OUTPUT");
+    expect(status.textContent).toBe("This check could not run (asset_anomalies).");
+  });
+
+  it("announces an errored gap count the same way", async () => {
+    const failing = {
+      gaps: { ok: false, error: "gaps" },
+      deadLinks: { ok: true, count: 0, links: [] },
+      orphans: { ok: true, count: 0, records: [] },
+      templateViolations: { ok: true, count: 0, violations: [] },
+      assetAnomalies: { ok: true, count: 0, anomalies: [] },
+    };
+    vi.stubGlobal("fetch", stubFetch(failing));
+    renderWithProviders(<AuditPage />);
+    await screen.findByText("This check could not run (gaps).");
+    expect(screen.getByRole("status").tagName).toBe("OUTPUT");
+    // Report-only still: nothing to click but the image manager link.
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });

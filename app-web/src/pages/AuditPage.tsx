@@ -152,8 +152,12 @@ function CheckCard<T extends { readonly count: number }>(props: {
       </p>
 
       {!props.slot.ok && (
-        <p className="mt-2 text-sm text-muted" role="status">
-          {t("audit.checkFailed", { error: props.slot.error })}{" "}
+        <p className="mt-2 text-sm text-muted">
+          {/* An errored check is announced as it appears: the output
+           * element carries the status role on every device. */}
+          <output aria-atomic="true">
+            {t("audit.checkFailed", { error: props.slot.error })}
+          </output>
         </p>
       )}
       {props.slot.ok &&
@@ -176,8 +180,10 @@ function GapCountCard(props: { readonly slot: AuditSlot<{ pendingCount: number }
         <h2 className="font-display text-2xl font-semibold text-ink">
           {t("gaps.title")}
         </h2>
-        <p className="mt-2 text-sm text-muted" role="status">
-          {t("audit.checkFailed", { error: props.slot.error })}
+        <p className="mt-2 text-sm text-muted">
+          <output aria-atomic="true">
+            {t("audit.checkFailed", { error: props.slot.error })}
+          </output>
         </p>
       </section>
     );
