@@ -6,7 +6,6 @@ import type { Db } from "../database/database.module.js";
 import { DB } from "../database/database.module.js";
 import { templateSchemaOf } from "@dm/schemas";
 import type { Env } from "@dm/schemas";
-import type { ZodIssue } from "zod";
 import { ENV } from "../config/env.js";
 import { StorageService } from "../assets/storage.service.js";
 import { detectGapMarkers, type GapMarker } from "./gap-markers.js";
@@ -126,11 +125,20 @@ export const AUDIT_CRON = "0 5 * * *";
 /** A reason finding before it is bound to its record. */
 type ReasonFinding = { fieldKey: string; reason: Exclude<ViolationReason, "unknown_template"> };
 
-/** Map one Zod issue to stable reason findings (PRE-SPEC §1 codes). */
-function mapIssue(issue: ZodIssue): ReasonFinding[] {
+/** What the audit reads from a schema issue. Structural on purpose: Zod
+ * is a dependency of the schemas package, not of the app, so the audit
+ * names what it uses instead of importing Zod's issue type. */
+type IssueShape = {
+  code: string;
+  path: readonly PropertyKey[];
+  keys?: readonly string[];
+};
+
+/** Map one schema issue to stable reason findings (PRE-SPEC §1 codes). */
+function mapIssue(issue: IssueShape): ReasonFinding[] {
   if (issue.code === "unrecognized_keys") {
     // One finding per offending key, so the DM sees each stray field.
-    return issue.keys.map((key) => ({
+    return (issue.keys ?? []).map((key) => ({
       fieldKey: key,
       reason: "unrecognized_key" as const,
     }));
