@@ -57,6 +57,10 @@ The audit SHALL validate each record's `fields` against its template's Zod schem
 - **WHEN** a record's stored type matches no template the application knows
 - **THEN** the audit reports the record as an unknown-template violation
 
+#### Scenario: Stored fields are not an object
+- **WHEN** a record's stored fields are the JSON value `null` (or any non-object)
+- **THEN** the audit reports the record with a wrong-shape reason and no field key, instead of treating it as a valid empty record
+
 ### Requirement: Asset-anomaly check
 The audit SHALL cross-check the `assets` table against stored S3 objects and report both directions: objects stored in the bucket with no `assets` row, and `assets` rows whose original object or thumbnail is missing from the bucket. The check is read-only: it never deletes an object or a row; the DM acts through the existing asset manager.
 

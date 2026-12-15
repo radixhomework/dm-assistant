@@ -254,7 +254,10 @@ export class AuditService {
    * Zod schema. All template fields are optional (PRE-SPEC §5 rule 6)
    * — a missing field is never a violation; stray keys, out-of-enum
    * values and wrong shapes are. An unregistered type is one
-   * violation of its own, labeled with what is stored.
+   * violation of its own, labeled with what is stored. The stored value
+   * is validated as read: a JSON `null` (accepted by the column, which
+   * only refuses SQL NULL) is not an object, so it is a root-level
+   * wrong shape reported with an empty field key.
    */
   async templateViolations(): Promise<ViolationReport> {
     const rows = await this.db
@@ -282,7 +285,7 @@ export class AuditService {
         });
         continue;
       }
-      const parsed = schema.fields.safeParse(row.fields ?? {});
+      const parsed = schema.fields.safeParse(row.fields);
       if (parsed.success) continue;
       for (const issue of parsed.error.issues) {
         for (const finding of mapIssue(issue)) {

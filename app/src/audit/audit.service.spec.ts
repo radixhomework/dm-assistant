@@ -375,6 +375,24 @@ describe("AuditService coherence checks", () => {
       expect(report.violations[0]).toMatchObject({ slug: "shape", reason: "invalid_shape" });
     });
 
+    it("reports a stored JSON null as a wrong shape, not as an empty object", async () => {
+      await createRecord({ slug: "nul", title: "Nul", type: "places", fields: {} });
+      // The column refuses SQL NULL but stores the JSON value null.
+      await testDb.execute(
+        sql`UPDATE entities SET fields = 'null'::jsonb WHERE slug = 'nul'`,
+      );
+      const report = await auditService.templateViolations();
+      expect(report.violations).toEqual([
+        expect.objectContaining({
+          slug: "nul",
+          reason: "invalid_shape",
+          // A root-level issue names no field.
+          fieldKey: "",
+        }),
+      ]);
+      expect(report.count).toBe(1);
+    });
+
     it("stays silent on a valid record and reports an unknown template", async () => {
       await createRecord({
         slug: "cite-ok",
