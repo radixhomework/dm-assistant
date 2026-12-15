@@ -100,7 +100,11 @@ The audit SHALL run automatically on a fixed schedule and on demand through an a
 - **THEN** the response still carries the dead-link, orphan and template-violation results, and surfaces the failed check as errored
 
 ### Requirement: Audit page
-The application SHALL offer an audit page listing the four checks' results, each grouped per check with links to the records concerned, and the pending `[TO BE SPECIFIED]` gap count with a link to the existing gap inventory page. The page is report-only: it offers no fix, resolve or delete action for any finding — the links lead to the records and assets the DM edits. The page is reachable from authenticated navigation and every label exists in both French and English.
+The application SHALL offer an audit page listing the four checks' results, each grouped per check with links to the records concerned, and the pending `[TO BE SPECIFIED]` gap count with a link to the existing gap inventory page. A template violation shows its field key as stored, never a translated label (template-derived field names are data, AGENTS.md §4); only the reason is translated. The page is report-only: it offers no fix, resolve or delete action for any finding — the links lead to the records and assets the DM edits. The page is reachable from authenticated navigation and every label exists in both French and English.
+
+#### Scenario: Violation shows the stored field key
+- **WHEN** a template violation names the field `place_type`
+- **THEN** the page shows `place_type` as stored, with only the reason translated — a template-derived field name is data, not a label
 
 #### Scenario: Findings grouped per check
 - **WHEN** the audit has found two dead links, one orphan and no template violation
