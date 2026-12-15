@@ -82,13 +82,14 @@ storageSuite("StorageService (integration)", () => {
     await storage.delete(bucket, "a");
   });
 
-  it("lists every stored key, across pagination boundaries", async () => {
-    await storage.put(bucket, "list/original", { stream: streamOf(await png(4, 4)) });
-    await storage.put(bucket, "list/thumbnail", { stream: streamOf(await png(4, 4)) });
-    await storage.put(bucket, "list/other", { stream: streamOf(await png(4, 4)) });
+  it("lists every stored key against the real store", async () => {
+    const image = await png(4, 4);
+    for (const key of ["list/original", "list/thumbnail", "list/other"]) {
+      await storage.put(bucket, key, { stream: streamOf(image), contentLength: image.length });
+    }
     const keys = await storage.listKeys(bucket);
-    // The listing is complete: each key exactly once (the cursor never
-    // duplicates across pages).
+    // The listing is complete, each key once. The page cursor is
+    // exercised by the unit spec (a real store pages at 1000 keys).
     expect(keys.filter((key) => key.startsWith("list/")).sort()).toEqual([
       "list/original",
       "list/other",
