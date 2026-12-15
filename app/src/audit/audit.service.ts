@@ -134,6 +134,22 @@ type IssueShape = {
   keys?: readonly string[];
 };
 
+/** What the asset check reads of an asset row. */
+const assetRowColumns = {
+  id: assets.id,
+  s3Key: assets.s3Key,
+  thumbnailKey: assets.thumbnailKey,
+  fileName: assets.fileName,
+};
+type AssetRow = { id: string; s3Key: string; thumbnailKey: string; fileName: string };
+
+/** An object a row claims that the listing did not hold. */
+type MissingObject = {
+  row: AssetRow;
+  side: "original" | "thumbnail";
+  key: string;
+};
+
 /** Map one schema issue to stable reason findings (PRE-SPEC §1 codes). */
 function mapIssue(issue: IssueShape): ReasonFinding[] {
   if (issue.code === "unrecognized_keys") {
@@ -329,48 +345,72 @@ export class AuditService {
     const bucket = this.env.S3_BUCKET;
     const storage = this.storage;
     const stored = new Set(await storage.listKeys(bucket));
-    const columns = {
-      id: assets.id,
-      s3Key: assets.s3Key,
-      thumbnailKey: assets.thumbnailKey,
-      fileName: assets.fileName,
-    };
-    const rows = await this.db.select(columns).from(assets).orderBy(asc(assets.fileName));
+    const rows = await this.db.select(assetRowColumns).from(assets).orderBy(asc(assets.fileName));
 
-    const known = new Set<string>();
-    const missing: { row: (typeof rows)[number]; side: "original" | "thumbnail"; key: string }[] = [];
-    for (const row of rows) {
-      known.add(row.s3Key);
-      known.add(row.thumbnailKey);
-      if (!stored.has(row.s3Key)) missing.push({ row, side: "original", key: row.s3Key });
-      if (!stored.has(row.thumbnailKey)) {
-        missing.push({ row, side: "thumbnail", key: row.thumbnailKey });
-      }
-    }
-
-    const unclaimed = [...stored].filter((key) => !known.has(key));
+    // Candidates: objects a row claims but the listing lacks, and
+    // objects the listing holds but no row claims.
+    const claimed = new Set(rows.flatMap((row) => [row.s3Key, row.thumbnailKey]));
+    const missing: MissingObject[] = rows.flatMap((row) =>
+      [
+        { side: "original" as const, key: row.s3Key },
+        { side: "thumbnail" as const, key: row.thumbnailKey },
+      ]
+        .filter((candidate) => !stored.has(candidate.key))
+        .map((candidate) => ({ ...candidate, row })),
+    );
+    const unclaimed = [...stored].filter((key) => !claimed.has(key));
     const keys = [...new Set([...missing.map((item) => item.key), ...unclaimed])];
     if (keys.length === 0) return { anomalies: [], count: 0 };
 
-    const present = new Set(
-      (await Promise.all(
-        keys.map(async (key) => (await storage.exists(bucket, key)) ? key : undefined),
-      )).filter((key) => key !== undefined),
-    );
-
+    const present = await this.storedAmong(bucket, keys);
     // Read the rows after the object lookups so a row committed by an
     // upload or removed by a deletion during those lookups is visible.
-    const current = await this.db.select(columns).from(assets).where(
-      or(inArray(assets.s3Key, keys), inArray(assets.thumbnailKey, keys)),
-    );
+    const current = await this.db
+      .select(assetRowColumns)
+      .from(assets)
+      .where(or(inArray(assets.s3Key, keys), inArray(assets.thumbnailKey, keys)));
     const currentById = new Map(current.map((row) => [row.id, row]));
-    const claimedKeys = new Set(current.flatMap((row) => [row.s3Key, row.thumbnailKey]));
+    const currentKeys = new Set(current.flatMap((row) => [row.s3Key, row.thumbnailKey]));
 
+    const anomalies = [
+      ...this.upheldMissingObjects(missing, present, currentById),
+      ...unclaimed
+        .filter((key) => present.has(key) && !currentKeys.has(key))
+        .map((key): AssetAnomaly => ({ kind: "object_without_row", key })),
+    ];
+    return { anomalies, count: anomalies.length };
+  }
+
+  /** The candidate keys the store holds at confirmation. A store that
+   * cannot answer throws: an outage is never read as an absence. */
+  private async storedAmong(bucket: string, keys: string[]): Promise<Set<string>> {
+    const storage = this.storage;
+    if (storage === undefined) {
+      throw new Error("asset anomaly check unavailable: storage not configured");
+    }
+    const held = await Promise.all(
+      keys.map(async (key) => ((await storage.exists(bucket, key)) ? key : undefined)),
+    );
+    return new Set(held.filter((key) => key !== undefined));
+  }
+
+  /**
+   * The missing objects that stand after confirmation: the object is
+   * still absent, its row still exists, and that row still claims the
+   * key on the side first read — an asset deleted or replaced during
+   * the check is not reported.
+   */
+  private upheldMissingObjects(
+    missing: MissingObject[],
+    present: Set<string>,
+    currentById: Map<string, AssetRow>,
+  ): AssetAnomaly[] {
     const anomalies: AssetAnomaly[] = [];
     for (const item of missing) {
       const row = currentById.get(item.row.id);
-      if (!row || present.has(item.key)) continue;
-      if ((item.side === "original" ? row.s3Key : row.thumbnailKey) !== item.key) continue;
+      if (row === undefined || present.has(item.key)) continue;
+      const claimedKey = item.side === "original" ? row.s3Key : row.thumbnailKey;
+      if (claimedKey !== item.key) continue;
       anomalies.push({
         kind: "row_without_object",
         id: row.id,
@@ -379,10 +419,7 @@ export class AuditService {
         key: item.key,
       });
     }
-    for (const key of unclaimed) {
-      if (present.has(key) && !claimedKeys.has(key)) anomalies.push({ kind: "object_without_row", key });
-    }
-    return { anomalies, count: anomalies.length };
+    return anomalies;
   }
 
   /**
