@@ -82,6 +82,7 @@ describe("AuditPage", () => {
     const violations = screen
       .getByRole("heading", { name: /^Template violations/ })
       .closest("section");
+    expect(within(violations as HTMLElement).getByText("place_type")).toBeTruthy();
     expect(
       within(violations as HTMLElement).getByText(/Value outside the predefined list/),
     ).toBeTruthy();

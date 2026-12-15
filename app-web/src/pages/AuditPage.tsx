@@ -252,11 +252,7 @@ function ViolationRow(props: { readonly violation: TemplateViolation }) {
             </span>
           ) : (
             <span>
-              <span className="text-ink">
-                {props.violation.fieldKey.length > 0
-                  ? t(`fields.${props.violation.fieldKey}`)
-                  : ""}
-              </span>{" "}
+              <span className="text-ink">{props.violation.fieldKey}</span>{" "}
               — {t(`audit.templateViolations.reason.${props.violation.reason}`)}
             </span>
           )}

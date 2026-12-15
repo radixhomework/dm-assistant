@@ -318,10 +318,9 @@ export class AuditService {
    * Assets change while the check runs, and no read order covers both
    * directions (an upload stores its objects before its row commits, a
    * deletion drops the row before its objects): the rows are read after
-   * the listing to narrow the window, then every candidate is confirmed
-   * before it is reported — a row re-read for an object without one, a
-   * store lookup for an object reported missing. A completed upload or
-   * a finished deletion racing the check yields no finding.
+   * the listing to narrow the window. Confirm each candidate with an
+   * object lookup and a fresh row read to discard changes that have
+   * settled during the scan.
    */
   async assetAnomalies(): Promise<AssetAnomalyReport> {
     if (this.storage === undefined || this.env === undefined) {
@@ -329,16 +328,14 @@ export class AuditService {
     }
     const bucket = this.env.S3_BUCKET;
     const storage = this.storage;
-    const stored = new Set(await this.storage.listKeys(bucket));
-    const rows = await this.db
-      .select({
-        id: assets.id,
-        s3Key: assets.s3Key,
-        thumbnailKey: assets.thumbnailKey,
-        fileName: assets.fileName,
-      })
-      .from(assets)
-      .orderBy(asc(assets.fileName));
+    const stored = new Set(await storage.listKeys(bucket));
+    const columns = {
+      id: assets.id,
+      s3Key: assets.s3Key,
+      thumbnailKey: assets.thumbnailKey,
+      fileName: assets.fileName,
+    };
+    const rows = await this.db.select(columns).from(assets).orderBy(asc(assets.fileName));
 
     const known = new Set<string>();
     const missing: { row: (typeof rows)[number]; side: "original" | "thumbnail"; key: string }[] = [];
@@ -351,31 +348,39 @@ export class AuditService {
       }
     }
 
+    const unclaimed = [...stored].filter((key) => !known.has(key));
+    const keys = [...new Set([...missing.map((item) => item.key), ...unclaimed])];
+    if (keys.length === 0) return { anomalies: [], count: 0 };
+
+    const present = new Set(
+      (await Promise.all(
+        keys.map(async (key) => (await storage.exists(bucket, key)) ? key : undefined),
+      )).filter((key) => key !== undefined),
+    );
+
+    // Read the rows after the object lookups so a row committed by an
+    // upload or removed by a deletion during those lookups is visible.
+    const current = await this.db.select(columns).from(assets).where(
+      or(inArray(assets.s3Key, keys), inArray(assets.thumbnailKey, keys)),
+    );
+    const currentById = new Map(current.map((row) => [row.id, row]));
+    const claimedKeys = new Set(current.flatMap((row) => [row.s3Key, row.thumbnailKey]));
+
     const anomalies: AssetAnomaly[] = [];
-    const existing = await Promise.all(missing.map((item) => storage.exists(bucket, item.key)));
-    missing.forEach((item, index) => {
-      if (existing[index]) return;
+    for (const item of missing) {
+      const row = currentById.get(item.row.id);
+      if (!row || present.has(item.key)) continue;
+      if ((item.side === "original" ? row.s3Key : row.thumbnailKey) !== item.key) continue;
       anomalies.push({
         kind: "row_without_object",
-        id: item.row.id,
-        fileName: item.row.fileName,
+        id: row.id,
+        fileName: row.fileName,
         side: item.side,
         key: item.key,
       });
-    });
-
-    const unclaimed = [...stored].filter((key) => !known.has(key));
-    if (unclaimed.length > 0) {
-      const claimed = await this.db
-        .select({ s3Key: assets.s3Key, thumbnailKey: assets.thumbnailKey })
-        .from(assets)
-        .where(
-          or(inArray(assets.s3Key, unclaimed), inArray(assets.thumbnailKey, unclaimed)),
-        );
-      const claimedKeys = new Set(claimed.flatMap((row) => [row.s3Key, row.thumbnailKey]));
-      for (const key of unclaimed) {
-        if (!claimedKeys.has(key)) anomalies.push({ kind: "object_without_row", key });
-      }
+    }
+    for (const key of unclaimed) {
+      if (present.has(key) && !claimedKeys.has(key)) anomalies.push({ kind: "object_without_row", key });
     }
     return { anomalies, count: anomalies.length };
   }

@@ -545,6 +545,38 @@ describe("AuditService coherence checks", () => {
       expect(await audited.assetAnomalies()).toEqual({ anomalies: [], count: 0 });
     });
 
+    it("ignores objects listed before their asset finishes deleting", async () => {
+      await insertAsset("88888888-8888-4888-8888-888888888888", "orig-key", "thumb-key");
+      const audited = new AuditService(
+        testDb,
+        {
+          listKeys: async () => {
+            await testDb.delete(assets);
+            return ["orig-key", "thumb-key"];
+          },
+          exists: async () => false,
+        } as unknown as StorageService,
+        {} as Env,
+      );
+      expect(await audited.assetAnomalies()).toEqual({ anomalies: [], count: 0 });
+    });
+
+    it("ignores a missing object when its row is deleted during confirmation", async () => {
+      await insertAsset("99999999-9999-4999-8999-999999999999", "orig-key", "thumb-key");
+      const audited = new AuditService(
+        testDb,
+        {
+          listKeys: async () => ["orig-key"],
+          exists: async () => {
+            await testDb.delete(assets);
+            return false;
+          },
+        } as unknown as StorageService,
+        {} as Env,
+      );
+      expect(await audited.assetAnomalies()).toEqual({ anomalies: [], count: 0 });
+    });
+
     it("reports only the candidates the confirmation upholds", async () => {
       await insertAsset("66666666-6666-4666-8666-666666666666", "orig-key", "lost-thumb");
       const audited = new AuditService(
