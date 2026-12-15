@@ -149,18 +149,26 @@ Reading views show the thumbnail and open the **scaled viewer** (original fitted
 
 ### Development
 
-`docker compose up` starts an internal MinIO (`minio` service, no published port). The application reaches it as `http://minio:9000` with the credentials of `.env` (`S3_ACCESS_KEY`, `S3_SECRET_KEY`; `minioadmin` / `minioadmin` by default). The MinIO project no longer publishes public images: the compose pins the community build `bitnamilegacy/minio` by digest.
+The deployment compose (`docker-compose.yml`) holds no object store: storage is an S3-compatible store configured outside it. For a developer machine, the `docker-compose-local.yml` override adds an internal MinIO (`minio` service, no published port):
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose-local.yml up -d --build
+```
+
+The application reaches it as `http://minio:9000` with the credentials of `.env` (`S3_ACCESS_KEY`, `S3_SECRET_KEY`; `minioadmin` / `minioadmin` unless set). The MinIO project no longer publishes public images: the override pins the community build `bitnamilegacy/minio` by digest.
 
 ### Production
 
-Point the application at your own S3-compatible storage through the environment:
+`docker-compose.yml` starts the app and Postgres only, and gives none of its variables a default — every one must be set in `.env` (`docker compose config` shows the resolved stack). Point the application at your own S3-compatible storage:
 
-| Variable | Meaning | Default |
+| Variable | Meaning | Application fallback |
 |---|---|---|
-| `S3_ENDPOINT` | The storage's internal endpoint | `http://localhost:9000` |
+| `S3_ENDPOINT` | The storage's endpoint | `http://localhost:9000` |
 | `S3_REGION` | The signing region | `us-east-1` |
 | `S3_BUCKET` | The bucket (created on first use) | `dm-assistant` |
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | Credentials | `minioadmin` / `minioadmin` |
+
+The fallbacks are the application's own defaults for a machine running it outside the compose; the compose always passes the variables explicitly, so a deployment never runs on them.
 
 The values are validated at startup (shape only — the storage need not be reachable). Set real credentials before exposing an instance. The reverse proxy's request body limit must be at least the instance's maximum upload size, and its timeouts sized for large uploads (ARCHITECTURE §9).
 

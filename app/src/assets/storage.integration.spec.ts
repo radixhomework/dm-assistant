@@ -75,10 +75,30 @@ storageSuite("StorageService (integration)", () => {
     const chunks: Buffer[] = [];
     for await (const chunk of stored.body) chunks.push(chunk as Buffer);
     expect(Buffer.concat(chunks).equals(image)).toBe(true);
+    expect(await storage.exists(bucket, "a")).toBe(true);
 
     await storage.delete(bucket, "a");
     await expect(storage.get(bucket, "a")).rejects.toMatchObject({ name: "AssetNotFoundError" });
+    expect(await storage.exists(bucket, "a")).toBe(false);
     // Deleting a missing key is a no-op.
     await storage.delete(bucket, "a");
+  });
+
+  it("lists every stored key against the real store", async () => {
+    const image = await png(4, 4);
+    for (const key of ["list/original", "list/thumbnail", "list/other"]) {
+      await storage.put(bucket, key, { stream: streamOf(image), contentLength: image.length });
+    }
+    const keys = await storage.listKeys(bucket);
+    // The listing is complete, each key once. The page cursor is
+    // exercised by the unit spec (a real store pages at 1000 keys).
+    expect(keys.filter((key) => key.startsWith("list/")).sort()).toEqual([
+      "list/original",
+      "list/other",
+      "list/thumbnail",
+    ]);
+    await storage.delete(bucket, "list/original");
+    await storage.delete(bucket, "list/thumbnail");
+    await storage.delete(bucket, "list/other");
   });
 });

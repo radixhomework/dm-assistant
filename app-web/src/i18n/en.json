@@ -786,5 +786,44 @@
     "wotcTitle": "Wizards of the Coast — SRD 5.2 and 5.1",
     "statement": "This instance may reference game content from the System Reference Document 5.2 (“SRD 5.2”) and the System Reference Document 5.1 (“SRD 5.1”) by Wizards of the Coast, both available under the Creative Commons Attribution 4.0 International licence (CC-BY-4.0). Wizards of the Coast is not affiliated with this application and does not endorse it. The named external sources below carry the provenance of imported content, with their attribution notes when provided.",
     "sourcesTitle": "External sources of this instance"
+  },
+  "audit": {
+    "title": "Coherence audit",
+    "error": "Loading the audit failed.",
+    "checkFailed": "This check could not run ({{error}}).",
+    "gapsLink": "See the inventory",
+    "deadLinks": {
+      "title": "Dead links",
+      "description": "Mentions that point at records which no longer exist.",
+      "empty": "No dead link: every mention reaches an existing record."
+    },
+    "orphans": {
+      "title": "Orphan records",
+      "description": "Records no other record points at — candidates to judge, not errors.",
+      "empty": "No orphan record: every record is linked or placed."
+    },
+    "templateViolations": {
+      "title": "Template violations",
+      "description": "Fields that no longer match their template's schema.",
+      "empty": "No violation: every record matches its template.",
+      "unknownTemplate": "Unknown template ({{type}})",
+      "reason": {
+        "unrecognized_key": "Unrecognized field",
+        "out_of_enum": "Value outside the predefined list",
+        "invalid_shape": "Invalid value shape"
+      }
+    },
+    "assetAnomalies": {
+      "title": "Asset anomalies",
+      "description": "Stored objects and image entries that disagree — resolve in the image library.",
+      "empty": "No anomaly: objects and entries agree.",
+      "managerLink": "Open the image library",
+      "objectWithoutRow": "Stored object without an entry: {{key}}",
+      "rowWithoutObject": "{{fileName}}: missing {{side}} in storage",
+      "side": {
+        "original": "original",
+        "thumbnail": "thumbnail"
+      }
+    }
   }
 }

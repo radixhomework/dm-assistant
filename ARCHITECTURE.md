@@ -11,7 +11,7 @@ Internet ──> TLS reverse proxy (operator's choice: TLS, headers, cache, rate
         ├── REST API /api (cookie sessions)
         ├── MCP  /mcp (Streamable HTTP, Bearer token)
         ├── Postgres (internal network, never exposed)
-        └── S3 MinIO (internal network, never exposed — backend gateway)
+        └── S3-compatible store (hosted outside the compose, never exposed — backend gateway)
 ```
 
 Principle: **a single door**. The reverse proxy only sees the app container; Postgres and S3 are invisible implementation details, no URL mentions them.
@@ -95,7 +95,7 @@ settings         (key UNIQUE, value JSONB, updated_at)
 - `DELETE /api/assets/:id`: session auth; refused while records reference the asset — the service answers with the records, the database (`asset_references.asset_id ON DELETE RESTRICT`) holds the invariant.
 - **Folders** (asset-folders capability): flat, named groups — pure organization metadata on the asset row (`assets.folder_id`). The gateway path never carries the folder, so moving an asset never breaks a record reference; deleting a folder returns its assets to uncategorized (ON DELETE SET NULL) and never deletes one. Every authenticated account manages folders, like assets.
 - Exact Content-Type re-served + `X-Content-Type-Options: nosniff` + controlled `Content-Disposition` (SVG excluded from the whitelist).
-- Storage: `@aws-sdk/client-s3`, path-style, custom endpoint — MinIO in the dev compose, any S3-compatible store in production. HTTP keep-alive (reused agent); the bucket is created on first use. v1 upload = simple PUT; chunked/multipart = parking lot.
+- Storage: `@aws-sdk/client-s3`, path-style, custom endpoint — MinIO through the local compose override, any S3-compatible store in deployment. HTTP keep-alive (reused agent); the bucket is created on first use. v1 upload = simple PUT; chunked/multipart = parking lot.
 - `docs/assets.md` documents the endpoints and the operator setup.
 
 ## 7. MCP
@@ -116,7 +116,7 @@ settings         (key UNIQUE, value JSONB, updated_at)
 
 ## 9. Deployment and operations
 
-- **docker-compose** (development): services `app` (NestJS, serves API + MCP + PWA build), `postgres` and `minio` (asset storage, pinned by digest), Postgres and MinIO on the internal network only. In production the application is configured against an S3-compatible storage hosted outside the compose (`S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`); the reverse proxy exists outside the compose too.
+- **docker-compose** (deployment stack): services `app` (NestJS, serves API + MCP + PWA build) and `postgres` (internal network only). It holds no object store: the application is configured against an S3-compatible storage hosted outside the compose (`S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`), and the reverse proxy exists outside the compose too. The compose gives no variable a default — every one comes from `.env`. `docker-compose-local.yml` is the development override that adds a `minio` service (asset storage, pinned by digest, internal network only) with local defaults; it is never part of a deployment.
 - **Reverse proxy** (choice of the operator — Apache, Nginx, Caddy, …): any proxy works as long as it fulfills these requirements — TLS termination; request body limit ≥ the instance's maximum upload size (`settings.max_upload_mb`); timeouts sized for large uploads (4G); response buffering disabled on `/mcp` — Streamable HTTP reacts badly to proxy buffering.
 - **CI**: GitHub Actions runs tests and build checks against service containers (Postgres, MinIO for the asset-gateway integration specs) — no image publication.
 - **Deploy**: on the instance, pulling the repo rebuilds the image and restarts the stack (GitOps — the repo is the source of truth, no registry).

@@ -12,13 +12,23 @@ function textParam(value: string | string[] | undefined): string | undefined {
   throw new BadRequestException({ code: "invalid_query", message: "invalid_query" });
 }
 
-@Controller("api/gaps")
+@Controller("api")
 export class AuditController {
   constructor(private readonly auditService: AuditService) {}
 
   /** Auth comes from the global session guard — no public route here. */
-  @Get()
+  @Get("gaps")
   inventory(@Query("type") type?: string | string[]) {
     return this.auditService.inventory({ type: textParam(type) });
+  }
+
+  /**
+   * The full coherence report (coherence-audit): the four checks plus
+   * the gap count, each in its own slot — an errored check comes back
+   * as a `{ ok: false }` slot in a 200, never a failed request.
+   */
+  @Get("audit")
+  audit() {
+    return this.auditService.runAudit();
   }
 }

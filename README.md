@@ -19,15 +19,22 @@ npm run db:migrate -w app   # needs DATABASE_URL pointing at a reachable postgre
 npm run dev -w app-web      # Vite on :5173, proxies /api to :3000
 npm run dev                 # ...run the API with nest start --watch in another terminal
 
-# 3. the one-command stack (single door, production-style build)
+# 3. the local stack (single door, production-style build)
 cp .env.example .env
-docker compose up --build
+docker compose -f docker-compose.yml -f docker-compose-local.yml up -d --build
 # shell on http://localhost:3000, health at /api/health, MCP at /mcp
 
 # 4. database migrations
 docker compose up -d postgres
 docker compose run --rm app npm run db:migrate -w app
 ```
+
+`docker-compose.yml` is the deployment stack: the app and Postgres, with
+every variable taken from `.env` and no default, and storage on an
+S3-compatible store configured outside the compose (`docs/assets.md`).
+`docker-compose-local.yml` is the development override that adds an
+internal MinIO so assets work without an S3 account — it is never part
+of a deployment.
 
 ## Quality gate
 

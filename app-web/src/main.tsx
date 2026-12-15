@@ -20,6 +20,7 @@ import { HomePage } from "./pages/HomePage";
 import { AdminPage } from "./pages/AdminPage";
 import { SearchPage } from "./pages/SearchPage";
 import { GapsPage } from "./pages/GapsPage";
+import { AuditPage } from "./pages/AuditPage";
 import { AssetsPage } from "./pages/AssetsPage.js";
 import { AttributionPage } from "./pages/AttributionPage";
 import { AccountPage } from "./pages/AccountPage";
@@ -127,6 +128,11 @@ const gapsRoute = createRoute({
     type: typeof search.type === "string" ? search.type : undefined,
   }),
 });
+const auditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/audit",
+  component: AuditPage,
+});
 const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
@@ -169,6 +175,7 @@ const router = createRouter({
     searchRoute,
     assetsRoute,
     gapsRoute,
+    auditRoute,
     homeRoute,
     adminRoute,
     attributionRoute,

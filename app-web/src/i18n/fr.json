@@ -786,5 +786,44 @@
     "wotcTitle": "Wizards of the Coast — SRD 5.2 et 5.1",
     "statement": "Cette instance peut référencer du contenu de jeu issu du System Reference Document 5.2 (« SRD 5.2 ») et du System Reference Document 5.1 (« SRD 5.1 ») de Wizards of the Coast, tous deux disponibles sous licence Creative Commons Attribution 4.0 International (CC-BY-4.0). Wizards of the Coast n'est affilié ni à cette application, ni ne l'approuve. Les sources externes nommées ci-dessous portent la provenance du contenu importé, avec leurs notes d'attribution lorsqu'elles existent.",
     "sourcesTitle": "Sources externes de cette instance"
+  },
+  "audit": {
+    "title": "Audit de cohérence",
+    "error": "Le chargement de l'audit a échoué.",
+    "checkFailed": "Ce contrôle n'a pas pu s'exécuter ({{error}}).",
+    "gapsLink": "Voir l'inventaire",
+    "deadLinks": {
+      "title": "Liens morts",
+      "description": "Mentions qui pointent vers des enregistrements qui n'existent plus.",
+      "empty": "Aucun lien mort : chaque mention rejoint un enregistrement existant."
+    },
+    "orphans": {
+      "title": "Enregistrements orphelins",
+      "description": "Enregistrements vers lesquels ne pointe rien — des candidats à juger, pas des erreurs.",
+      "empty": "Aucun enregistrement orphelin : chaque enregistrement est lié ou rattaché."
+    },
+    "templateViolations": {
+      "title": "Écarts de template",
+      "description": "Champs qui ne correspondent plus au schéma de leur template.",
+      "empty": "Aucun écart : chaque enregistrement correspond à son template.",
+      "unknownTemplate": "Template inconnu ({{type}})",
+      "reason": {
+        "unrecognized_key": "Champ non reconnu",
+        "out_of_enum": "Valeur hors de la liste prédéfinie",
+        "invalid_shape": "Forme de valeur invalide"
+      }
+    },
+    "assetAnomalies": {
+      "title": "Anomalies d'images",
+      "description": "Objets stockés et entrées d'images en désaccord — à résoudre dans la bibliothèque d'images.",
+      "empty": "Aucune anomalie : objets et entrées concordent.",
+      "managerLink": "Ouvrir la bibliothèque d'images",
+      "objectWithoutRow": "Objet stocké sans entrée : {{key}}",
+      "rowWithoutObject": "{{fileName}} : {{side}} manquant(e) dans le stockage",
+      "side": {
+        "original": "l'original",
+        "thumbnail": "la vignette"
+      }
+    }
   }
 }

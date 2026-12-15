@@ -26,5 +26,8 @@ import { createS3Client, S3, StorageService } from "./storage.service.js";
     AssetsService,
     FoldersService,
   ],
+  // The coherence audit (audit module) reuses the storage primitives
+  // for the asset cross-check — the gateway stays the only writer.
+  exports: [StorageService],
 })
 export class AssetsModule {}
