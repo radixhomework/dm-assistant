@@ -76,6 +76,14 @@ The audit SHALL cross-check the `assets` table against stored S3 objects and rep
 - **WHEN** every key of an `assets` row matches stored objects and every object has a row
 - **THEN** no anomaly is reported
 
+#### Scenario: An upload racing the check
+- **WHEN** an asset's objects are stored and its row commits while the audit is computing the cross-check
+- **THEN** the audit reports no anomaly for that asset — a candidate is confirmed against current data before it is reported
+
+#### Scenario: The store fails at confirmation
+- **WHEN** the object store cannot answer while the audit confirms a candidate
+- **THEN** the asset check is reported as errored, and no absence is inferred from the failure
+
 ### Requirement: Audit runs on schedule and on demand
 The audit SHALL run automatically on a fixed schedule and on demand through an authenticated endpoint that returns all four checks' results. Every run computes from current stored data (query-time scan, like the gap inventory): there is no cached report that can go stale, and a run triggered right after a save reflects it. Each check's result is independent: a failure computing one check SHALL NOT suppress the others.
 

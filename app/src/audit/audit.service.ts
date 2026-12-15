@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, Optional } from "@nestjs/common";
 import { Cron } from "@nestjs/schedule";
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq, inArray, or, sql } from "drizzle-orm";
 import { assets, entities, mentions, relationships } from "../database/schema.js";
 import type { Db } from "../database/database.module.js";
 import { DB } from "../database/database.module.js";
@@ -306,11 +306,22 @@ export class AuditService {
    * Asset anomalies, both directions: stored objects without an
    * `assets` row, and rows whose original or thumbnail key matches no
    * stored object. Read-only — the DM acts through the asset manager.
+   *
+   * Assets change while the check runs, and no read order covers both
+   * directions (an upload stores its objects before its row commits, a
+   * deletion drops the row before its objects): the rows are read after
+   * the listing to narrow the window, then every candidate is confirmed
+   * before it is reported — a row re-read for an object without one, a
+   * store lookup for an object reported missing. A completed upload or
+   * a finished deletion racing the check yields no finding.
    */
   async assetAnomalies(): Promise<AssetAnomalyReport> {
     if (this.storage === undefined || this.env === undefined) {
       throw new Error("asset anomaly check unavailable: storage not configured");
     }
+    const bucket = this.env.S3_BUCKET;
+    const storage = this.storage;
+    const stored = new Set(await this.storage.listKeys(bucket));
     const rows = await this.db
       .select({
         id: assets.id,
@@ -321,33 +332,42 @@ export class AuditService {
       .from(assets)
       .orderBy(asc(assets.fileName));
 
-    const stored = new Set(await this.storage.listKeys(this.env.S3_BUCKET));
-    const anomalies: AssetAnomaly[] = [];
     const known = new Set<string>();
+    const missing: { row: (typeof rows)[number]; side: "original" | "thumbnail"; key: string }[] = [];
     for (const row of rows) {
       known.add(row.s3Key);
       known.add(row.thumbnailKey);
-      if (!stored.has(row.s3Key)) {
-        anomalies.push({
-          kind: "row_without_object",
-          id: row.id,
-          fileName: row.fileName,
-          side: "original",
-          key: row.s3Key,
-        });
-      }
+      if (!stored.has(row.s3Key)) missing.push({ row, side: "original", key: row.s3Key });
       if (!stored.has(row.thumbnailKey)) {
-        anomalies.push({
-          kind: "row_without_object",
-          id: row.id,
-          fileName: row.fileName,
-          side: "thumbnail",
-          key: row.thumbnailKey,
-        });
+        missing.push({ row, side: "thumbnail", key: row.thumbnailKey });
       }
     }
-    for (const key of stored) {
-      if (!known.has(key)) anomalies.push({ kind: "object_without_row", key });
+
+    const anomalies: AssetAnomaly[] = [];
+    const existing = await Promise.all(missing.map((item) => storage.exists(bucket, item.key)));
+    missing.forEach((item, index) => {
+      if (existing[index]) return;
+      anomalies.push({
+        kind: "row_without_object",
+        id: item.row.id,
+        fileName: item.row.fileName,
+        side: item.side,
+        key: item.key,
+      });
+    });
+
+    const unclaimed = [...stored].filter((key) => !known.has(key));
+    if (unclaimed.length > 0) {
+      const claimed = await this.db
+        .select({ s3Key: assets.s3Key, thumbnailKey: assets.thumbnailKey })
+        .from(assets)
+        .where(
+          or(inArray(assets.s3Key, unclaimed), inArray(assets.thumbnailKey, unclaimed)),
+        );
+      const claimedKeys = new Set(claimed.flatMap((row) => [row.s3Key, row.thumbnailKey]));
+      for (const key of unclaimed) {
+        if (!claimedKeys.has(key)) anomalies.push({ kind: "object_without_row", key });
+      }
     }
     return { anomalies, count: anomalies.length };
   }

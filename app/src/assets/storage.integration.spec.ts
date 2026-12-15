@@ -75,9 +75,11 @@ storageSuite("StorageService (integration)", () => {
     const chunks: Buffer[] = [];
     for await (const chunk of stored.body) chunks.push(chunk as Buffer);
     expect(Buffer.concat(chunks).equals(image)).toBe(true);
+    expect(await storage.exists(bucket, "a")).toBe(true);
 
     await storage.delete(bucket, "a");
     await expect(storage.get(bucket, "a")).rejects.toMatchObject({ name: "AssetNotFoundError" });
+    expect(await storage.exists(bucket, "a")).toBe(false);
     // Deleting a missing key is a no-op.
     await storage.delete(bucket, "a");
   });

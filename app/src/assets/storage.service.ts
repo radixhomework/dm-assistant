@@ -168,6 +168,21 @@ export class StorageService {
     return { size: result.ContentLength ?? 0, etag: result.ETag };
   }
 
+  /**
+   * Whether a key is stored. False only on the store's own "not found":
+   * an unreachable or failing store throws, so a caller confirming a
+   * finding never mistakes an outage for an absence.
+   */
+  async exists(bucket: string, key: string): Promise<boolean> {
+    try {
+      await this.client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+      return true;
+    } catch (error) {
+      if (isNotFound(error)) return false;
+      throw error;
+    }
+  }
+
   /** Removing a missing key is a no-op — cleanup paths call it blind. */
   async delete(bucket: string, key: string): Promise<void> {
     await this.client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));

@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { resetTables, seedInternalSource, testDb } from "../testing/test-db.js";
+import type { Db } from "../database/database.module.js";
 import { EntitiesService } from "../entities/entities.service.js";
 import { RelationshipsService } from "../relationships/relationships.service.js";
 import { CatalogSourcesService } from "../catalog-sources/sources.service.js";
@@ -415,8 +416,14 @@ describe("AuditService coherence checks", () => {
   });
 
   describe("asset anomalies", () => {
+    /** A store holding `keys` and nothing else: every other key is
+     * confirmed absent when the check asks. */
     function storageWithKeys(keys: string[]): StorageService {
-      return { listKeys: async () => keys } as unknown as StorageService;
+      const stored = new Set(keys);
+      return {
+        listKeys: async () => keys,
+        exists: async (_bucket: string, key: string) => stored.has(key),
+      } as unknown as StorageService;
     }
 
     async function insertAsset(id: string, s3Key: string, thumbnailKey: string) {
@@ -473,6 +480,105 @@ describe("AuditService coherence checks", () => {
         {} as Env,
       );
       expect(await audited.assetAnomalies()).toEqual({ anomalies: [], count: 0 });
+    });
+
+    /** The audit's database, with `afterRowsRead` run between its rows
+     * read (the query that orders by file name) and whatever follows:
+     * the deterministic instant of an upload committing mid-check. */
+    function dbCommittingAfterRowsRead(afterRowsRead: () => Promise<void>): Db {
+      const track = (builder: unknown): unknown =>
+        new Proxy(builder as object, {
+          get(inner, name) {
+            const member = Reflect.get(inner, name, inner);
+            if (typeof member !== "function") return member;
+            return (...args: unknown[]) => {
+              const next = member.apply(inner, args);
+              if (name !== "orderBy") return track(next);
+              return {
+                then: async (
+                  resolve: (rows: unknown) => unknown,
+                  reject: (error: unknown) => unknown,
+                ) => {
+                  try {
+                    const rows = await next;
+                    await afterRowsRead();
+                    return resolve(rows);
+                  } catch (error) {
+                    return reject(error);
+                  }
+                },
+              };
+            };
+          },
+        });
+      return new Proxy(testDb, {
+        get(target, prop, receiver) {
+          const member = Reflect.get(target, prop, receiver);
+          return typeof member === "function" ? (...args: unknown[]) => track(member.apply(target, args)) : member;
+        },
+      }) as unknown as Db;
+    }
+
+    it("does not report an upload that commits between the rows read and the confirmation", async () => {
+      // The store lists both objects of an asset; its row commits only
+      // after the audit has read the rows — the rows read misses it.
+      const audited = new AuditService(
+        dbCommittingAfterRowsRead(() => insertAsset("44444444-4444-4444-8444-444444444444", "orig-key", "thumb-key")),
+        storageWithKeys(["orig-key", "thumb-key"]),
+        {} as Env,
+      );
+      expect(await audited.assetAnomalies()).toEqual({ anomalies: [], count: 0 });
+    });
+
+    it("does not report an object the store holds again at confirmation", async () => {
+      await insertAsset("55555555-5555-4555-8555-555555555555", "orig-key", "thumb-key");
+      // The listing missed the thumbnail (a re-run thumbnail finished
+      // writing after it); the lookup at confirmation finds it.
+      const audited = new AuditService(
+        testDb,
+        {
+          listKeys: async () => ["orig-key"],
+          exists: async () => true,
+        } as unknown as StorageService,
+        {} as Env,
+      );
+      expect(await audited.assetAnomalies()).toEqual({ anomalies: [], count: 0 });
+    });
+
+    it("reports only the candidates the confirmation upholds", async () => {
+      await insertAsset("66666666-6666-4666-8666-666666666666", "orig-key", "lost-thumb");
+      const audited = new AuditService(
+        testDb,
+        {
+          listKeys: async () => ["orig-key", "ghost-key"],
+          exists: async (_bucket: string, key: string) => key !== "lost-thumb",
+        } as unknown as StorageService,
+        {} as Env,
+      );
+      expect(await audited.assetAnomalies()).toEqual({
+        count: 2,
+        anomalies: [
+          expect.objectContaining({ kind: "row_without_object", side: "thumbnail", key: "lost-thumb" }),
+          { kind: "object_without_row", key: "ghost-key" },
+        ],
+      });
+    });
+
+    it("rejects when the store fails at confirmation instead of reporting absences", async () => {
+      await insertAsset("77777777-7777-4777-8777-777777777777", "orig-key", "thumb-key");
+      const audited = new AuditService(
+        testDb,
+        {
+          listKeys: async () => [],
+          exists: async () => {
+            throw new Error("store unavailable");
+          },
+        } as unknown as StorageService,
+        {} as Env,
+      );
+      // An outage is not an absence: the check fails, and runAudit
+      // reports it as an errored slot rather than two missing objects.
+      await expect(audited.assetAnomalies()).rejects.toThrow("store unavailable");
     });
   });
 
