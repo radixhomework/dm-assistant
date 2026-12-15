@@ -34,6 +34,10 @@ The audit SHALL report every record that no other record points to: no incoming 
 - **WHEN** a record mentions its own slug but nothing else does and no relationship points to it
 - **THEN** the audit lists it as an orphan candidate
 
+#### Scenario: An outgoing reference is not a placement
+- **WHEN** a nation carries a capital reference to a place and nothing points at the nation
+- **THEN** the audit lists the nation as an orphan candidate, and does not list its capital
+
 ### Requirement: Template-violation check
 The audit SHALL validate each record's `fields` against its template's Zod schema and report every violation with the record, the offending field key and the schema's failure reason (unrecognized key, value outside the enum, wrong shape — template fields are all optional per PRE-SPEC §5 rule 6, so a missing field is never a violation). Catalog-sourced records (bound to an external source) whose source-derived fields are stale against the catalog SHALL NOT be auto-corrected — the violation is reported like any other, resolution stays the DM's. A record whose template no longer exists in the application SHALL be reported as a violation of its own (unknown template), with the record's stored type as the only label.
 

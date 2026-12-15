@@ -220,6 +220,9 @@ export class AuditService {
    * excluded), no incoming relationship of any kind, and no outgoing
    * hierarchy link — a placed scene points at its parent (child→parent
    * rows), and that placement is exactly what makes it non-orphan.
+   * Only `campaign` and `chapter` are hierarchy links: an outgoing
+   * reference such as a nation's capital says what that record points
+   * at, not that anything placed it.
    */
   async orphans(): Promise<OrphanReport> {
     const records = await this.db
@@ -235,7 +238,7 @@ export class AuditService {
             AND NOT EXISTS (
               SELECT 1 FROM ${relationships} h
               WHERE h.from_id = ${entities.id}
-                AND h.kind IN ('campaign', 'chapter', 'capital', 'headquarters', 'origin')
+                AND h.kind IN ('campaign', 'chapter')
             )
             AND NOT EXISTS (
               SELECT 1 FROM ${mentions} m

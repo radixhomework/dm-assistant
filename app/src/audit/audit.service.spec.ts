@@ -307,7 +307,7 @@ describe("AuditService coherence checks", () => {
       expect(orphans.records.map((record) => record.slug)).toEqual(["gabier", "solo"]);
     });
 
-    it("spares a scene placed in the hierarchy (incoming relationship)", async () => {
+    it("spares a scene placed in the hierarchy (outgoing hierarchy link)", async () => {
       await createRecord({ slug: "campagne-1", title: "Campagne 1", type: "campaign" });
       await createRecord({ slug: "chapitre-1", title: "Chapitre 1", type: "chapter" });
       await createRecord({ slug: "scene-1", title: "Scène 1", type: "scene" });
@@ -320,6 +320,23 @@ describe("AuditService coherence checks", () => {
       // Placed scene spared (its outgoing hierarchy link), its parent
       // spared (the incoming one); the campaign stays orphaned.
       expect(orphans.records.map((record) => record.slug)).toEqual(["campagne-1"]);
+    });
+
+    it("keeps an unpointed nation orphaned despite its capital reference", async () => {
+      await createRecord({ slug: "cite-capitale", title: "Cité capitale", type: "places" });
+      await createRecord({ slug: "royaume", title: "Royaume", type: "nations" });
+      await new RelationshipsService(testDb).attachReference(
+        "royaume",
+        "capital",
+        "cite-capitale",
+      );
+      // The capital link is an ordinary outgoing reference: it places
+      // nothing, so the nation nothing points at stays an orphan. Only
+      // the capital, which receives the link, is linked.
+      expect(await auditService.orphans()).toEqual({
+        count: 1,
+        records: [expect.objectContaining({ slug: "royaume", type: "nations" })],
+      });
     });
   });
 
