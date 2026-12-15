@@ -24,4 +24,4 @@
 ## 4. Verification
 
 - [ ] 4.1 Round-trip the specs: exercise each spec scenario against the running dev stack (seed a dead mention, an orphan, a violating record, an S3 orphan via direct MinIO put; delete a mentioned record then call the endpoint). Verify: manual checklist walked through, all scenarios observed.
-- [ ] 4.2 Full suite + lint + typecheck: `pnpm test`, `pnpm lint`, `pnpm typecheck`. Verify: all green; CI green on the PR.
+- [x] 4.2 Full suite + lint + typecheck: `pnpm test`, `pnpm lint`, `pnpm typecheck`. Verify: all green; CI green on the PR.
