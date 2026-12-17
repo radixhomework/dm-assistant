@@ -11,6 +11,6 @@ import { TagsService } from "./tags.service.js";
   imports: [RelationshipsModule, CatalogSourcesModule],
   controllers: [EntitiesController, TagsController, TagsAdminController],
   providers: [EntitiesService, TagsService],
-  exports: [EntitiesService],
+  exports: [EntitiesService, TagsService],
 })
 export class EntitiesModule {}
