@@ -213,7 +213,7 @@ export class EntitiesService {
    * the stored values back) is a no-op, not an offense. Internal-source
    * records stay fully editable.
    */
-  private async assertSourceEditable(
+  async assertSourceEditable(
     existing: EntityRow,
     input: UpdateEntityInput,
   ): Promise<void> {
@@ -601,7 +601,7 @@ export function parseMentionSlugs(text: string): string[] {
  */
 const ASSET_REFERENCE_MESSAGE = "an asset reference is the path /api/assets/<uuid>";
 
-function validateFields(
+export function validateFields(
   type: string,
   fields: Record<string, unknown>,
 ): Record<string, unknown> {
@@ -615,6 +615,10 @@ function validateFields(
       issues: parsed.error.issues.map((issue) => ({
         path: issue.path.join("."),
         message: issue.message,
+        // An unrecognized-keys issue sits at the root and names the
+        // keys it refuses — carried along so a caller can tell which
+        // keys are its own doing.
+        ...(issue.code === "unrecognized_keys" ? { keys: issue.keys } : {}),
       })),
     });
   }
