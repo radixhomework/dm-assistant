@@ -18,6 +18,12 @@ export const envSchema = z.object({
   SESSION_SECRET: z.string().min(16).default("dev-only-session-secret"),
   COOKIE_SECURE: z.enum(["true", "false"]).default("false"),
   /**
+   * Reverse-proxy hops the application trusts for the client address
+   * (the rate limiter keys on it): 0 = no proxy (development), 1 = the
+   * single reverse proxy of the production stack (ARCHITECTURE §9).
+   */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
+  /**
    * Asset storage (ARCHITECTURE §6): an internal S3-compatible store
    * reached by the gateway only. The defaults address the MinIO service
    * of the development compose; production points at the operator's own

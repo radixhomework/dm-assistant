@@ -39,5 +39,16 @@ export const errorCodes = [
   "folder_name_taken",
   "folder_name_invalid",
   "folder_not_found",
+  // MCP tokens (mcp-tokens capability): the one-time secret answer and
+  // the unknown-token refusal (a token of another account is unknown).
+  "mcp_token_invalid",
+  // MCP tools (mcp-server capability): a token below the tool's scope.
+  "mcp_scope_insufficient",
+  // Proposals and annotations (proposals-and-annotations capability):
+  // a content or message the creation service refuses.
+  "proposal_content_invalid",
+  "proposal_justification_invalid",
+  "annotation_message_invalid",
+  "mcp_token_not_found",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];

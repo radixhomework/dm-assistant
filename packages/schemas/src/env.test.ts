@@ -58,4 +58,11 @@ describe("envSchema", () => {
       expect(paths).toContain("PORT");
     }
   });
+
+  it("trusts no proxy hop by default and reads TRUST_PROXY_HOPS", () => {
+    expect(envSchema.parse({}).TRUST_PROXY_HOPS).toBe(0);
+    expect(envSchema.parse({ TRUST_PROXY_HOPS: "1" }).TRUST_PROXY_HOPS).toBe(1);
+    expect(envSchema.safeParse({ TRUST_PROXY_HOPS: "-1" }).success).toBe(false);
+    expect(envSchema.safeParse({ TRUST_PROXY_HOPS: "many" }).success).toBe(false);
+  });
 });
