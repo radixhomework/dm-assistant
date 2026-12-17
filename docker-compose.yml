@@ -20,6 +20,9 @@ services:
       S3_BUCKET: ${S3_BUCKET}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}
+      # Client address for the rate limiter: 1 behind the reverse proxy
+      # of a deployment (docs/mcp.md); unset reads as "no proxy".
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS}
     ports:
       - "${APP_PORT}:3000"
     depends_on:

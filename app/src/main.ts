@@ -32,6 +32,13 @@ async function bootstrap(): Promise<void> {
     { logger: ["log", "warn", "error"], bodyParser: false },
   );
 
+  // Behind the reverse proxy, the client address is a hop away: the
+  // rate limiter keys on it (0 = no proxy, the socket address is the
+  // client's). See docs/mcp.md.
+  if (env.TRUST_PROXY_HOPS > 0) {
+    app.set("trust proxy", env.TRUST_PROXY_HOPS);
+  }
+
   registerBodyParsers(app);
 
   // Static shell + session middleware registered BEFORE init: Nest mounts
