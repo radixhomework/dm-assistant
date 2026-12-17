@@ -65,9 +65,12 @@ entities         (id, slug UNIQUE, type, perimeter, title, tags[],
 relationships    (from_id → entities, to_id → entities, kind)
 mentions         (entity_id → entities, target_slug)
 entity_versions  (entity_id → entities, snapshot JSONB, at, source)
-proposals        (entity_id → entities, proposed JSONB, reason,
-                  status: proposed|accepted|rejected, source_token_id, at)
-annotations      (entity_id → entities, kind, message, resolved_at NULL)
+proposals        (entity_id → entities ON DELETE CASCADE, content JSONB, justification,
+                  status: proposed|accepted|rejected, source_token_id → mcp_tokens NULL,
+                  created_by → users NULL, created_at)
+annotations      (entity_id → entities ON DELETE CASCADE, kind 'coherence', message,
+                  source_token_id → mcp_tokens NULL, created_by → users NULL,
+                  created_at, resolved_at NULL)
 external_sources (id, name, url_template, enabled)
 external_refs    (source_id → external_sources, kind, name, url)
 folders          (id, name unique-ci, created_at)
@@ -75,7 +78,8 @@ assets           (id, s3_key, thumbnail_key, file_name, content_type, size, widt
                   folder_id -> folders ON DELETE SET NULL,
                   uploaded_by → users NULL, uploaded_at)
 asset_references (entity_id → entities, asset_id → assets; PRIMARY KEY (entity_id, asset_id))
-mcp_tokens       (id, dm_id → users, name, token_hash, scopes[], created_at, revoked_at NULL)
+mcp_tokens       (id, account_id → users ON DELETE CASCADE, name, token_hash UNIQUE,
+                  scope: read|annotate|propose, created_at, revoked_at NULL)
 sessions         (id, user_id → users, data, expires_at)
 settings         (key UNIQUE, value JSONB, updated_at)
 ```
@@ -100,15 +104,17 @@ settings         (key UNIQUE, value JSONB, updated_at)
 
 ## 7. MCP
 
-- Streamable HTTP stateless transport, path `/mcp`, Bearer token required.
-- Tools: `search_records(query, type)` · `get_record(slug)` · `list_type(type)` · `list_tags()` · `list_missing()` · `annotate(slug, message)` · `propose_modification(slug, content, justification)`.
-- Tokens are per-DM; every tool result is scoped to the DM's accessible worlds and campaigns (owner or share grant).
-- **No direct-write tool** — guaranteed by the token scope *and* by the application service (double lock).
+- Streamable HTTP stateless transport, path `/mcp`, Bearer token required. A request without a live token of an active account is refused with 401 before any MCP handling.
+- Tools: `search_records(query, type)` · `get_record(slug)` · `list_type(type)` · `list_tags()` · `list_missing()` · `annotate(slug, message)` · `propose_modification(slug, content, justification)`. The list is closed — a spec pins it to exactly these seven names.
+- Tokens are per-DM: each account creates, lists and revokes its own from the account page (secret shown once, only its SHA-256 stored). The scope is a single cumulative **level** — `read` < `annotate` < `propose` — not a set of flags. Every tool result is scoped to the owner account's access (today the P1 rule: the whole world; owner or share grant once that model lands).
+- **No direct-write tool** — guaranteed by the token scope *and* by the application service (double lock): the adapter checks the scope before a tool runs, and `ProposalsService.create` / `AnnotationsService.create` re-check it themselves whatever adapter called them. Neither service writes a record.
+- A proposal's content is the edit form's vocabulary (`{ title?, tags?, fields? }`, only what changes), validated merged over the record as it stands at creation; the review re-validates at accept time.
+- Rate limiting is **opt-in** (`@nestjs/throttler` behind an `OptInThrottlerGuard`): a route is limited only where `@Throttle` stands — `/mcp` at 120 requests per minute per client address (`MCP_THROTTLE`), token minting at 10 per minute, plus login, first-startup and upload. The limiter keys on the client address: behind the reverse proxy, set `TRUST_PROXY_HOPS=1`.
 - Import of public datasets (`external_refs`): manual/scheduled script launched by the DM — human action, never triggered by the AI.
 
 ## 8. Auth and security
 
-- argon2id; rate limit on login and `/mcp`; sessions `connect-pg-simple` (Postgres).
+- argon2id; rate limit on login and `/mcp` (opt-in throttler, §7); sessions `connect-pg-simple` (Postgres).
 - First-startup wizard creates the administrator account **and the world** (name); **accounts are created by an administrator only** (admin panel — no self-service registration), login rate-limited; admins block/unblock accounts in the admin panel. Roles `admin` / `dm`, status `active` / `blocked`. Every data path is access-filtered in the repositories — no unfiltered query.
 - Same origin (app + API served by the same container) → `SameSite=Strict` covers CSRF, no open CORS.
 - Nothing sensitive in the PWA build (static public shell, data behind auth).
