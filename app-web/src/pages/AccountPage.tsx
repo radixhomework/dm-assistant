@@ -5,6 +5,7 @@ import { formString } from "../forms.js";
 import { useRequireAuth } from "./useRequireAuth.js";
 import { changeMyPassword, updateProfile } from "../api/auth.js";
 import { queryClient } from "../query-client.js";
+import { McpTokensSection } from "../components/mcp-tokens-section.js";
 
 export function AccountPage() {
   const { t } = useTranslation();
@@ -160,6 +161,8 @@ export function AccountPage() {
           {passwordError && <p className="text-sm text-radish">{passwordError}</p>}
         </form>
       </section>
+
+      <McpTokensSection />
     </div>
   );
 }

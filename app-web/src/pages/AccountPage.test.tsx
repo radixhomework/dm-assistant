@@ -31,6 +31,10 @@ function mockApi() {
           }),
         };
       }
+      if (input === "/api/account/mcp-tokens" && (!init?.method || init.method === "GET")) {
+        // The MCP tokens section lists the account's tokens: none here.
+        return { ok: true, json: async () => [] };
+      }
       if (input === "/api/auth/me/password" && init?.method === "POST") {
         const body = JSON.parse(String(init.body)) as Record<string, string>;
         if (body.currentPassword !== "correct-horse-12") {

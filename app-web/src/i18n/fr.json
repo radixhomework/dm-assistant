@@ -235,7 +235,44 @@
     "username": "Nom d'utilisateur",
     "attribution": "Attribution",
     "attributionHint": "Crédits du contenu de jeu (SRD 5.2 et 5.1, CC-BY-4.0) et sources utilisées sur cette instance.",
-    "attributionLink": "Ouvrir la page d'attribution"
+    "attributionLink": "Ouvrir la page d'attribution",
+    "mcpTokens": {
+      "title": "Jetons MCP",
+      "intro": "Un jeton permet à un assistant IA d'accéder au serveur MCP de cette instance : il lit les fiches et, selon le niveau, signale des incohérences et propose des modifications. Il n'écrit jamais une fiche : c'est vous qui décidez.",
+      "empty": "Aucun jeton pour l'instant. Créez-en un pour connecter un assistant.",
+      "listLabel": "Jetons MCP",
+      "name": "Nom du jeton",
+      "namePlaceholder": "ex. mon assistant",
+      "scope": "Niveau d'accès",
+      "scopes": {
+        "read": {
+          "label": "Lecture",
+          "hint": "Recherche et lit les fiches. Rien d'autre."
+        },
+        "annotate": {
+          "label": "Lecture et annotation",
+          "hint": "Lit les fiches et signale les incohérences, à vous de les résoudre."
+        },
+        "propose": {
+          "label": "Lecture, annotation et proposition",
+          "hint": "Lit, annote et propose des modifications. Rien ne s'applique sans votre accord."
+        }
+      },
+      "create": "Créer le jeton",
+      "revealTitle": "Le jeton « {{name}} » est créé.",
+      "secretLabel": "Secret",
+      "copySecret": "Copier le secret",
+      "endpointLabel": "Adresse du serveur",
+      "copyEndpoint": "Copier l'adresse du serveur",
+      "copy": "Copier",
+      "copied": "Copié",
+      "revealNotice": "Le secret n'est affiché qu'une seule fois : l'application n'en garde que l'empreinte et ne peut plus l'afficher. Copiez-le dans votre assistant maintenant.",
+      "done": "Je l'ai copié",
+      "createdOn": "Créé le {{date}}",
+      "revokedOn": "Révoqué le {{date}}",
+      "revoke": "Révoquer",
+      "revokeConfirm": "Révoquer le jeton « {{name}} » ? L'assistant qui l'utilise cessera immédiatement de fonctionner."
+    }
   },
   "admin": {
     "title": "Admin",
@@ -779,7 +816,14 @@
     "asset_in_use": "Cet asset est utilisé par des fiches — retirez-le d'abord de celles-ci.",
     "folder_name_taken": "Un dossier porte déjà ce nom.",
     "folder_name_invalid": "Le nom du dossier doit compter entre 1 et 80 caractères.",
-    "folder_not_found": "Ce dossier n'existe pas."
+    "folder_not_found": "Ce dossier n'existe pas.",
+    "mcp_token_invalid": "Le jeton a besoin d'un nom et d'un niveau d'accès.",
+    "mcp_token_not_found": "Ce jeton n'existe pas.",
+    "mcp_scope_insufficient": "Le niveau de ce jeton ne permet pas cette action.",
+    "proposal_content_invalid": "La modification proposée est vide ou trop volumineuse.",
+    "proposal_justification_invalid": "La proposition a besoin d'une justification.",
+    "annotation_message_invalid": "L'annotation a besoin d'un message."
+
   },
   "attribution": {
     "title": "Attribution",
