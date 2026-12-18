@@ -283,7 +283,9 @@ describe("0016_token_lifecycle migration", () => {
       expect(row?.days_left).toBeLessThanOrEqual(80);
       // Rolling back undoes the dropped constraints and the row.
       throw new Rollback();
-    }).catch(() => undefined);
+    }).catch((error: unknown) => {
+      if (!(error instanceof Rollback)) throw error;
+    });
     expect(await notNull("mcp_tokens", "lifetime_days")).toBe(true);
   });
 });

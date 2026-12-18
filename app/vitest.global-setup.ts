@@ -1,5 +1,11 @@
 import type { TestProject } from "vitest/node";
-import { startTestServers } from "./src/testing/test-databases.js";
+import { startTestServers, type TestServers } from "./src/testing/test-databases.js";
+
+declare module "vitest" {
+  interface ProvidedContext {
+    testServersMode: TestServers["mode"];
+  }
+}
 
 /**
  * Global setup of the app's test suite (test-databases change): starts

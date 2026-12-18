@@ -560,7 +560,11 @@ describe("MCP token endpoints (integration)", () => {
   });
 
   it("shows each account only its own tokens", async () => {
-    await send("POST", "/api/account/mcp-tokens", { cookie: alice.cookie, body: { name: "mine", scope: "propose" } });
+    const created = await send("POST", "/api/account/mcp-tokens", {
+      cookie: alice.cookie,
+      body: { name: "mine", scope: "propose", lifetimeDays: 30 },
+    });
+    expect(created.status).toBe(201);
     const listed = await send("GET", "/api/account/mcp-tokens", { cookie: bob.cookie });
     expect(listed.body).toEqual([]);
   });

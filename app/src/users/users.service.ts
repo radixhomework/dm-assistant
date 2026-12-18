@@ -108,7 +108,9 @@ export class UsersService {
     status: "active" | "blocked",
     actingUserId: string,
   ): Promise<SafeUser | null> {
-    if (status === "blocked" && id === actingUserId) {
+    // Compare UUID spellings the same way as the database.
+    const uuidKey = (value: string) => value.toLowerCase().replace(/[-{}]/g, "");
+    if (status === "blocked" && uuidKey(id) === uuidKey(actingUserId)) {
       throw new ConflictException("You cannot block your own account");
     }
     const [row] = await this.db

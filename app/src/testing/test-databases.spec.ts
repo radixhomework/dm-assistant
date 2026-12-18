@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, inject, it } from "vitest";
 import { NO_TEST_DATABASE, startTestServers, TEST_DATABASE_URL_VAR } from "./test-databases.js";
 
 /**
@@ -49,18 +49,13 @@ describe("startTestServers", () => {
     ).rejects.toThrow(NO_TEST_DATABASE);
   });
 
-  it("publishes the container addresses under the escape hatch's own names", async () => {
+  it.skipIf(inject("testServersMode") === "external")("publishes the container addresses under the escape hatch's own names", async () => {
     const env: NodeJS.ProcessEnv = { DOCKER_HOST: process.env.DOCKER_HOST };
     const servers = await startTestServers({ env, projectDir: APP_DIR });
     try {
-      // Where this spec runs with the escape hatch, the global setup
-      // already chose: the result is the same choice again.
-      if (servers.mode === "containers") {
-        expect(env[TEST_DATABASE_URL_VAR]).toBe(servers.databaseUrl);
-        expect(env.S3_TEST_ENDPOINT).toBe(servers.s3?.endpoint);
-      } else {
-        expect(env[TEST_DATABASE_URL_VAR]).toBe(servers.databaseUrl);
-      }
+      expect(servers.mode).toBe("containers");
+      expect(env[TEST_DATABASE_URL_VAR]).toBe(servers.databaseUrl);
+      expect(env.S3_TEST_ENDPOINT).toBe(servers.s3?.endpoint);
     } finally {
       await servers.stop();
     }

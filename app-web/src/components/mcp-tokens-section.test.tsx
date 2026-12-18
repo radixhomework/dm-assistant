@@ -245,6 +245,32 @@ describe("McpTokensSection", () => {
     expect(within(list).queryByText(/Expired on/)).toBeNull();
   });
 
+  it("blocks conflicting actions only for the token being rotated, then allows retry", async () => {
+    stored = [token(), token({ id: "t2", name: "another" })];
+    refuseRotation = "mcp_token_revoked";
+    renderWithProviders(<McpTokensSection />);
+    const list = await screen.findByRole("list", { name: "MCP tokens" });
+    const [first, second] = within(list).getAllByRole("listitem");
+    const actions = within(first!).getAllByRole("button");
+    const rotate = within(first!).getByRole("button", { name: "Rotate key" });
+
+    fireEvent.click(rotate);
+    for (const action of actions) {
+      expect(action).toHaveProperty("disabled", true);
+      fireEvent.click(action);
+    }
+    expect(within(second!).getByRole("button", { name: "Rotate key" }))
+      .toHaveProperty("disabled", false);
+    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
+
+    await screen.findByRole("alert");
+    for (const action of actions) expect(action).toHaveProperty("disabled", false);
+    refuseRotation = null;
+    fireEvent.click(rotate);
+    await screen.findByText("The key of « claude » is regenerated.");
+    await waitFor(() => expect(rotate).toHaveProperty("disabled", false));
+  });
+
   it("does not rotate when the confirmation is dismissed", async () => {
     stored = [token()];
     vi.stubGlobal("confirm", vi.fn(() => false));

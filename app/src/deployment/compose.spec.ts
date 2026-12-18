@@ -29,23 +29,29 @@ const BASE = {
   S3_SECRET_KEY: "minioadmin",
 };
 
+let envDir: string;
 let envFile: string;
-afterAll(() => rmSync(envFile, { recursive: true, force: true }));
+afterAll(() => {
+  if (envDir) rmSync(envDir, { recursive: true, force: true });
+});
 
 /** Resolves the stack with exactly `vars` on top of the base — an empty
  * env file keeps the developer's own `.env` out of the resolution. */
 function resolve(files: string[], vars: Record<string, string>) {
+  const env = { ...process.env };
+  delete env.SESSION_SECRET;
+  delete env.COOKIE_SECURE;
   return spawnSync(
     "docker",
     ["compose", ...files, `--env-file`, envFile, "config"],
-    { cwd: ROOT, encoding: "utf8", env: { ...process.env, ...BASE, ...vars } },
+    { cwd: ROOT, encoding: "utf8", env: { ...env, ...BASE, ...vars } },
   );
 }
 
 composeSuite("compose files", () => {
-  envFile = mkdtempSync(join(tmpdir(), "dm-compose-"));
-  writeFileSync(join(envFile, "empty"), "");
-  envFile = join(envFile, "empty");
+  envDir = mkdtempSync(join(tmpdir(), "dm-compose-"));
+  envFile = join(envDir, "empty");
+  writeFileSync(envFile, "");
 
   // Compose interpolates the deployment file before it merges an
   // override, so a "required" variable there would break the local stack

@@ -56,18 +56,19 @@ describe("UsersService", () => {
 
   it("refuses that an administrator blocks their own account", async () => {
     const admin = await service.create({ ...input(), role: "admin" });
-    await expect(service.setStatus(admin.id, "blocked", admin.id)).rejects.toThrow(
-      "You cannot block your own account",
-    );
-    expect((await service.findById(admin.id))?.status).toBe("active");
+    for (const id of [admin.id, admin.id.toUpperCase(), admin.id.replaceAll("-", "")]) {
+      await expect(service.setStatus(id, "blocked", admin.id)).rejects.toThrow(
+        "You cannot block your own account",
+      );
+      expect((await service.findById(admin.id))?.status).toBe("active");
+    }
   });
 
   it("lets another administrator block an administrator, and lets one unblock themselves", async () => {
     const first = await service.create({ ...input(), role: "admin" });
     const second = await service.create({ ...input(), role: "admin" });
     expect((await service.setStatus(second.id, "blocked", first.id))?.status).toBe("blocked");
-    // Symmetric for a direct call: unblocking oneself is harmless.
-    expect((await service.setStatus(first.id, "active", first.id))?.status).toBe("active");
+    expect((await service.setStatus(second.id, "active", second.id))?.status).toBe("active");
   });
 
   it("lists users", async () => {

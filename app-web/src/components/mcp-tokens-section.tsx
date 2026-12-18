@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../api/client.js";
@@ -42,6 +42,9 @@ export function McpTokensSection() {
   const [scope, setScope] = useState<McpTokenScope>("read");
   const [revealed, setRevealed] = useState<Reveal | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const pendingRotations = useRef(new Set<string>());
+  const [rotatingIds, setRotatingIds] = useState<ReadonlySet<string>>(new Set());
 
   const tokens = useQuery({
     queryKey: ["mcp-tokens"],
@@ -85,8 +88,12 @@ export function McpTokensSection() {
   }
 
   async function onRotate(token: McpToken) {
+    const pending = pendingRotations.current;
+    if (pending.has(token.id)) return;
     if (!confirm(t("account.mcpTokens.rotateConfirm", { name: token.name })))
       return;
+    pending.add(token.id);
+    setRotatingIds(new Set(pending));
     setError(null);
     try {
       const rotated = await rotateMcpToken(token.id);
@@ -97,10 +104,14 @@ export function McpTokensSection() {
       await refresh();
     } catch (rotateError) {
       setError(messageOf(rotateError, t));
+    } finally {
+      pending.delete(token.id);
+      setRotatingIds(new Set(pending));
     }
   }
 
   async function onRevoke(token: McpToken) {
+    if (pendingRotations.current.has(token.id)) return;
     if (!confirm(t("account.mcpTokens.revokeConfirm", { name: token.name })))
       return;
     setError(null);
@@ -113,6 +124,7 @@ export function McpTokensSection() {
   }
 
   async function onDelete(token: McpToken) {
+    if (pendingRotations.current.has(token.id)) return;
     if (!confirm(t("account.mcpTokens.deleteConfirm", { name: token.name })))
       return;
     setError(null);
@@ -242,6 +254,7 @@ export function McpTokensSection() {
               key={token.id}
               token={token}
               formatDate={formatDate}
+              rotating={rotatingIds.has(token.id)}
               onRotate={onRotate}
               onRevoke={onRevoke}
               onDelete={onDelete}
@@ -256,6 +269,7 @@ export function McpTokensSection() {
 function TokenRow(props: {
   readonly token: McpToken;
   readonly formatDate: (iso: string) => string;
+  readonly rotating: boolean;
   readonly onRotate: (token: McpToken) => void;
   readonly onRevoke: (token: McpToken) => void;
   readonly onDelete: (token: McpToken) => void;
@@ -295,8 +309,9 @@ function TokenRow(props: {
         {token.state !== "revoked" && (
           <button
             type="button"
+            disabled={props.rotating}
             onClick={() => props.onRotate(token)}
-            className="rounded-md border border-border px-3 py-1 text-sm text-primary transition-colors duration-200 hover:bg-background"
+            className="rounded-md border border-border px-3 py-1 text-sm text-primary transition-colors duration-200 hover:bg-background disabled:opacity-50"
           >
             {t("account.mcpTokens.rotate")}
           </button>
@@ -304,16 +319,18 @@ function TokenRow(props: {
         {token.state === "active" && (
           <button
             type="button"
+            disabled={props.rotating}
             onClick={() => props.onRevoke(token)}
-            className="rounded-md border border-border px-3 py-1 text-sm text-radish transition-colors duration-200 hover:bg-background"
+            className="rounded-md border border-border px-3 py-1 text-sm text-radish transition-colors duration-200 hover:bg-background disabled:opacity-50"
           >
             {t("account.mcpTokens.revoke")}
           </button>
         )}
         <button
           type="button"
+          disabled={props.rotating}
           onClick={() => props.onDelete(token)}
-          className="rounded-md border border-border px-3 py-1 text-sm text-radish transition-colors duration-200 hover:bg-background"
+          className="rounded-md border border-border px-3 py-1 text-sm text-radish transition-colors duration-200 hover:bg-background disabled:opacity-50"
         >
           {t("account.mcpTokens.delete")}
         </button>
