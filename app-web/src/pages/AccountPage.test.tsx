@@ -85,4 +85,27 @@ describe("AccountPage", () => {
     fireEvent.click(screen.getByText("Change password"));
     await vi.waitFor(() => expect(screen.getByText("Password changed.")).toBeDefined());
   });
+
+  it("lays the sections out in two columns, then the tokens, then the attribution", async () => {
+    renderWithProviders(<AccountPage />);
+    await vi.waitFor(() => expect(screen.getByText("MCP tokens")).toBeDefined());
+
+    const heading = (name: string) => screen.getByRole("heading", { level: 2, name });
+    // Profile and Password share one two-column grid.
+    const profile = heading("Profile").closest("section")!;
+    const password = heading("Password").closest("section")!;
+    expect(profile.parentElement).toBe(password.parentElement);
+    expect(profile.parentElement?.className).toMatch(/lg:grid-cols-2/);
+
+    // The tokens section and the attribution follow that grid, in order.
+    const tokens = screen.getByTestId("mcp-tokens-section");
+    const attribution = heading("Attribution").closest("section")!;
+    expect(tokens.parentElement!.compareDocumentPosition(attribution) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(profile.parentElement!.compareDocumentPosition(tokens) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Below lg the grid is a single column: the order is Profile,
+    // Password, tokens, attribution.
+    expect(profile.parentElement?.className).toMatch(/grid-cols-1/);
+    expect(profile.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 });

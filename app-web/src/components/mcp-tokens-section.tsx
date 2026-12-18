@@ -6,9 +6,11 @@ import { useTranslation } from "react-i18next";
 import { ApiError } from "../api/client.js";
 import {
   createMcpToken,
+  deleteMcpToken,
   fetchMcpTokens,
   mcpEndpoint,
   revokeMcpToken,
+  rotateMcpToken,
   type CreatedMcpToken,
   type McpToken,
   type McpTokenScope,
@@ -18,64 +20,118 @@ import { Field, inputClass } from "./form.js";
 
 const SCOPES: readonly McpTokenScope[] = ["read", "annotate", "propose"];
 
+/** The form's proposal; the request always carries a value (1–365). */
+const DEFAULT_LIFETIME_DAYS = 90;
+
+/** A secret shown once: after a creation or a rotation. */
+type Reveal = { title: string; token: CreatedMcpToken };
+
 /**
  * The MCP tokens section of the account page (mcp-tokens capability):
- * every account creates, lists and revokes its own harness tokens. The
- * secret is shown once, at creation — the list never carries it. The
- * harness these tokens admit never writes a record: it reads, annotates
- * and proposes; the DM decides.
+ * every account creates, lists, rotates, revokes and deletes its own
+ * harness tokens. A token carries a lifetime; a rotation replaces its
+ * secret — the previous one dies at once — and restarts the lifetime; a
+ * deletion removes it. The secret is shown once, at the request that
+ * minted it — the list never carries it. The harness these tokens admit
+ * never writes a record: it reads, annotates and proposes; the DM
+ * decides.
  */
 export function McpTokensSection() {
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const [scope, setScope] = useState<McpTokenScope>("read");
-  const [revealed, setRevealed] = useState<CreatedMcpToken | null>(null);
+  const [revealed, setRevealed] = useState<Reveal | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const tokens = useQuery({ queryKey: ["mcp-tokens"], queryFn: fetchMcpTokens, retry: false });
+  const tokens = useQuery({
+    queryKey: ["mcp-tokens"],
+    queryFn: fetchMcpTokens,
+    retry: false,
+  });
 
-  const dateFormatter = new Intl.DateTimeFormat(i18n.language || "en", { dateStyle: "medium" });
+  const dateFormatter = new Intl.DateTimeFormat(i18n.language || "en", {
+    dateStyle: "medium",
+  });
   const formatDate = (iso: string) => dateFormatter.format(new Date(iso));
 
+  async function refresh() {
+    await queryClient.invalidateQueries({ queryKey: ["mcp-tokens"] });
+  }
+
   async function onCreate(event: React.SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
     const element = event.currentTarget;
     if (!element.checkValidity()) return;
+    event.preventDefault();
     setError(null);
     const form = new FormData(element);
     try {
       const created = await createMcpToken({
         name: formString(form, "name"),
         scope: formString(form, "scope") as McpTokenScope,
+        lifetimeDays: Number(formString(form, "lifetimeDays")),
       });
       // Captured before the await: React clears currentTarget once the
       // handler has yielded.
       element.reset();
       setScope("read");
-      setRevealed(created);
-      await queryClient.invalidateQueries({ queryKey: ["mcp-tokens"] });
+      setRevealed({
+        title: t("account.mcpTokens.revealTitle", { name: created.name }),
+        token: created,
+      });
+      await refresh();
     } catch (createError) {
       setError(messageOf(createError, t));
     }
   }
 
+  async function onRotate(token: McpToken) {
+    if (!confirm(t("account.mcpTokens.rotateConfirm", { name: token.name })))
+      return;
+    setError(null);
+    try {
+      const rotated = await rotateMcpToken(token.id);
+      setRevealed({
+        title: t("account.mcpTokens.rotateTitle", { name: token.name }),
+        token: rotated,
+      });
+      await refresh();
+    } catch (rotateError) {
+      setError(messageOf(rotateError, t));
+    }
+  }
+
   async function onRevoke(token: McpToken) {
-    if (!confirm(t("account.mcpTokens.revokeConfirm", { name: token.name }))) return;
+    if (!confirm(t("account.mcpTokens.revokeConfirm", { name: token.name })))
+      return;
     setError(null);
     try {
       await revokeMcpToken(token.id);
-      await queryClient.invalidateQueries({ queryKey: ["mcp-tokens"] });
+      await refresh();
     } catch (revokeError) {
       setError(messageOf(revokeError, t));
     }
   }
 
+  async function onDelete(token: McpToken) {
+    if (!confirm(t("account.mcpTokens.deleteConfirm", { name: token.name })))
+      return;
+    setError(null);
+    try {
+      await deleteMcpToken(token.id);
+      await refresh();
+    } catch (deleteError) {
+      setError(messageOf(deleteError, t));
+    }
+  }
+
   return (
-    <section className="mt-10">
+    <section data-testid="mcp-tokens-section">
       <h2 className="font-display text-2xl font-semibold text-ink">
         {t("account.mcpTokens.title")}
       </h2>
-      <p className="mt-2 max-w-prose text-sm text-muted">{t("account.mcpTokens.intro")}</p>
+      <p className="mt-2 max-w-prose text-sm text-muted">
+        {t("account.mcpTokens.intro")}
+      </p>
 
       {error && (
         <p role="alert" className="mt-3 text-sm text-radish">
@@ -84,42 +140,88 @@ export function McpTokensSection() {
       )}
 
       {revealed && (
-        <RevealedSecret token={revealed} onDone={() => setRevealed(null)} />
+        <RevealedSecret
+          title={revealed.title}
+          token={revealed.token}
+          onDone={() => setRevealed(null)}
+        />
       )}
 
-      <form onSubmit={onCreate} className="mt-6 flex max-w-md flex-col gap-3 rounded-lg border border-border bg-surface p-4">
-        <Field label={t("account.mcpTokens.name")}>
-          <input
-            name="name"
-            required
-            minLength={1}
-            maxLength={80}
-            autoComplete="off"
-            placeholder={t("account.mcpTokens.namePlaceholder")}
-            className={inputClass}
-          />
-        </Field>
-        <Field label={t("account.mcpTokens.scope")}>
-          <select
-            name="scope"
-            value={scope}
-            onChange={(event) => setScope(event.target.value as McpTokenScope)}
-            className={inputClass}
+      {/* The section spans the content block, like the attribution below
+       * it: the creation fields share one row on a wide screen, each
+       * hint under the row, and the token rows and the revealed secret
+       * take the full width. */}
+      <form
+        onSubmit={onCreate}
+        className="mt-6 rounded-lg border border-border bg-surface p-4"
+      >
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <Field label={t("account.mcpTokens.name")}>
+              <input
+                name="name"
+                required
+                minLength={1}
+                maxLength={80}
+                autoComplete="off"
+                placeholder={t("account.mcpTokens.namePlaceholder")}
+                className={inputClass}
+              />
+            </Field>
+          </div>
+          <div className="flex flex-col gap-1 lg:w-56 lg:shrink-0">
+            <Field label={t("account.mcpTokens.scope")}>
+              <select
+                name="scope"
+                value={scope}
+                onChange={(event) =>
+                  setScope(event.target.value as McpTokenScope)
+                }
+                className={inputClass}
+              >
+                {SCOPES.map((level) => (
+                  <option key={level} value={level}>
+                    {t(`account.mcpTokens.scopes.${level}.label`)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <div className="flex flex-col gap-1 lg:shrink-0">
+            <Field label={t("account.mcpTokens.lifetime")}>
+              <span className="flex items-center gap-2">
+                <input
+                  name="lifetimeDays"
+                  // The visible label wraps the unit ("days"): the
+                  // accessible name is the field's own.
+                  aria-label={t("account.mcpTokens.lifetime")}
+                  type="number"
+                  required
+                  min={1}
+                  max={365}
+                  step={1}
+                  defaultValue={DEFAULT_LIFETIME_DAYS}
+                  className={`${inputClass} w-28 tabular-nums`}
+                />
+                <span aria-hidden="true">
+                  {t("account.mcpTokens.lifetimeUnit")}
+                </span>
+              </span>
+            </Field>
+          </div>
+          <button
+            type="submit"
+            className="shrink-0 rounded-md bg-primary px-4 py-2 text-sm text-background transition-colors duration-200 hover:bg-accent"
           >
-            {SCOPES.map((level) => (
-              <option key={level} value={level}>
-                {t(`account.mcpTokens.scopes.${level}.label`)}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <p className="text-xs text-muted">{t(`account.mcpTokens.scopes.${scope}.hint`)}</p>
-        <button
-          type="submit"
-          className="self-start rounded-md bg-primary px-4 py-2 text-sm text-background transition-colors duration-200 hover:bg-accent"
-        >
-          {t("account.mcpTokens.create")}
-        </button>
+            {t("account.mcpTokens.create")}
+          </button>
+        </div>
+        <p className="mt-3 text-xs text-muted">
+          {t(`account.mcpTokens.scopes.${scope}.hint`)}
+        </p>
+        <p className="mt-1 text-xs text-muted">
+          {t("account.mcpTokens.lifetimeHelp")}
+        </p>
       </form>
 
       {tokens.isPending ? (
@@ -127,38 +229,23 @@ export function McpTokensSection() {
       ) : tokens.isError ? (
         <p className="mt-4 text-sm text-radish">{messageOf(tokens.error, t)}</p>
       ) : tokens.data.length === 0 ? (
-        <p className="mt-6 text-sm text-muted">{t("account.mcpTokens.empty")}</p>
+        <p className="mt-6 text-sm text-muted">
+          {t("account.mcpTokens.empty")}
+        </p>
       ) : (
-        <ul className="mt-6 flex max-w-2xl flex-col gap-1" aria-label={t("account.mcpTokens.listLabel")}>
+        <ul
+          className="mt-6 flex flex-col gap-1"
+          aria-label={t("account.mcpTokens.listLabel")}
+        >
           {tokens.data.map((token) => (
-            <li
+            <TokenRow
               key={token.id}
-              className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 rounded-md border border-border bg-surface px-4 py-2"
-            >
-              <span className="flex flex-col">
-                <span className="flex items-baseline gap-2">
-                  <span className="text-ink">{token.name}</span>
-                  <span className="text-sm text-muted">
-                    {t(`account.mcpTokens.scopes.${token.scope}.label`)}
-                  </span>
-                </span>
-                <span className="text-sm text-muted tabular-nums">
-                  {t("account.mcpTokens.createdOn", { date: formatDate(token.createdAt) })}
-                  {token.revokedAt
-                    ? ` · ${t("account.mcpTokens.revokedOn", { date: formatDate(token.revokedAt) })}`
-                    : ""}
-                </span>
-              </span>
-              {token.revokedAt === null && (
-                <button
-                  type="button"
-                  onClick={() => void onRevoke(token)}
-                  className="rounded-md border border-border px-3 py-1 text-sm text-radish transition-colors duration-200 hover:bg-background"
-                >
-                  {t("account.mcpTokens.revoke")}
-                </button>
-              )}
-            </li>
+              token={token}
+              formatDate={formatDate}
+              onRotate={onRotate}
+              onRevoke={onRevoke}
+              onDelete={onDelete}
+            />
           ))}
         </ul>
       )}
@@ -166,11 +253,84 @@ export function McpTokensSection() {
   );
 }
 
+function TokenRow(props: {
+  readonly token: McpToken;
+  readonly formatDate: (iso: string) => string;
+  readonly onRotate: (token: McpToken) => void;
+  readonly onRevoke: (token: McpToken) => void;
+  readonly onDelete: (token: McpToken) => void;
+}) {
+  const { t } = useTranslation();
+  const { token, formatDate } = props;
+  // The state decides the second date line and which actions make sense:
+  // a revoked token is final (no rotation), an expired or revoked one
+  // has nothing left to switch off (no revocation).
+  const lifecycle =
+    token.revokedAt !== null
+      ? t("account.mcpTokens.revokedOn", { date: formatDate(token.revokedAt) })
+      : token.state === "expired"
+        ? t("account.mcpTokens.expiredOn", {
+            date: formatDate(token.expiresAt),
+          })
+        : t("account.mcpTokens.expiresOn", {
+            date: formatDate(token.expiresAt),
+          });
+  return (
+    <li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 rounded-md border border-border bg-surface px-4 py-2">
+      <span className="flex flex-col">
+        <span className="flex items-baseline gap-2">
+          <span className="text-ink">{token.name}</span>
+          <span className="text-sm text-muted">
+            {t(`account.mcpTokens.scopes.${token.scope}.label`)}
+          </span>
+        </span>
+        <span className="text-sm text-muted tabular-nums">
+          {t("account.mcpTokens.createdOn", {
+            date: formatDate(token.createdAt),
+          })}{" "}
+          · {lifecycle}
+        </span>
+      </span>
+      <span className="flex items-center gap-1">
+        {token.state !== "revoked" && (
+          <button
+            type="button"
+            onClick={() => props.onRotate(token)}
+            className="rounded-md border border-border px-3 py-1 text-sm text-primary transition-colors duration-200 hover:bg-background"
+          >
+            {t("account.mcpTokens.rotate")}
+          </button>
+        )}
+        {token.state === "active" && (
+          <button
+            type="button"
+            onClick={() => props.onRevoke(token)}
+            className="rounded-md border border-border px-3 py-1 text-sm text-radish transition-colors duration-200 hover:bg-background"
+          >
+            {t("account.mcpTokens.revoke")}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => props.onDelete(token)}
+          className="rounded-md border border-border px-3 py-1 text-sm text-radish transition-colors duration-200 hover:bg-background"
+        >
+          {t("account.mcpTokens.delete")}
+        </button>
+      </span>
+    </li>
+  );
+}
+
 /**
  * The secret, once: copy it now — the server keeps only its hash, and
  * the list will never show it again. Dismissed by "Done".
  */
-function RevealedSecret(props: { readonly token: CreatedMcpToken; readonly onDone: () => void }) {
+function RevealedSecret(props: {
+  readonly title: string;
+  readonly token: CreatedMcpToken;
+  readonly onDone: () => void;
+}) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState<"secret" | "endpoint" | null>(null);
   const endpoint = mcpEndpoint();
@@ -182,7 +342,9 @@ function RevealedSecret(props: { readonly token: CreatedMcpToken; readonly onDon
     } catch {
       // No clipboard access (insecure context, permission refused): the
       // value stays selected so the DM can copy it by hand.
-      (document.getElementById(`mcp-${value}`) as HTMLInputElement | null)?.select();
+      (
+        document.getElementById(`mcp-${value}`) as HTMLInputElement | null
+      )?.select();
     }
     setCopied(value);
   }
@@ -191,9 +353,9 @@ function RevealedSecret(props: { readonly token: CreatedMcpToken; readonly onDon
     <div
       role="status"
       aria-live="polite"
-      className="mt-6 flex max-w-2xl flex-col gap-3 rounded-lg border border-border bg-surface p-4"
+      className="mt-6 flex flex-col gap-3 rounded-lg border border-border bg-surface p-4"
     >
-      <p className="text-sm text-ink">{t("account.mcpTokens.revealTitle", { name: props.token.name })}</p>
+      <p className="text-sm text-ink">{props.title}</p>
       <div className="flex flex-col gap-1 text-sm">
         <label htmlFor="mcp-secret" className="font-medium text-ink">
           {t("account.mcpTokens.secretLabel")}
@@ -232,7 +394,9 @@ function RevealedSecret(props: { readonly token: CreatedMcpToken; readonly onDon
           />
         </div>
       </div>
-      <p className="text-sm text-muted">{t("account.mcpTokens.revealNotice")}</p>
+      <p className="text-sm text-muted">
+        {t("account.mcpTokens.revealNotice")}
+      </p>
       <button
         type="button"
         onClick={props.onDone}
@@ -245,7 +409,11 @@ function RevealedSecret(props: { readonly token: CreatedMcpToken; readonly onDon
   );
 }
 
-function CopyButton(props: { readonly copied: boolean; readonly label: string; readonly onCopy: () => void }) {
+function CopyButton(props: {
+  readonly copied: boolean;
+  readonly label: string;
+  readonly onCopy: () => void;
+}) {
   const { t } = useTranslation();
   return (
     <button
@@ -254,8 +422,14 @@ function CopyButton(props: { readonly copied: boolean; readonly label: string; r
       aria-label={props.label}
       className="flex items-center gap-1.5 rounded-md border border-border px-3 py-2 text-sm text-ink transition-colors duration-200 hover:bg-background"
     >
-      {props.copied ? <Check className="size-4 text-primary" aria-hidden /> : <Copy className="size-4" aria-hidden />}
-      {props.copied ? t("account.mcpTokens.copied") : t("account.mcpTokens.copy")}
+      {props.copied ? (
+        <Check className="size-4 text-primary" aria-hidden />
+      ) : (
+        <Copy className="size-4" aria-hidden />
+      )}
+      {props.copied
+        ? t("account.mcpTokens.copied")
+        : t("account.mcpTokens.copy")}
     </button>
   );
 }
@@ -264,5 +438,7 @@ function CopyButton(props: { readonly copied: boolean; readonly label: string; r
  * shown as it came. */
 function messageOf(error: unknown, t: TFunction): string {
   const code = error instanceof ApiError ? error.code : undefined;
-  return code ? t(`errors.${code}`, { defaultValue: String(error) }) : String(error);
+  return code
+    ? t(`errors.${code}`, { defaultValue: String(error) })
+    : String(error);
 }

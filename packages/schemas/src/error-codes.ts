@@ -50,5 +50,6 @@ export const errorCodes = [
   "proposal_justification_invalid",
   "annotation_message_invalid",
   "mcp_token_not_found",
+  "mcp_token_revoked",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];

@@ -257,7 +257,8 @@ export const relationships = pgTable(
  * per harness secret. Only the SHA-256 of the secret is stored — the
  * secret is shown to its owner once, at creation. A single scope LEVEL
  * (cumulative: annotate includes read, propose includes both); revocation
- * is a timestamp, the row stays for the list.
+ * is a timestamp, the row stays for the list. The lifetime is kept on the
+ * row because a rotation restarts it; the expiry is what /mcp enforces.
  */
 export const mcpTokens = pgTable(
   "mcp_tokens",
@@ -269,9 +270,13 @@ export const mcpTokens = pgTable(
     name: text("name").notNull(),
     tokenHash: text("token_hash").notNull().unique(),
     scope: text("scope", { enum: ["read", "annotate", "propose"] }).notNull(),
+    /** The lifetime chosen at creation, in days: what a rotation restarts. */
+    lifetimeDays: integer("lifetime_days").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    /** Creation (or last rotation) plus the lifetime. */
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
   },
   (t) => [index("mcp_tokens_account_idx").on(t.accountId)],

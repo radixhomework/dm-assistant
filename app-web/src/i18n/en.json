@@ -270,7 +270,17 @@
       "createdOn": "Created on {{date}}",
       "revokedOn": "Revoked on {{date}}",
       "revoke": "Revoke",
-      "revokeConfirm": "Revoke the token « {{name}} »? The harness using it stops working immediately."
+      "revokeConfirm": "Revoke the token « {{name}} »? The harness using it stops working immediately.",
+      "lifetime": "Lifetime",
+      "lifetimeUnit": "days",
+      "lifetimeHelp": "The token expires this many days after its creation. Rotating its key restarts the count.",
+      "expiresOn": "Expires on {{date}}",
+      "expiredOn": "Expired on {{date}}",
+      "rotate": "Rotate key",
+      "rotateConfirm": "Rotate the key of « {{name}} »? The previous secret stops working immediately.",
+      "rotateTitle": "The key of « {{name}} » is regenerated.",
+      "delete": "Delete",
+      "deleteConfirm": "Delete the token « {{name}} »? The proposals and annotations it created are kept."
     }
   },
   "admin": {
@@ -817,8 +827,9 @@
     "folder_name_taken": "A folder already carries this name.",
     "folder_name_invalid": "The folder name must have between 1 and 80 characters.",
     "folder_not_found": "This folder does not exist.",
-    "mcp_token_invalid": "The token needs a name and a scope.",
+    "mcp_token_invalid": "The token needs a name, a scope and a lifetime.",
     "mcp_token_not_found": "This token does not exist.",
+    "mcp_token_revoked": "This token is revoked. Create a new one to issue a new secret.",
     "mcp_scope_insufficient": "This token's scope does not allow that action.",
     "proposal_content_invalid": "The proposed change is empty or too large.",
     "proposal_justification_invalid": "The proposal needs a justification.",

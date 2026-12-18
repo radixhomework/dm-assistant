@@ -25,9 +25,23 @@ export function scopeAllows(
   return scopeLevel(tokenScope) >= scopeLevel(required);
 }
 
+/** The lifetime bounds of a token, in days. */
+export const MCP_TOKEN_MIN_LIFETIME_DAYS = 1;
+export const MCP_TOKEN_MAX_LIFETIME_DAYS = 365;
+
+/** What the creation form proposes; the request always carries a value. */
+export const MCP_TOKEN_DEFAULT_LIFETIME_DAYS = 90;
+
+const lifetimeDays = z
+  .number()
+  .int()
+  .min(MCP_TOKEN_MIN_LIFETIME_DAYS)
+  .max(MCP_TOKEN_MAX_LIFETIME_DAYS);
+
 export const createMcpTokenSchema = z.object({
   name: z.string().trim().min(1).max(80),
   scope: mcpTokenScopeSchema,
+  lifetimeDays,
 });
 export type CreateMcpTokenInput = z.infer<typeof createMcpTokenSchema>;
 

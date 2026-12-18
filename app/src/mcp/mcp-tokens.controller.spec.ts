@@ -1,4 +1,5 @@
 import { BadRequestException } from "@nestjs/common";
+import { MCP_TOKEN_MINT_THROTTLE } from "./mcp-tokens.controller.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthedRequest } from "../auth/auth.guard.js";
 import { McpTokensController } from "./mcp-tokens.controller.js";
@@ -23,6 +24,8 @@ describe("McpTokensController", () => {
     list: ReturnType<typeof vi.fn>;
     create: ReturnType<typeof vi.fn>;
     revoke: ReturnType<typeof vi.fn>;
+    rotate: ReturnType<typeof vi.fn>;
+    delete: ReturnType<typeof vi.fn>;
   };
   let controller: McpTokensController;
 
@@ -38,6 +41,8 @@ describe("McpTokensController", () => {
         secret: "dmt_secret",
       })),
       revoke: vi.fn(async () => ({})),
+      rotate: vi.fn(async () => ({ id: "t1", secret: "dmt_new" })),
+      delete: vi.fn(async () => undefined),
     };
     controller = new McpTokensController(service as unknown as McpTokensService);
   });
@@ -46,8 +51,13 @@ describe("McpTokensController", () => {
     const created = await controller.create(request("alice"), {
       name: "claude",
       scope: "read",
+      lifetimeDays: 30,
     });
-    expect(service.create).toHaveBeenCalledWith("alice", { name: "claude", scope: "read" });
+    expect(service.create).toHaveBeenCalledWith("alice", {
+      name: "claude",
+      scope: "read",
+      lifetimeDays: 30,
+    });
     expect(created.secret).toBe("dmt_secret");
   });
 
@@ -63,6 +73,27 @@ describe("McpTokensController", () => {
   it("revokes only through the service, with the session account", async () => {
     await controller.revoke(request("alice"), "t1");
     expect(service.revoke).toHaveBeenCalledWith("alice", "t1");
+  });
+
+  it("rotates through the service, with the session account, and returns the new secret", async () => {
+    const rotated = await controller.rotate(request("alice"), "t1");
+    expect(service.rotate).toHaveBeenCalledWith("alice", "t1");
+    expect(rotated.secret).toBe("dmt_new");
+  });
+
+  it("deletes only through the service, with the session account", async () => {
+    await controller.delete(request("alice"), "t1");
+    expect(service.delete).toHaveBeenCalledWith("alice", "t1");
+  });
+
+  it("rate-limits the two requests that mint a secret", () => {
+    for (const method of [controller.create, controller.rotate]) {
+      const limit = Reflect.getMetadata("THROTTLER:LIMITdefault", method);
+      expect(limit).toBe(MCP_TOKEN_MINT_THROTTLE.default.limit);
+    }
+    // Deleting and revoking mint nothing.
+    expect(Reflect.getMetadata("THROTTLER:LIMITdefault", controller.delete)).toBeUndefined();
+    expect(Reflect.getMetadata("THROTTLER:LIMITdefault", controller.revoke)).toBeUndefined();
   });
 
   it("refuses an invalid creation payload without calling the service", async () => {

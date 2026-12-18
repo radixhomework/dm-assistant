@@ -10,7 +10,7 @@ import { AppModule } from "../app.module.js";
 import { registerBodyParsers } from "../api/body-parsers.js";
 import { SessionStore } from "../auth/session.store.js";
 import { sessions } from "../database/schema.js";
-import { testDb } from "../testing/test-db.js";
+import { TEST_DATABASE_URL, testDb } from "../testing/test-db.js";
 import { hashMcpTokenSecret } from "./mcp-tokens.service.js";
 
 type Answer = { status: number; headers: IncomingHttpHeaders; body: string };
@@ -123,8 +123,8 @@ describe("MCP server (integration)", () => {
     ];
     for (const [scope, secret] of rows) {
       await testDb.execute(
-        sql`INSERT INTO mcp_tokens (account_id, name, token_hash, scope)
-            VALUES (${userId}, ${scope}, ${hashMcpTokenSecret(secret)}, ${scope})`,
+        sql`INSERT INTO mcp_tokens (account_id, name, token_hash, scope, lifetime_days, expires_at)
+            VALUES (${userId}, ${scope}, ${hashMcpTokenSecret(secret)}, ${scope}, 90, now() + interval '90 days')`,
       );
     }
   }
@@ -153,7 +153,7 @@ describe("MCP server (integration)", () => {
       data: { userId, cookie: { httpOnly: true, path: "/", sameSite: "strict" } },
       expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
     });
-    const env: Env = envSchema.parse({ DATABASE_URL: process.env.DATABASE_URL });
+    const env: Env = envSchema.parse({ DATABASE_URL: TEST_DATABASE_URL });
     cookie = `dm.sid=s:${sign(sessionId, env.SESSION_SECRET)}`;
   }
 
@@ -165,7 +165,7 @@ describe("MCP server (integration)", () => {
     `);
     userId = user!.id;
     await seedSession();
-    const env: Env = envSchema.parse({ DATABASE_URL: process.env.DATABASE_URL });
+    const env: Env = envSchema.parse({ DATABASE_URL: TEST_DATABASE_URL });
     app = await NestFactory.create<NestExpressApplication>(AppModule.register(env), {
       logger: false,
       bodyParser: false,
@@ -503,13 +503,13 @@ describe("MCP token endpoints (integration)", () => {
       data: { userId: user!.id, cookie: { httpOnly: true, path: "/", sameSite: "strict" } },
       expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
     });
-    const env: Env = envSchema.parse({ DATABASE_URL: process.env.DATABASE_URL });
+    const env: Env = envSchema.parse({ DATABASE_URL: TEST_DATABASE_URL });
     return { id: user!.id, cookie: `dm.sid=s:${sign(sessionId, env.SESSION_SECRET)}` };
   }
 
   beforeAll(async () => {
     await testDb.execute(sql`TRUNCATE proposals, annotations, mcp_tokens CASCADE`);
-    const env: Env = envSchema.parse({ DATABASE_URL: process.env.DATABASE_URL });
+    const env: Env = envSchema.parse({ DATABASE_URL: TEST_DATABASE_URL });
     app = await NestFactory.create<NestExpressApplication>(AppModule.register(env), {
       logger: false,
       bodyParser: false,
@@ -546,7 +546,7 @@ describe("MCP token endpoints (integration)", () => {
   it("returns the secret at creation only", async () => {
     const created = await send("POST", "/api/account/mcp-tokens", {
       cookie: alice.cookie,
-      body: { name: "claude", scope: "read" },
+      body: { name: "claude", scope: "read", lifetimeDays: 90 },
     });
     expect(created.status).toBe(201);
     const token = created.body as { secret: string; name: string; scope: string; revokedAt: null };
@@ -565,22 +565,9 @@ describe("MCP token endpoints (integration)", () => {
     expect(listed.body).toEqual([]);
   });
 
-  it("revokes an owned token and /mcp refuses it", async () => {
-    const created = (await send("POST", "/api/account/mcp-tokens", {
-      cookie: alice.cookie,
-      body: { name: "claude", scope: "read" },
-    })).body as { id: string; secret: string };
-
-    expect((await send("DELETE", `/api/account/mcp-tokens/${created.id}`, { cookie: bob.cookie })).status).toBe(404);
-
-    const revoked = await send("DELETE", `/api/account/mcp-tokens/${created.id}`, { cookie: alice.cookie });
-    expect(revoked.status).toBe(204);
-    const listed = (await send("GET", "/api/account/mcp-tokens", { cookie: alice.cookie })).body as Array<{
-      revokedAt: string | null;
-    }>;
-    expect(listed[0]?.revokedAt).not.toBeNull();
-
-    const mcp = await new Promise<number>((resolve, reject) => {
+  /** The status /mcp answers to a tools/list carrying `secret`. */
+  function mcpStatus(secret: string): Promise<number> {
+    return new Promise<number>((resolve, reject) => {
       const payload = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
       const req = httpRequest(
         {
@@ -589,8 +576,9 @@ describe("MCP token endpoints (integration)", () => {
           method: "POST",
           path: "/mcp",
           headers: {
-            authorization: `Bearer ${created.secret}`,
+            authorization: `Bearer ${secret}`,
             "content-type": "application/json",
+            accept: "application/json, text/event-stream",
             "content-length": String(Buffer.byteLength(payload)),
           },
         },
@@ -603,7 +591,80 @@ describe("MCP token endpoints (integration)", () => {
       req.write(payload);
       req.end();
     });
-    expect(mcp).toBe(401);
+  }
+
+  async function mint(
+    cookie: string,
+    body: Record<string, unknown> = { name: "claude", scope: "read", lifetimeDays: 30 },
+  ): Promise<{ id: string; secret: string }> {
+    const created = await send("POST", "/api/account/mcp-tokens", { cookie, body });
+    expect(created.status).toBe(201);
+    return created.body as { id: string; secret: string };
+  }
+
+  it("revokes an owned token and /mcp refuses it", async () => {
+    const created = await mint(alice.cookie);
+
+    expect((await send("POST", `/api/account/mcp-tokens/${created.id}/revoke`, { cookie: bob.cookie })).status).toBe(404);
+
+    const revoked = await send("POST", `/api/account/mcp-tokens/${created.id}/revoke`, { cookie: alice.cookie });
+    expect(revoked.status).toBe(204);
+    const listed = (await send("GET", "/api/account/mcp-tokens", { cookie: alice.cookie })).body as Array<{
+      revokedAt: string | null;
+      state: string;
+    }>;
+    expect(listed[0]?.revokedAt).not.toBeNull();
+    expect(listed[0]?.state).toBe("revoked");
+    expect(await mcpStatus(created.secret)).toBe(401);
+  });
+
+  it("rotates a token: the previous secret dies, the new one works, the expiry restarts", async () => {
+    const created = await mint(alice.cookie);
+    expect(await mcpStatus(created.secret)).toBe(200);
+
+    const rotated = await send("POST", `/api/account/mcp-tokens/${created.id}/rotate`, { cookie: alice.cookie });
+    expect(rotated.status).toBe(201);
+    const body = rotated.body as { secret: string; state: string; expiresAt: string };
+    expect(body.secret).toMatch(/^dmt_[A-Za-z0-9_-]{43}$/);
+    expect(body.secret).not.toBe(created.secret);
+    expect(body.state).toBe("active");
+
+    expect(await mcpStatus(created.secret)).toBe(401);
+    expect(await mcpStatus(body.secret)).toBe(200);
+    expect((await send("POST", `/api/account/mcp-tokens/${created.id}/rotate`, { cookie: bob.cookie })).status).toBe(404);
+  });
+
+  it("refuses the rotation of a revoked token", async () => {
+    const created = await mint(alice.cookie);
+    await send("POST", `/api/account/mcp-tokens/${created.id}/revoke`, { cookie: alice.cookie });
+    const refused = await send("POST", `/api/account/mcp-tokens/${created.id}/rotate`, { cookie: alice.cookie });
+    expect(refused.status).toBe(409);
+  });
+
+  it("refuses /mcp for an expired token", async () => {
+    const created = await mint(alice.cookie);
+    await testDb.execute(
+      sql`UPDATE mcp_tokens SET expires_at = now() - interval '1 second' WHERE id = ${created.id}`,
+    );
+    expect(await mcpStatus(created.secret)).toBe(401);
+    expect(
+      ((await send("GET", "/api/account/mcp-tokens", { cookie: alice.cookie })).body as Array<{ state: string }>)[0]?.state,
+    ).toBe("expired");
+
+    // Rotation brings it back.
+    const rotated = await send("POST", `/api/account/mcp-tokens/${created.id}/rotate`, { cookie: alice.cookie });
+    expect(rotated.status).toBe(201);
+    expect(await mcpStatus((rotated.body as { secret: string }).secret)).toBe(200);
+  });
+
+  it("deletes an owned token of any state: gone from the list, refused by /mcp", async () => {
+    const created = await mint(alice.cookie);
+    expect((await send("DELETE", `/api/account/mcp-tokens/${created.id}`, { cookie: bob.cookie })).status).toBe(404);
+
+    expect((await send("DELETE", `/api/account/mcp-tokens/${created.id}`, { cookie: alice.cookie })).status).toBe(204);
+    expect((await send("GET", "/api/account/mcp-tokens", { cookie: alice.cookie })).body).toEqual([]);
+    expect(await mcpStatus(created.secret)).toBe(401);
+    expect((await send("DELETE", `/api/account/mcp-tokens/${created.id}`, { cookie: alice.cookie })).status).toBe(404);
   });
 
   it("refuses an invalid creation payload", async () => {

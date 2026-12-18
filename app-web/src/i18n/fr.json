@@ -270,7 +270,17 @@
       "createdOn": "Créé le {{date}}",
       "revokedOn": "Révoqué le {{date}}",
       "revoke": "Révoquer",
-      "revokeConfirm": "Révoquer le jeton « {{name}} » ? L'assistant qui l'utilise cessera immédiatement de fonctionner."
+      "revokeConfirm": "Révoquer le jeton « {{name}} » ? L'assistant qui l'utilise cessera immédiatement de fonctionner.",
+      "lifetime": "Durée de vie",
+      "lifetimeUnit": "jours",
+      "lifetimeHelp": "Le jeton expire ce nombre de jours après sa création. Le renouvellement de la clé relance le décompte.",
+      "expiresOn": "Expire le {{date}}",
+      "expiredOn": "Expiré le {{date}}",
+      "rotate": "Renouveler la clé",
+      "rotateConfirm": "Renouveler la clé du jeton « {{name}} » ? L'ancien secret cessera immédiatement de fonctionner.",
+      "rotateTitle": "La clé du jeton « {{name}} » est renouvelée.",
+      "delete": "Supprimer",
+      "deleteConfirm": "Supprimer le jeton « {{name}} » ? Les propositions et annotations qu'il a créées sont conservées."
     }
   },
   "admin": {
@@ -817,8 +827,9 @@
     "folder_name_taken": "Un dossier porte déjà ce nom.",
     "folder_name_invalid": "Le nom du dossier doit compter entre 1 et 80 caractères.",
     "folder_not_found": "Ce dossier n'existe pas.",
-    "mcp_token_invalid": "Le jeton a besoin d'un nom et d'un niveau d'accès.",
+    "mcp_token_invalid": "Le jeton a besoin d'un nom, d'un niveau d'accès et d'une durée de vie.",
     "mcp_token_not_found": "Ce jeton n'existe pas.",
+    "mcp_token_revoked": "Ce jeton est révoqué. Créez-en un nouveau pour obtenir un nouveau secret.",
     "mcp_scope_insufficient": "Le niveau de ce jeton ne permet pas cette action.",
     "proposal_content_invalid": "La modification proposée est vide ou trop volumineuse.",
     "proposal_justification_invalid": "La proposition a besoin d'une justification.",

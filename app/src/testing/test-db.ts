@@ -60,8 +60,8 @@ export async function seedMcpCaller(
         VALUES (${accountId}, ${`${username}@instance.local`}, ${username}, 'DM', 'x')`,
   );
   await testDb.execute(
-    sql`INSERT INTO mcp_tokens (id, account_id, name, token_hash, scope)
-        VALUES (${tokenId}, ${accountId}, 'harness', ${`hash-${tokenId}`}, ${scope})`,
+    sql`INSERT INTO mcp_tokens (id, account_id, name, token_hash, scope, lifetime_days, expires_at)
+        VALUES (${tokenId}, ${accountId}, 'harness', ${`hash-${tokenId}`}, ${scope}, 90, now() + interval '90 days')`,
   );
   return { tokenId, accountId, scope };
 }

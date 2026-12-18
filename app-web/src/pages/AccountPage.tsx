@@ -57,66 +57,130 @@ export function AccountPage() {
         {t("account.title")}
       </h1>
 
-      <section className="mt-8">
-        <h2 className="font-display text-2xl font-semibold text-ink">
-          {t("account.profileSection")}
-        </h2>
-        <form onSubmit={onSaveProfile} className="mt-4 flex max-w-md flex-col gap-3">
-          <label className="flex flex-col gap-1 text-sm">
-            {t("account.username")}
-            <input
-              name="username"
-              value={user?.username ?? ""}
-              readOnly
-              className="rounded-md border border-border bg-surface px-3 py-2 text-muted"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            {t("account.email")}
-            <input
-              name="email"
-              type="email"
-              required
-              defaultValue={user?.email ?? ""}
-              className="rounded-md border border-border bg-background px-3 py-2"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            {t("account.displayName")}
-            <input
-              name="displayName"
-              required
-              defaultValue={user?.displayName ?? ""}
-              className="rounded-md border border-border bg-background px-3 py-2"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            {t("account.uiLanguage")}
-            <select
-              name="uiLocale"
-              defaultValue={user?.uiLocale ?? ""}
-              className="rounded-md border border-border bg-background px-3 py-2"
-            >
-              <option value="en">English</option>
-              <option value="fr">Français</option>
-            </select>
-          </label>
-          <button
-            type="submit"
-            className="rounded-md bg-primary px-4 py-2 text-sm text-background hover:bg-accent"
+      {/* Two columns on a wide screen — Profile | Password — then the
+       * tokens, then the attribution (mcp-token-lifecycle design,
+       * decision 7); stacked in that order below lg. */}
+      <div className="mt-8 grid grid-cols-1 gap-10 lg:grid-cols-2 lg:gap-x-16">
+        <section>
+          <h2 className="font-display text-2xl font-semibold text-ink">
+            {t("account.profileSection")}
+          </h2>
+          <form
+            onSubmit={onSaveProfile}
+            className="mt-4 flex max-w-md flex-col gap-3"
           >
-            {t("account.saveProfile")}
-          </button>
-          {profileSaved && <p className="text-sm text-primary">{t("account.saved")}</p>}
-          {profileError && <p className="text-sm text-radish">{profileError}</p>}
-        </form>
-      </section>
+            <label className="flex flex-col gap-1 text-sm">
+              {t("account.username")}
+              <input
+                name="username"
+                value={user?.username ?? ""}
+                readOnly
+                className="rounded-md border border-border bg-surface px-3 py-2 text-muted"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              {t("account.email")}
+              <input
+                name="email"
+                type="email"
+                required
+                defaultValue={user?.email ?? ""}
+                className="rounded-md border border-border bg-background px-3 py-2"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              {t("account.displayName")}
+              <input
+                name="displayName"
+                required
+                defaultValue={user?.displayName ?? ""}
+                className="rounded-md border border-border bg-background px-3 py-2"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              {t("account.uiLanguage")}
+              <select
+                name="uiLocale"
+                defaultValue={user?.uiLocale ?? ""}
+                className="rounded-md border border-border bg-background px-3 py-2"
+              >
+                <option value="en">English</option>
+                <option value="fr">Français</option>
+              </select>
+            </label>
+            <button
+              type="submit"
+              className="rounded-md bg-primary px-4 py-2 text-sm text-background hover:bg-accent"
+            >
+              {t("account.saveProfile")}
+            </button>
+            {profileSaved && (
+              <p className="text-sm text-primary">{t("account.saved")}</p>
+            )}
+            {profileError && (
+              <p className="text-sm text-radish">{profileError}</p>
+            )}
+          </form>
+        </section>
+
+        <section>
+          <h2 className="font-display text-2xl font-semibold text-ink">
+            {t("account.passwordSection")}
+          </h2>
+          <form
+            onSubmit={onChangePassword}
+            className="mt-4 flex max-w-md flex-col gap-3"
+          >
+            <label className="flex flex-col gap-1 text-sm">
+              {t("account.currentPassword")}
+              <input
+                name="currentPassword"
+                type="password"
+                required
+                autoComplete="current-password"
+                className="rounded-md border border-border bg-background px-3 py-2"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              {t("account.newPassword")}
+              <input
+                name="newPassword"
+                type="password"
+                required
+                minLength={12}
+                autoComplete="new-password"
+                className="rounded-md border border-border bg-background px-3 py-2"
+              />
+            </label>
+            <button
+              type="submit"
+              className="rounded-md bg-primary px-4 py-2 text-sm text-background hover:bg-accent"
+            >
+              {t("account.changePassword")}
+            </button>
+            {passwordSaved && (
+              <p className="text-sm text-primary">
+                {t("account.passwordChanged")}
+              </p>
+            )}
+            {passwordError && (
+              <p className="text-sm text-radish">{passwordError}</p>
+            )}
+          </form>
+        </section>
+      </div>
+
+      <div className="mt-10">
+        <McpTokensSection />
+      </div>
 
       <section className="mt-10">
         <h2 className="font-display text-2xl font-semibold text-ink">
           {t("account.attribution")}
         </h2>
-        <p className="mt-2 text-sm text-muted">{t("account.attributionHint")}</p>
+        <p className="mt-2 text-sm text-muted">
+          {t("account.attributionHint")}
+        </p>
         <Link
           to="/attribution"
           className="mt-2 inline-block text-sm text-accent hover:underline"
@@ -124,45 +188,6 @@ export function AccountPage() {
           {t("account.attributionLink")}
         </Link>
       </section>
-
-      <section className="mt-10">
-        <h2 className="font-display text-2xl font-semibold text-ink">
-          {t("account.passwordSection")}
-        </h2>
-        <form onSubmit={onChangePassword} className="mt-4 flex max-w-md flex-col gap-3">
-          <label className="flex flex-col gap-1 text-sm">
-            {t("account.currentPassword")}
-            <input
-              name="currentPassword"
-              type="password"
-              required
-              autoComplete="current-password"
-              className="rounded-md border border-border bg-background px-3 py-2"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            {t("account.newPassword")}
-            <input
-              name="newPassword"
-              type="password"
-              required
-              minLength={12}
-              autoComplete="new-password"
-              className="rounded-md border border-border bg-background px-3 py-2"
-            />
-          </label>
-          <button
-            type="submit"
-            className="rounded-md bg-primary px-4 py-2 text-sm text-background hover:bg-accent"
-          >
-            {t("account.changePassword")}
-          </button>
-          {passwordSaved && <p className="text-sm text-primary">{t("account.passwordChanged")}</p>}
-          {passwordError && <p className="text-sm text-radish">{passwordError}</p>}
-        </form>
-      </section>
-
-      <McpTokensSection />
     </div>
   );
 }

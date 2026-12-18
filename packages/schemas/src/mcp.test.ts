@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   annotationMessageSchema,
   createMcpTokenSchema,
+  MCP_TOKEN_DEFAULT_LIFETIME_DAYS,
   mcpTokenScopeSchema,
   mcpToolInputs,
   PROPOSAL_CONTENT_MAX_BYTES,
@@ -31,11 +32,31 @@ describe("MCP token scope ladder", () => {
 });
 
 describe("createMcpTokenSchema", () => {
-  it("accepts a trimmed name and a scope", () => {
-    expect(createMcpTokenSchema.parse({ name: "  claude ", scope: "read" })).toEqual({
-      name: "claude",
-      scope: "read",
-    });
+  it("accepts a trimmed name, a scope and a lifetime", () => {
+    expect(
+      createMcpTokenSchema.parse({ name: "  claude ", scope: "read", lifetimeDays: 30 }),
+    ).toEqual({ name: "claude", scope: "read", lifetimeDays: 30 });
+  });
+
+  it("bounds the lifetime to 1–365 whole days and requires it", () => {
+    for (const lifetimeDays of [0, -1, 366, 7.5, NaN, "30"]) {
+      expect(
+        createMcpTokenSchema.safeParse({ name: "claude", scope: "read", lifetimeDays }).success,
+      ).toBe(false);
+    }
+    expect(
+      createMcpTokenSchema.safeParse({ name: "claude", scope: "read" }).success,
+    ).toBe(false);
+    for (const lifetimeDays of [1, 365]) {
+      expect(
+        createMcpTokenSchema.safeParse({ name: "claude", scope: "read", lifetimeDays }).success,
+      ).toBe(true);
+    }
+  });
+
+  it("proposes a default lifetime inside the bounds", () => {
+    expect(MCP_TOKEN_DEFAULT_LIFETIME_DAYS).toBeGreaterThanOrEqual(1);
+    expect(MCP_TOKEN_DEFAULT_LIFETIME_DAYS).toBeLessThanOrEqual(365);
   });
 
   it("refuses an empty name, a name over 80 characters and a missing scope", () => {

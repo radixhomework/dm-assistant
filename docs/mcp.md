@@ -6,7 +6,7 @@ DM Assistant exposes an **MCP server** so an AI harness can work on the world's 
 
 1. Open **My account** and go to **MCP tokens**.
 2. Name the token (the harness or device it belongs to) and pick its scope.
-3. **Create token**. The secret is shown **once**: copy it into the harness configuration, then press *I have copied it*. The application keeps only the secret's fingerprint and cannot show it again — a lost secret means a new token.
+3. Pick a **lifetime** in days (1 to 365, 90 by default) and **Create token**. The secret is shown **once**: copy it into the harness configuration, then press *I have copied it*. The application keeps only the secret's fingerprint and cannot show it again — a lost secret means a key rotation.
 4. Point the harness at the server address shown next to the secret: `https://<your-instance>/mcp`.
 
 Harness configuration (Streamable HTTP, Bearer token):
@@ -72,7 +72,13 @@ A failed call is a tool error (`isError: true`) carrying `{ code, message, issue
 
 ## Managing tokens
 
-Every account manages its own tokens from **My account → MCP tokens**: the list (name, scope, created and revoked dates), creation, and **Revoke**. Revocation is immediate — the very next request with that token is refused. A token also stops working as soon as its account is blocked, and is deleted with its account. The proposals and annotations created through it are kept.
+Every account manages its own tokens from **My account → MCP tokens**: the list (name, scope, created date, expiry or revocation date, state), creation, and three actions per token.
+
+- **Revoke** switches a token off without deleting it. It is final for that token: the very next request with its secret is refused, and a revoked token cannot be rotated — create a new one.
+- **Rotate key** replaces the secret. The previous secret stops working immediately, the new one is shown once, and the expiry restarts from the rotation day with the token's lifetime. Rotating an expired token brings it back.
+- **Delete** removes the token, whatever its state. The proposals and annotations created through it are kept, without their token reference.
+
+A token also stops working as soon as its **lifetime has passed** (it is then listed as *expired*), or as soon as its account is blocked; it is deleted with its account. In every case the proposals and annotations it created are kept.
 
 ## Token endpoints
 
@@ -80,13 +86,18 @@ These back the account page; a harness never needs them. All require the session
 
 | Method | Path | Role |
 |---|---|---|
-| `GET` | `/api/account/mcp-tokens` | The account's tokens — never a secret or a hash. |
-| `POST` | `/api/account/mcp-tokens` | Create: `{ "name": "claude", "scope": "read" }`. The only response that carries the `secret`. |
-| `DELETE` | `/api/account/mcp-tokens/:id` | Revoke. A token of another account answers `mcp_token_not_found`. |
+| `GET` | `/api/account/mcp-tokens` | The account's tokens — name, scope, lifetime, created and expiry dates, state (`active`, `expired`, `revoked`); never a secret or a hash. |
+| `POST` | `/api/account/mcp-tokens` | Create: `{ "name": "claude", "scope": "read", "lifetimeDays": 90 }`. The response carries the `secret`. |
+| `POST` | `/api/account/mcp-tokens/:id/rotate` | Replace the secret; the response carries the new `secret`. Refused (`mcp_token_revoked`) on a revoked token. |
+| `POST` | `/api/account/mcp-tokens/:id/revoke` | Switch the token off and keep it. |
+| `DELETE` | `/api/account/mcp-tokens/:id` | Delete the token. |
+
+Creation and rotation mint a secret and are rate-limited (10 per minute per account). A token of another account answers `mcp_token_not_found` for every action.
 
 ## For the operator
 
 - **Reverse proxy**: the MCP server reacts badly to proxy buffering — disable response buffering on `/mcp` (ARCHITECTURE §9). TLS termination, as everywhere else.
 - **Client address**: the rate limiter keys on the client address. Behind the reverse proxy, set `TRUST_PROXY_HOPS=1` in `.env` (the number of proxy hops in front of the application) — otherwise every request shares the proxy's address and `/mcp`'s limit becomes one global budget.
+- **Session secrets**: a deployment sets `SESSION_SECRET` (16+ characters, its own) and `COOKIE_SECURE` (`true` behind TLS) in `.env`. The deployment compose has no default for them: unset, the application refuses to start and names the variable. The local stack keeps development defaults.
 - **Rate limits**: `/mcp` accepts 120 requests per minute per client address (`MCP_THROTTLE` in `app/src/mcp/mcp.controller.ts`); token creation 10 per minute per account. Past the limit the answer is `429 Too Many Requests`.
-- **Database**: the `mcp_tokens`, `proposals` and `annotations` tables come with migration `0015_mcp.sql` — run the migration step of a deployment (`npm run db:migrate -w app`, see README) before the updated image serves requests. The migration only adds tables; rolling back the image leaves them empty and harmless.
+- **Database**: the `mcp_tokens`, `proposals` and `annotations` tables come with migration `0015_mcp.sql`, and the token lifetime (`lifetime_days`, `expires_at`) with `0016_token_lifecycle.sql` — run the migration step of a deployment (`npm run db:migrate -w app`, see README) before the updated image serves requests. Both only add; the second gives the tokens that already exist the default lifetime (90 days) counted from their creation.

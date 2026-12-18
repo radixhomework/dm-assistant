@@ -63,13 +63,15 @@ describe("0015_mcp migration", () => {
   ): Promise<string> {
     const id = crypto.randomUUID();
     await testDb.execute(
-      sql`INSERT INTO mcp_tokens (id, account_id, name, token_hash, scope)
-          VALUES (${id}, ${accountId}, 'harness', ${hash}, 'read')`,
+      sql`INSERT INTO mcp_tokens (id, account_id, name, token_hash, scope, lifetime_days, expires_at)
+          VALUES (${id}, ${accountId}, 'harness', ${hash}, 'read', 90, now() + interval '90 days')`,
     );
     return id;
   }
 
   it("creates the three tables with their columns", async () => {
+    // lifetime_days and expires_at arrive with 0016 (ALTER TABLE ADD
+    // COLUMN: at the end, in ordinal order).
     expect(await columns("mcp_tokens")).toEqual([
       "id",
       "account_id",
@@ -78,6 +80,8 @@ describe("0015_mcp migration", () => {
       "scope",
       "created_at",
       "revoked_at",
+      "lifetime_days",
+      "expires_at",
     ]);
     expect(await columns("proposals")).toEqual([
       "id",
@@ -112,8 +116,8 @@ describe("0015_mcp migration", () => {
     const accountId = await insertUser();
     await expect(
       testDb.execute(
-        sql`INSERT INTO mcp_tokens (account_id, name, token_hash, scope)
-            VALUES (${accountId}, 'harness', ${crypto.randomUUID()}, 'admin')`,
+        sql`INSERT INTO mcp_tokens (account_id, name, token_hash, scope, lifetime_days, expires_at)
+            VALUES (${accountId}, 'harness', ${crypto.randomUUID()}, 'admin', 90, now() + interval '90 days')`,
       ),
     ).rejects.toThrow();
 
@@ -208,3 +212,80 @@ describe("0015_mcp migration", () => {
     expect(await deleteRule("annotations_created_by_users_id_fk")).toBe("SET NULL");
   });
 });
+
+/**
+ * The lifetime columns of mcp-token-lifecycle: both NOT NULL, so a
+ * token can never be stored without an expiry, and the backfill gives
+ * a pre-existing token the default lifetime counted from its creation.
+ */
+describe("0016_token_lifecycle migration", () => {
+  beforeEach(resetTables);
+
+  async function notNull(table: string, column: string): Promise<boolean> {
+    const rows = await testDb.execute<{ is_nullable: string }>(
+      sql`SELECT is_nullable FROM information_schema.columns
+          WHERE table_name = ${table} AND column_name = ${column}`,
+    );
+    return rows[0]?.is_nullable === "NO";
+  }
+
+  it("makes the lifetime and the expiry mandatory", async () => {
+    expect(await notNull("mcp_tokens", "lifetime_days")).toBe(true);
+    expect(await notNull("mcp_tokens", "expires_at")).toBe(true);
+
+    const accountId = crypto.randomUUID();
+    await testDb.execute(
+      sql`INSERT INTO users (id, email, username, display_name, password_hash)
+          VALUES (${accountId}, ${`${accountId}@instance.local`}, ${accountId}, 'DM', 'x')`,
+    );
+    await expect(
+      testDb.execute(
+        sql`INSERT INTO mcp_tokens (account_id, name, token_hash, scope)
+            VALUES (${accountId}, 'harness', ${crypto.randomUUID()}, 'read')`,
+      ),
+    ).rejects.toThrow();
+  });
+
+  it("gives an existing token the default lifetime from its creation", async () => {
+    // The backfill is a one-off statement of the migration file: this
+    // pins what it does, by replaying it over a row written as 0015
+    // would have (no lifetime columns), in a transaction that is rolled
+    // back so the table keeps its NOT NULL constraints.
+    await testDb.transaction(async (tx) => {
+      // The table as 0016 found it: nothing mandatory yet.
+      await tx.execute(sql`ALTER TABLE mcp_tokens ALTER COLUMN lifetime_days DROP NOT NULL`);
+      await tx.execute(sql`ALTER TABLE mcp_tokens ALTER COLUMN expires_at DROP NOT NULL`);
+      const accountId = crypto.randomUUID();
+      await tx.execute(
+        sql`INSERT INTO users (id, email, username, display_name, password_hash)
+            VALUES (${accountId}, ${`${accountId}@instance.local`}, ${accountId}, 'DM', 'x')`,
+      );
+      const id = crypto.randomUUID();
+      await tx.execute(
+        sql`INSERT INTO mcp_tokens (id, account_id, name, token_hash, scope, created_at, lifetime_days, expires_at)
+            VALUES (${id}, ${accountId}, 'legacy', ${crypto.randomUUID()}, 'read',
+                    now() - interval '10 days', NULL, NULL)`,
+      );
+      await tx.execute(sql`
+        UPDATE "mcp_tokens"
+        SET "lifetime_days" = 90,
+            "expires_at" = "created_at" + interval '90 days'
+        WHERE "lifetime_days" IS NULL OR "expires_at" IS NULL
+      `);
+      const [row] = await tx.execute<{ lifetime_days: number; days_left: number }>(
+        sql`SELECT lifetime_days, extract(day from expires_at - now())::int AS days_left
+            FROM mcp_tokens WHERE id = ${id}`,
+      );
+      expect(row?.lifetime_days).toBe(90);
+      // Created 10 days ago with a 90-day lifetime: 80 days remain
+      // (the comparison below the minute's drift).
+      expect(row?.days_left).toBeGreaterThanOrEqual(79);
+      expect(row?.days_left).toBeLessThanOrEqual(80);
+      // Rolling back undoes the dropped constraints and the row.
+      throw new Rollback();
+    }).catch(() => undefined);
+    expect(await notNull("mcp_tokens", "lifetime_days")).toBe(true);
+  });
+});
+
+class Rollback extends Error {}
