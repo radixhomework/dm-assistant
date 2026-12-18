@@ -46,9 +46,10 @@ describe("UsersController", () => {
   });
 
   it("maps the status patch", async () => {
-    await controller.setStatus("u1", { status: "blocked" });
-    expect(service.setStatus).toHaveBeenCalledWith("u1", "blocked");
-    await controller.setStatus("u1", { status: "anything" });
-    expect(service.setStatus).toHaveBeenLastCalledWith("u1", "active");
+    const acting = { user: { id: "admin-1" } } as never;
+    await controller.setStatus("u1", { status: "blocked" }, acting);
+    expect(service.setStatus).toHaveBeenCalledWith("u1", "blocked", "admin-1");
+    await controller.setStatus("u1", { status: "anything" }, acting);
+    expect(service.setStatus).toHaveBeenLastCalledWith("u1", "active", "admin-1");
   });
 });

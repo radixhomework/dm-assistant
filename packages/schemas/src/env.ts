@@ -15,6 +15,12 @@ export const envSchema = z.object({
     .min(1)
     .default("postgres://dm:dm@localhost:5432/dm_assistant"),
   UI_LOCALE: z.enum(locales).default("en"),
+  /**
+   * Session cookie signing secret. Unset (development outside Compose),
+   * the development secret applies; SET BUT EMPTY — what the deployment
+   * compose passes when the environment forgets it — startup fails: a
+   * deployment must choose its own (docs/mcp.md).
+   */
   SESSION_SECRET: z.string().min(16).default("dev-only-session-secret"),
   COOKIE_SECURE: z.enum(["true", "false"]).default("false"),
   /**

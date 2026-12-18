@@ -295,6 +295,7 @@
     "deleteUserConfirm": "Delete this user? This cannot be undone.",
     "userHasCampaigns": "This user still has campaigns — deletion refused.",
     "selfDelete": "You cannot delete your own account.",
+    "selfBlock": "You cannot block your own account.",
     "passwordReset": "Password updated.",
     "save": "Save",
     "saved": "Saved.",

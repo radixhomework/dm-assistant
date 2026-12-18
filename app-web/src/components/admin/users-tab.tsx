@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Field, inputClass } from "../form.js";
 import { formString } from "../../forms.js";
 import { useState } from "react";
@@ -14,6 +14,7 @@ import type { SafeUserLike } from "../../types.js";
  */
 export function UsersTab() {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [resetFor, setResetFor] = useState<string | null>(null);
@@ -88,9 +89,15 @@ export function UsersTab() {
       });
       await users.refetch();
     } catch (statusError) {
-      setError(String(statusError));
+      const message = statusError instanceof Error ? statusError.message : String(statusError);
+      if (message.includes("block your own account")) setError(t("admin.selfBlock"));
+      else setError(message);
     }
   }
+
+  // The administrator's own row offers no block action: the server
+  // refuses it, and the refusal would lock them out of the panel.
+  const ownId = queryClient.getQueryData<{ id: string } | null>(["me"])?.id ?? null;
 
   return (
     <section>
@@ -150,15 +157,7 @@ export function UsersTab() {
               </span>
             </span>
             <span className="flex items-center gap-1">
-              {account.status === "active" ? (
-                <button
-                  type="button"
-                  onClick={() => void onSetStatus(account.id, "blocked")}
-                  className="rounded-md border border-border px-3 py-1 text-sm text-radish hover:bg-background"
-                >
-                  {t("admin.block")}
-                </button>
-              ) : (
+              {account.status === "blocked" ? (
                 <button
                   type="button"
                   onClick={() => void onSetStatus(account.id, "active")}
@@ -166,7 +165,15 @@ export function UsersTab() {
                 >
                   {t("admin.unblock")}
                 </button>
-              )}
+              ) : account.id !== ownId ? (
+                <button
+                  type="button"
+                  onClick={() => void onSetStatus(account.id, "blocked")}
+                  className="rounded-md border border-border px-3 py-1 text-sm text-radish hover:bg-background"
+                >
+                  {t("admin.block")}
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => { setResetFor(resetFor === account.id ? null : account.id); setResetSaved(false); }}

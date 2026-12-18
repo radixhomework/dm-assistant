@@ -96,10 +96,21 @@ export class UsersService {
     return rows.map((row) => safeUserOf(row));
   }
 
+  /**
+   * An administrator cannot block their own account: the session guard
+   * would refuse them next, leaving an instance with a single
+   * administrator without anyone able to create accounts or edit the
+   * settings — the database would be the only way back. Unblocking
+   * oneself stays possible.
+   */
   async setStatus(
     id: string,
     status: "active" | "blocked",
+    actingUserId: string,
   ): Promise<SafeUser | null> {
+    if (status === "blocked" && id === actingUserId) {
+      throw new ConflictException("You cannot block your own account");
+    }
     const [row] = await this.db
       .update(users)
       .set({ status })

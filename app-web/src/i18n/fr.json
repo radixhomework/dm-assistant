@@ -295,6 +295,7 @@
     "deleteUserConfirm": "Supprimer cet utilisateur ? Action irréversible.",
     "userHasCampaigns": "Cet utilisateur a encore des campagnes — suppression refusée.",
     "selfDelete": "Vous ne pouvez pas supprimer votre propre compte.",
+    "selfBlock": "Vous ne pouvez pas bloquer votre propre compte.",
     "passwordReset": "Mot de passe mis à jour.",
     "save": "Enregistrer",
     "saved": "Enregistré.",

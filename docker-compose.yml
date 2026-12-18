@@ -23,6 +23,13 @@ services:
       # Client address for the rate limiter: 1 behind the reverse proxy
       # of a deployment (docs/mcp.md); unset reads as "no proxy".
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS}
+      # Session cookies are signed with SESSION_SECRET and, behind TLS,
+      # marked Secure. Passed as they come: unset, Compose hands the
+      # application an empty value and it refuses to start on it — a
+      # deployment cannot run on the development secret written in the
+      # repository. The local override provides the development values.
+      SESSION_SECRET: ${SESSION_SECRET}
+      COOKIE_SECURE: ${COOKIE_SECURE}
     ports:
       - "${APP_PORT}:3000"
     depends_on:
