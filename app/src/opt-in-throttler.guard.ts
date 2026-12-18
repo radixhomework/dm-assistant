@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import type { ExecutionContext } from "@nestjs/common";
+import type { Request } from "express";
 import { Reflector } from "@nestjs/core";
 import {
   InjectThrottlerOptions,
@@ -30,6 +31,11 @@ const SKIP_KEY = `THROTTLER:SKIP${THROTTLER_NAME}`;
  * keystroke, a shared address behind a proxy), so the bare routes are
  * skipped. Login, first-startup, the upload, token minting and `/mcp`
  * carry the decorator.
+ *
+ * What a limited request is counted against: an authenticated request
+ * by its account, an anonymous one by its client address. The session
+ * is read here — not `req.user`, which the session guard may not have
+ * written yet — so the key does not depend on the guards' order.
  */
 @Injectable()
 export class OptInThrottlerGuard extends ThrottlerGuard {
@@ -39,6 +45,13 @@ export class OptInThrottlerGuard extends ThrottlerGuard {
     reflector: Reflector,
   ) {
     super(options, storage, reflector);
+  }
+
+  protected override getTracker(req: Request): Promise<string> {
+    const userId: unknown = req.session?.userId;
+    return Promise.resolve(
+      typeof userId === "string" ? `account:${userId}` : (req.ip ?? req.socket.remoteAddress ?? ""),
+    );
   }
 
   protected override async shouldSkip(context: ExecutionContext): Promise<boolean> {

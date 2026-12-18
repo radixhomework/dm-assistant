@@ -1,4 +1,4 @@
-import { BadRequestException } from "@nestjs/common";
+import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { MCP_TOKEN_MINT_THROTTLE } from "./mcp-tokens.controller.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthedRequest } from "../auth/auth.guard.js";
@@ -61,6 +61,30 @@ describe("McpTokensController", () => {
     expect(created.secret).toBe("dmt_secret");
   });
 
+  it("answers not found to a malformed id, without asking the service", async () => {
+    // A string that is not a UUID would otherwise reach the UUID-column
+    // comparison and come back as a database error.
+    for (const action of [
+      () => controller.revoke(request("alice"), "not-a-uuid"),
+      () => controller.rotate(request("alice"), "not-a-uuid"),
+      () => controller.delete(request("alice"), "not-a-uuid"),
+    ]) {
+      let error: unknown;
+      try {
+        await action();
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(NotFoundException);
+      expect((error as NotFoundException).getResponse()).toMatchObject({
+        code: "mcp_token_not_found",
+      });
+    }
+    expect(service.revoke).not.toHaveBeenCalled();
+    expect(service.rotate).not.toHaveBeenCalled();
+    expect(service.delete).not.toHaveBeenCalled();
+  });
+
   it("lists without any secret", async () => {
     service.list.mockResolvedValue([
       { id: "t1", name: "claude", scope: "read", createdAt: new Date(), revokedAt: null },
@@ -71,19 +95,19 @@ describe("McpTokensController", () => {
   });
 
   it("revokes only through the service, with the session account", async () => {
-    await controller.revoke(request("alice"), "t1");
-    expect(service.revoke).toHaveBeenCalledWith("alice", "t1");
+    await controller.revoke(request("alice"), "6f1c0d1e-0000-4000-8000-000000000001");
+    expect(service.revoke).toHaveBeenCalledWith("alice", "6f1c0d1e-0000-4000-8000-000000000001");
   });
 
   it("rotates through the service, with the session account, and returns the new secret", async () => {
-    const rotated = await controller.rotate(request("alice"), "t1");
-    expect(service.rotate).toHaveBeenCalledWith("alice", "t1");
+    const rotated = await controller.rotate(request("alice"), "6f1c0d1e-0000-4000-8000-000000000001");
+    expect(service.rotate).toHaveBeenCalledWith("alice", "6f1c0d1e-0000-4000-8000-000000000001");
     expect(rotated.secret).toBe("dmt_new");
   });
 
   it("deletes only through the service, with the session account", async () => {
-    await controller.delete(request("alice"), "t1");
-    expect(service.delete).toHaveBeenCalledWith("alice", "t1");
+    await controller.delete(request("alice"), "6f1c0d1e-0000-4000-8000-000000000001");
+    expect(service.delete).toHaveBeenCalledWith("alice", "6f1c0d1e-0000-4000-8000-000000000001");
   });
 
   it("rate-limits the two requests that mint a secret", () => {

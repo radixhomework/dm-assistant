@@ -158,7 +158,9 @@ describe("MCP server (integration)", () => {
   }
 
   beforeAll(async () => {
-    await testDb.execute(sql`TRUNCATE proposals, annotations, mcp_tokens CASCADE`);
+    // users too: the fixed `dm` account is inserted here, so a rerun on
+    // a kept database must not meet the one of the previous run.
+    await testDb.execute(sql`TRUNCATE proposals, annotations, mcp_tokens, users CASCADE`);
     const [user] = await testDb.execute<{ id: string }>(sql`
       INSERT INTO users (email, display_name, password_hash, role, username)
       VALUES ('dm@example.com', 'DM', 'x', 'dm', 'dm') RETURNING id
@@ -210,6 +212,12 @@ describe("MCP server (integration)", () => {
   it("refuses an unknown token", async () => {
     await seedTokens();
     expect((await rpc("dmt_unknown", "tools/list")).status).toBe(401);
+  });
+
+  it("reads the Bearer scheme whatever its case", async () => {
+    await seedTokens();
+    expect((await rpc(undefined, "tools/list", {}, `bearer ${READ}`)).status).toBe(200);
+    expect((await rpc(undefined, "tools/list", {}, `BEARER ${READ}`)).status).toBe(200);
   });
 
   it("refuses a revoked token from the next request on", async () => {
@@ -671,6 +679,20 @@ describe("MCP token endpoints (integration)", () => {
     expect((await send("DELETE", `/api/account/mcp-tokens/${created.id}`, { cookie: alice.cookie })).status).toBe(404);
   });
 
+  it("answers not found to a malformed token id, on every token route", async () => {
+    // A string that is not a UUID never reaches the UUID-column
+    // comparison, which the database would refuse.
+    for (const [method, path] of [
+      ["POST", "/api/account/mcp-tokens/not-a-uuid/revoke"],
+      ["POST", "/api/account/mcp-tokens/not-a-uuid/rotate"],
+      ["DELETE", "/api/account/mcp-tokens/not-a-uuid"],
+    ]) {
+      const answer = await send(method, path, { cookie: alice.cookie });
+      expect(answer.status).toBe(404);
+      expect(answer.body).toMatchObject({ code: "mcp_token_not_found" });
+    }
+  });
+
   it("refuses an invalid creation payload", async () => {
     const refused = await send("POST", "/api/account/mcp-tokens", {
       cookie: alice.cookie,
@@ -678,5 +700,24 @@ describe("MCP token endpoints (integration)", () => {
     });
     expect(refused.status).toBe(400);
     expect(refused.body).toMatchObject({ code: "mcp_token_invalid" });
+  });
+
+  it("limits minting per account: an account behind the same address keeps its own budget", async () => {
+    // Last on purpose: a dedicated account spends the mint budget.
+    const carol = await seedAccount("carol");
+    const create = (cookie: string) =>
+      send("POST", "/api/account/mcp-tokens", {
+        cookie,
+        body: { name: "many", scope: "read", lifetimeDays: 1 },
+      });
+    const statuses = [];
+    for (let i = 0; i < MCP_TOKEN_MINT_THROTTLE.default.limit; i++) {
+      statuses.push((await create(carol.cookie)).status);
+    }
+    expect(statuses).toEqual(statuses.map(() => 201));
+    // Past the limit, the same account is answered 429…
+    expect((await create(carol.cookie)).status).toBe(429);
+    // … from the same address as another account, which mints freely.
+    expect((await create(bob.cookie)).status).toBe(201);
   });
 });

@@ -37,9 +37,19 @@ The secret of a token SHALL be returned by the creation request only, and SHALL 
 ### Requirement: Token creation is rate-limited
 Token creation SHALL be rate-limited per account, like the other sensitive operations.
 
+The limit is counted per account, whatever the address the requests come from. An id on a token route that is not a UUID SHALL be answered like a token of another account: not found.
+
 #### Scenario: Limit exceeded
 - **WHEN** an account sends more creation requests than the limit allows within the window
 - **THEN** the excess requests receive a "too many requests" response
+
+#### Scenario: Two accounts behind one address
+- **WHEN** an account has spent the creation limit and another account, reaching the application from the same address, creates a token
+- **THEN** the second account's request is accepted
+
+#### Scenario: Malformed id
+- **WHEN** an account sends a token action for an id that is not a UUID
+- **THEN** the answer is "not found" (`mcp_token_not_found`), never a server error
 
 ### Requirement: Token management on the account page
 The account page SHALL offer a token section: the list of the account's tokens (name, scope, creation and revocation state), a creation form (name and scope) and a revoke action per active token. After a creation, the page SHALL display the secret once with a copy control and the MCP endpoint URL, and state that it will not be shown again. All labels SHALL exist in both UI languages. An account with no token SHALL see an explicit empty state.
