@@ -16,7 +16,7 @@ import {
   type PlayStatus,
   type UpdateEntityInput,
 } from "@dm/schemas";
-import { parseAssetReferences } from "../assets/asset-references.js";
+import { ASSET_REFERENCE_MESSAGE, parseAssetReferences } from "../assets/asset-references.js";
 import type { Db } from "../database/database.module.js";
 import { DB } from "../database/database.module.js";
 import { isUniqueViolation } from "../database/unique-violation.js";
@@ -599,7 +599,6 @@ export function parseMentionSlugs(text: string): string[] {
  * unaffected — an external image is referenced by a link, never
  * embedded.
  */
-const ASSET_REFERENCE_MESSAGE = "an asset reference is the path /api/assets/<uuid>";
 
 export function validateFields(
   type: string,

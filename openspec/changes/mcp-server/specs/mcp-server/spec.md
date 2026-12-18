@@ -53,7 +53,19 @@ The MCP server SHALL expose exactly these five read tools, each returning the sa
 - `list_tags()` — the tag inventory: each distinct tag with the number of records carrying it, alphabetically.
 - `list_missing()` — the `[TO BE SPECIFIED]` inventory: each record carrying markers, with the field keys and notes of its markers.
 
-A request whose arguments do not satisfy the tool's input schema SHALL be reported as a tool error and SHALL NOT run the query.
+A request whose arguments do not satisfy the tool's input schema SHALL be reported as a tool error carrying the documented payload (`{ code, message }`, code `mcp_arguments_invalid`, the message naming the offending arguments) and SHALL NOT run the query. The `Bearer` scheme of the `Authorization` header SHALL be read whatever its case; the secret SHALL be read as written.
+
+#### Scenario: Arguments refused by the schema
+- **WHEN** a client calls `search_records` with an empty `query`
+- **THEN** the answer is a tool error whose text is the JSON `{ code: "mcp_arguments_invalid", message }`, and the search does not run
+
+#### Scenario: External image in a proposed field
+- **WHEN** `propose_modification` sets a prose field to an image whose destination is not an asset of the instance, whatever else the record holds
+- **THEN** the call is a tool error `fields_invalid` naming the field, and no proposal is stored
+
+#### Scenario: Lowercase scheme
+- **WHEN** a client sends `Authorization: bearer <secret>` with a valid secret
+- **THEN** the request is authenticated like one with `Bearer`
 
 #### Scenario: Search through MCP
 - **WHEN** `search_records` is called with a query matching records

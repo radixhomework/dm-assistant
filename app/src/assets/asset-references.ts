@@ -113,6 +113,9 @@ function imageDestinations(prose: string): string[] {
   return destinations;
 }
 
+/** The refusal an image destination that is not an asset of the instance gets. */
+export const ASSET_REFERENCE_MESSAGE = "an asset reference is the path /api/assets/<uuid>";
+
 /**
  * The asset references of a record's fields (assets change, decision
  * 1): the values of asset-typed fields plus the image destinations of

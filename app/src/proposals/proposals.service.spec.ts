@@ -155,6 +155,33 @@ describe("ProposalsService (database)", () => {
     ).resolves.toMatchObject({ status: "proposed" });
   });
 
+  it("refuses an external image in a touched field, whatever else the record holds", async () => {
+    // The stored record violates its template on an untouched key: the
+    // template check stops there, and must not hide the image check.
+    const external = "![x](https://example.com/x.png)";
+    await testDb.execute(
+      sql`UPDATE entities SET fields = fields || '{"legacy_key": "x"}' WHERE slug = 'waterdeep'`,
+    );
+    const onLegacyRecord = service.create(
+      { slug: "waterdeep", content: { fields: { public_description: external } }, justification: "why" },
+      propose,
+    );
+    await expect(onLegacyRecord).rejects.toBeInstanceOf(BadRequestException);
+
+    // The paired case: the same proposal on a clean record.
+    await testDb.execute(
+      sql`UPDATE entities SET fields = fields - 'legacy_key' WHERE slug = 'waterdeep'`,
+    );
+    const onCleanRecord = service.create(
+      { slug: "waterdeep", content: { fields: { public_description: external } }, justification: "why" },
+      propose,
+    );
+    await expect(onCleanRecord).rejects.toMatchObject({
+      response: { code: "fields_invalid", issues: [{ path: "public_description" }] },
+    });
+    expect((await testDb.execute(sql`SELECT id FROM proposals`)).length).toBe(0);
+  });
+
   it("refuses an empty content and an absent justification", async () => {
     await expect(
       service.create({ slug: "waterdeep", content: {}, justification: "why" }, propose),

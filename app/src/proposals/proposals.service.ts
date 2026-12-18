@@ -13,6 +13,7 @@ import {
 import { DB, type Db } from "../database/database.module.js";
 import { proposals } from "../database/schema.js";
 import { EntitiesService, validateFields } from "../entities/entities.service.js";
+import { ASSET_REFERENCE_MESSAGE, parseAssetReferences } from "../assets/asset-references.js";
 import type { McpCaller } from "../mcp/mcp-tokens.service.js";
 
 export type ProposalView = {
@@ -93,6 +94,24 @@ export class ProposalsService {
     // The same read-only refusal the application opposes to editing an
     // imported record (srd-catalog-import).
     await this.entities.assertSourceEditable(record, content);
+
+    // The image destinations of the proposed fields, checked on their
+    // own: the template validation below stops at the first violation of
+    // the MERGED record — one the proposal does not touch must not hide
+    // an external image it introduces.
+    if (content.fields !== undefined) {
+      const { foreign } = parseAssetReferences(content.fields);
+      if (foreign.length > 0) {
+        throw new BadRequestException({
+          code: "fields_invalid",
+          message: "fields_invalid",
+          issues: foreign.map(({ key }) => ({
+            path: key,
+            message: ASSET_REFERENCE_MESSAGE,
+          })),
+        });
+      }
+    }
 
     // Validated MERGED over the record as it stands: a created proposal
     // is applicable when the DM sees it (the review re-validates at
