@@ -830,6 +830,7 @@
     "mcp_token_invalid": "Le jeton a besoin d'un nom, d'un niveau d'accès et d'une durée de vie.",
     "mcp_token_not_found": "Ce jeton n'existe pas.",
     "mcp_token_revoked": "Ce jeton est révoqué. Créez-en un nouveau pour obtenir un nouveau secret.",
+    "mcp_arguments_invalid": "Ces arguments ne correspondent pas à l’outil.",
     "mcp_scope_insufficient": "Le niveau de ce jeton ne permet pas cette action.",
     "proposal_content_invalid": "La modification proposée est vide ou trop volumineuse.",
     "proposal_justification_invalid": "La proposition a besoin d'une justification.",

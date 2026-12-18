@@ -11,6 +11,7 @@ import { registerBodyParsers } from "../api/body-parsers.js";
 import { SessionStore } from "../auth/session.store.js";
 import { sessions } from "../database/schema.js";
 import { TEST_DATABASE_URL, testDb } from "../testing/test-db.js";
+import { MCP_TOKEN_MINT_THROTTLE } from "./mcp-tokens.controller.js";
 import { hashMcpTokenSecret } from "./mcp-tokens.service.js";
 
 type Answer = { status: number; headers: IncomingHttpHeaders; body: string };
@@ -354,8 +355,13 @@ describe("MCP server (integration)", () => {
     // naming the invalid arguments, and no result data.
     expect(invalid.result.isError).toBe(true);
     const text = (invalid.result.content as Array<{ text: string }>)[0]!.text;
-    expect(text).toContain("-32602");
-    expect(text).toContain("query");
+    // The refusal carries the documented payload, readable as JSON by
+    // the harness like any other tool error.
+    expect(invalid.result.isError).toBe(true);
+    expect(JSON.parse(text)).toMatchObject({
+      code: "mcp_arguments_invalid",
+      message: expect.stringContaining("query"),
+    });
     expect(invalid.result.structuredContent).toBeUndefined();
   });
 

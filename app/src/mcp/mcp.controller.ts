@@ -28,9 +28,12 @@ export const MCP_THROTTLE = { default: { limit: 120, ttl: 60_000 } };
 
 export const MCP_PATH = "/mcp";
 
-/** The `Authorization: Bearer <secret>` of an MCP request, or null. */
+/**
+ * The `Authorization: Bearer <secret>` of an MCP request, or null. The
+ * scheme is case-insensitive (RFC 9110 §11.4); the secret is not.
+ */
 export function bearerOf(authorization: string | undefined): string | null {
-  const match = /^Bearer (\S+)$/.exec(authorization ?? "");
+  const match = /^Bearer (\S+)$/i.exec(authorization ?? "");
   return match ? match[1] : null;
 }
 
@@ -85,34 +88,29 @@ export class McpController {
       sessionIdGenerator: undefined, // stateless — ARCHITECTURE.md §2
       enableJsonResponse: true,
     });
-
-    for (const tool of buildMcpTools(this.toolDeps())) {
-      server.registerTool(
-        tool.name,
-        {
-          title: tool.title,
-          description: tool.description,
-          inputSchema: mcpToolInputs[tool.name].shape,
-          annotations: { readOnlyHint: tool.readOnly },
-        },
-        async (args: Record<string, unknown>) => {
-          // First lock: the adapter checks the scope before anything runs.
-          if (!scopeAllows(caller.scope, tool.scope)) {
-            return toolErrorResult({
-              code: "mcp_scope_insufficient",
-              message: `The token's '${caller.scope}' scope does not allow '${tool.name}' (needs '${tool.scope}').`,
-            });
-          }
-          try {
-            const result = await tool.run(args, caller, this.toolDeps());
-            return textResult(result);
-          } catch (error) {
-            this.logger.debug(`MCP tool ${tool.name} failed: ${String(error)}`);
-            return toolErrorResult(toolErrorOf(error));
-          }
-        },
+    const tools = buildMcpTools(this.toolDeps());
+    for (const tool of tools) {
+      // Registered for the list and the advertised input schema; the
+      // calls are answered by the handler below.
+      server.registerTool(tool.name, toolConfigOf(tool), (args: Record<string, unknown>) =>
+        this.runTool(tool, args, caller),
       );
     }
+    // `tools/call` is answered here, not by the SDK's own handler: the
+    // SDK refuses arguments its schema rejects with a bare message,
+    // where the contract is a tool error carrying
+    // `{ code, message, issues? }` (docs/mcp.md).
+    server.server.setRequestHandler(CallToolRequestSchema, async (request) => {
+      const tool = tools.find((candidate) => candidate.name === request.params.name);
+      if (!tool) {
+        throw new McpError(ErrorCode.InvalidParams, `Tool ${request.params.name} not found`);
+      }
+      const parsed = mcpToolInputs[tool.name].safeParse(request.params.arguments ?? {});
+      if (!parsed.success) {
+        return toolErrorResult(argumentRefusal(parsed.error));
+      }
+      return this.runTool(tool, parsed.data, caller);
+    });
 
     res.on("close", () => {
       void transport.close();
@@ -121,6 +119,24 @@ export class McpController {
 
     await server.connect(transport);
     await transport.handleRequest(req, res, req.body);
+  }
+
+  /** One tool call, its arguments validated: the first lock, then the run. */
+  private async runTool(tool: McpToolDefinition, args: Record<string, unknown>, caller: McpCaller) {
+    // First lock: the adapter checks the scope before anything runs.
+    if (!scopeAllows(caller.scope, tool.scope)) {
+      return toolErrorResult({
+        code: "mcp_scope_insufficient",
+        message: `The token's '${caller.scope}' scope does not allow '${tool.name}' (needs '${tool.scope}').`,
+      });
+    }
+    try {
+      const result = await tool.run(args, caller, this.toolDeps());
+      return textResult(result);
+    } catch (error) {
+      this.logger.debug(`MCP tool ${tool.name} failed: ${String(error)}`);
+      return toolErrorResult(toolErrorOf(error));
+    }
   }
 
   private toolDeps() {
@@ -138,6 +154,26 @@ export class McpController {
 function textResult(result: unknown) {
   return {
     content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
+  };
+}
+
+/** The refusal of arguments that do not match a tool's input schema:
+ * the documented payload, its message naming each offending argument. */
+export function argumentRefusal(error: ZodError): McpToolError {
+  return {
+    code: MCP_ARGUMENTS_INVALID,
+    message: error.issues
+      .map((issue) => `${issue.path.join(".") || "arguments"}: ${issue.message}`)
+      .join("; "),
+  };
+}
+
+function toolConfigOf(tool: McpToolDefinition) {
+  return {
+    title: tool.title,
+    description: tool.description,
+    inputSchema: mcpToolInputs[tool.name].shape,
+    annotations: { readOnlyHint: tool.readOnly },
   };
 }
 

@@ -25,6 +25,9 @@ export function scopeAllows(
   return scopeLevel(tokenScope) >= scopeLevel(required);
 }
 
+/** The code of a tool call whose arguments the tool's input schema refused. */
+export const MCP_ARGUMENTS_INVALID = "mcp_arguments_invalid";
+
 /** The lifetime bounds of a token, in days. */
 export const MCP_TOKEN_MIN_LIFETIME_DAYS = 1;
 export const MCP_TOKEN_MAX_LIFETIME_DAYS = 365;

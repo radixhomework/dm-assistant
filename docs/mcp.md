@@ -51,6 +51,7 @@ A call above the token's level is refused and creates nothing. Pick the lowest l
 A failed call is a tool error (`isError: true`) carrying `{ code, message, issues? }`, never a failed HTTP request:
 
 - `mcp_scope_insufficient` — the token's level does not allow the tool.
+- `mcp_arguments_invalid` — the arguments do not match the tool's input schema (the `message` names what is wrong); the tool did not run.
 - `fields_invalid` — the proposal sets a field the template does not declare, or a value it does not accept; `issues` names the offending field keys.
 - `proposal_content_invalid`, `proposal_justification_invalid`, `annotation_message_invalid` — empty, blank or oversized input (content is capped at 64 kB).
 - `source_readonly` — the record is imported from a public dataset; only its DM-authored fields can be proposed.

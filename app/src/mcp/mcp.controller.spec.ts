@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   serverClose: vi.fn(),
   handleRequest: vi.fn(),
   registered: [] as Registered[],
+  setRequestHandler: vi.fn(),
 }));
 
 vi.mock("@modelcontextprotocol/sdk/server/mcp.js", () => ({
@@ -23,6 +24,8 @@ vi.mock("@modelcontextprotocol/sdk/server/mcp.js", () => ({
     return {
       connect: mocks.connect,
       close: mocks.serverClose,
+      // The protocol server the controller answers `tools/call` on.
+      server: { setRequestHandler: mocks.setRequestHandler },
       registerTool(name: string, config: Registered["config"], callback: Registered["callback"]) {
         mocks.registered.push({ name, config, callback });
       },
@@ -38,7 +41,8 @@ vi.mock("@modelcontextprotocol/sdk/server/streamableHttp.js", () => ({
   }),
 }));
 
-import { McpController, bearerOf } from "./mcp.controller.js";
+import { CallToolRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { McpController, argumentRefusal, bearerOf } from "./mcp.controller.js";
 import { mcpToolInputs } from "@dm/schemas";
 
 function deps(): { tokens: ReturnType<typeof vi.fn> } & Record<string, unknown> {
@@ -99,13 +103,26 @@ describe("bearerOf", () => {
     expect(bearerOf("Bearer dmt_abc")).toBe("dmt_abc");
   });
 
+  it("reads the scheme whatever its case, and keeps the secret as written", () => {
+    for (const scheme of ["bearer", "BEARER", "Bearer", "bEaReR"]) {
+      expect(bearerOf(`${scheme} dmt_AbC-_x`)).toBe("dmt_AbC-_x");
+    }
+  });
+
   it("refuses anything else", () => {
     expect(bearerOf(undefined)).toBeNull();
     expect(bearerOf("Bearer")).toBeNull();
     expect(bearerOf("Bearer ")).toBeNull();
     expect(bearerOf("Basic dmt_abc")).toBeNull();
     expect(bearerOf("Bearer a b")).toBeNull();
-    expect(bearerOf("bearer dmt_abc")).toBeNull();
+  });
+});
+
+describe("argumentRefusal", () => {
+  it("names each offending argument in the documented payload", () => {
+    const parsed = mcpToolInputs.search_records.safeParse({ query: "" });
+    expect(argumentRefusal(parsed.error!).code).toBe("mcp_arguments_invalid");
+    expect(argumentRefusal(parsed.error!).message).toMatch(/^query: /);
   });
 });
 
@@ -170,6 +187,27 @@ describe("McpController", () => {
 
   it("closes the list: adding an eighth name to the tool schemas breaks this test", () => {
     expect(Object.keys(mcpToolInputs)).toHaveLength(7);
+  });
+
+  it("answers tools/call itself: a schema refusal is the documented tool error", async () => {
+    await handle();
+    const [schema, handler] = mocks.setRequestHandler.mock.calls[0]!;
+    expect(schema).toBe(CallToolRequestSchema);
+    const answer = (await handler({
+      method: "tools/call",
+      params: { name: "search_records", arguments: { query: "" } },
+    })) as Record<string, unknown>;
+    expect(answer.isError).toBe(true);
+    expect(JSON.parse((answer.content as Array<{ text: string }>)[0]!.text)).toMatchObject({
+      code: "mcp_arguments_invalid",
+      message: expect.stringMatching(/^query: /),
+    });
+    expect(d.search.search).not.toHaveBeenCalled();
+
+    // An unknown tool is not a tool error but a refused call.
+    await expect(
+      handler({ method: "tools/call", params: { name: "nope", arguments: {} } }),
+    ).rejects.toThrow(/not found/);
   });
 
   it("refuses a tool at the adapter — the first lock — before anything runs", async () => {

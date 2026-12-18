@@ -44,6 +44,8 @@ export const errorCodes = [
   "mcp_token_invalid",
   // MCP tools (mcp-server capability): a token below the tool's scope.
   "mcp_scope_insufficient",
+  // The MCP tool arguments the server's own schema refused.
+  "mcp_arguments_invalid",
   // Proposals and annotations (proposals-and-annotations capability):
   // a content or message the creation service refuses.
   "proposal_content_invalid",
