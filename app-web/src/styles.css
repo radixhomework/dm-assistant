@@ -13,6 +13,12 @@
 
   --font-display: "Cormorant Garamond", Georgia, serif;
   --font-body: "Source Sans 3", "Segoe UI", sans-serif;
+
+  /* The wide-screen layout breakpoint (RootLayout): 1700 px at the 18 px
+   * root size. In rem like `md`, so Tailwind orders its rules after the
+   * `md` ones — a px value cannot be compared and would sort first, and
+   * lose. */
+  --breakpoint-wide: 94.4444rem;
 }
 
 html {

@@ -1,13 +1,23 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { formString } from "../forms.js";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { fetchBootstrapState } from "../api/auth.js";
 import { queryClient } from "../query-client.js";
 
 export function LoginPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
+  // The instance's name — public, like on the setup page: it tells the
+  // visitor which instance they are about to enter.
+  const bootstrap = useQuery({
+    queryKey: ["bootstrap"],
+    queryFn: fetchBootstrapState,
+    retry: false,
+  });
+  const worldName = bootstrap.data?.worldName ?? null;
 
   async function onSubmit(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -38,12 +48,12 @@ export function LoginPage() {
       <img
         src="/logo-256.png"
         alt={t("login.logoAlt")}
-        className="mb-6 size-32 self-center"
+        className="mb-4 size-32 self-center"
       />
-      <h1 className="font-display text-4xl font-semibold text-ink">
-        {t("login.title")}
+      <h1 className="mb-8 text-center font-display text-4xl font-semibold text-ink">
+        {worldName ?? t("app.title")}
       </h1>
-      <form onSubmit={onSubmit} className="mt-8 flex flex-col gap-4">
+      <form onSubmit={onSubmit} className="flex flex-col gap-4">
         <label className="flex flex-col gap-1 text-sm">
           {t("login.username")}
           <input name="username" required autoComplete="username" className="rounded-md border border-border bg-background px-3 py-2" />

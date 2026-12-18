@@ -11,7 +11,8 @@ import { queryClient } from "../query-client.js";
 const routerState: { pathname: string } = { pathname: "/" };
 
 vi.mock("@tanstack/react-router", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@tanstack/react-router")>();
+  const actual =
+    await importOriginal<typeof import("@tanstack/react-router")>();
   return {
     ...actual,
     Outlet: () => <p>page content</p>,
@@ -51,14 +52,19 @@ function mockSession(
   role: "admin" | "dm" | null,
   pendingGaps: number | (() => number | "error" | Promise<number>) = 0,
 ) {
-  const gapCount = typeof pendingGaps === "function" ? pendingGaps : () => pendingGaps;
+  const gapCount =
+    typeof pendingGaps === "function" ? pendingGaps : () => pendingGaps;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string) => {
       if (input === "/api/gaps") {
         const markerCount = await gapCount();
         if (markerCount === "error") {
-          return { ok: false, status: 500, json: async () => ({ error: "server_error" }) };
+          return {
+            ok: false,
+            status: 500,
+            json: async () => ({ error: "server_error" }),
+          };
         }
         return {
           ok: true,
@@ -88,7 +94,11 @@ function mockSession(
               slug: "war-of-embers",
               status: "not_played",
               children: [
-                { slug: "chapter-one", title: "Chapter One", status: "not_played" },
+                {
+                  slug: "chapter-one",
+                  title: "Chapter One",
+                  status: "not_played",
+                },
               ],
             },
           }),
@@ -142,7 +152,9 @@ describe("RootLayout navigation", () => {
       expect(screen.getByRole("link", { name: "Images" })).toBeDefined();
       // The stub Link renders "#" for any `to`; the route is covered by
       // the router itself — here the entry and its state matter.
-      expect(screen.getByRole("link", { name: "Images" }).getAttribute("href")).toBe("#");
+      expect(
+        screen.getByRole("link", { name: "Images" }).getAttribute("href"),
+      ).toBe("#");
       // The account icon keeps its accessible name without the text.
       expect(screen.getByRole("link", { name: "My account" })).toBeDefined();
       expect(screen.getByRole("button", { name: "Log out" })).toBeDefined();
@@ -155,11 +167,17 @@ describe("RootLayout navigation", () => {
     routerState.pathname = "/assets";
     renderWithProviders(<RootLayout />);
     await vi.waitFor(() => {
-      expect(screen.getByRole("link", { name: "Images" }).getAttribute("aria-current")).toBe("page");
+      expect(
+        screen
+          .getByRole("link", { name: "Images" })
+          .getAttribute("aria-current"),
+      ).toBe("page");
     });
     // The assets page is a shell page: no Lore section highlighted, no
     // records sidebar.
-    expect(screen.getByRole("link", { name: "Lore" }).getAttribute("aria-current")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Lore" }).getAttribute("aria-current"),
+    ).toBeNull();
     expect(screen.queryByRole("navigation", { name: "Records" })).toBeNull();
   });
 
@@ -190,7 +208,9 @@ describe("RootLayout navigation", () => {
     const page = renderWithProviders(<CountReader />, { client });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(vi.mocked(fetch).mock.calls.length).toBe(fetchCalls);
-    expect(screen.getByRole("link", { name: "2 pending gaps" }).textContent).toBe("2");
+    expect(
+      screen.getByRole("link", { name: "2 pending gaps" }).textContent,
+    ).toBe("2");
     page.unmount();
     // The DM resolves a marker and saves: the save invalidates the
     // inventory, the header refetches without a page reload.
@@ -202,7 +222,9 @@ describe("RootLayout navigation", () => {
     const entry = await screen.findByRole("link", { name: "To be specified" });
     expect(entry.textContent).toBe("");
     resolveCount(1);
-    expect((await screen.findByRole("link", { name: "1 pending gap" })).textContent).toBe("1");
+    expect(
+      (await screen.findByRole("link", { name: "1 pending gap" })).textContent,
+    ).toBe("1");
   });
 
   it("hides the header gap count when the refresh fails", async () => {
@@ -216,7 +238,9 @@ describe("RootLayout navigation", () => {
     failing = true;
     await client.invalidateQueries({ queryKey: ["gaps"] });
     await vi.waitFor(() =>
-      expect(screen.getByRole("link", { name: "To be specified" }).textContent).toBe(""),
+      expect(
+        screen.getByRole("link", { name: "To be specified" }).textContent,
+      ).toBe(""),
     );
   });
 
@@ -226,7 +250,9 @@ describe("RootLayout navigation", () => {
     renderWithProviders(<RootLayout />);
     const entry = await screen.findByRole("link", { name: "2 pending gaps" });
     expect(entry.getAttribute("aria-current")).toBe("page");
-    expect(screen.getByRole("link", { name: "Lore" }).getAttribute("aria-current")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Lore" }).getAttribute("aria-current"),
+    ).toBeNull();
   });
 
   it("marks the account entry as current on the account page", async () => {
@@ -235,7 +261,9 @@ describe("RootLayout navigation", () => {
     renderWithProviders(<RootLayout />);
     const account = await screen.findByRole("link", { name: "My account" });
     expect(account.getAttribute("aria-current")).toBe("page");
-    expect(screen.getByRole("link", { name: "Search" }).getAttribute("aria-current")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Search" }).getAttribute("aria-current"),
+    ).toBeNull();
   });
 
   it("hides the Admin section for a dm", () => {
@@ -258,6 +286,51 @@ describe("RootLayout navigation", () => {
     expect(screen.queryByRole("link", { name: "City of Glass" })).toBeNull();
   });
 
+  it("spans the window with its header and centres the content at 1000 px", async () => {
+    mockSession("admin");
+    routerState.pathname = "/account";
+    renderWithProviders(<RootLayout />);
+    await vi.waitFor(() => expect(screen.getByRole("banner")).toBeDefined());
+
+    // The header's container is no longer capped: the bar reaches both
+    // edges of the window.
+    const headerContainer = screen.getByRole("banner")
+      .firstElementChild as HTMLElement;
+    expect(headerContainer.className).not.toMatch(/max-w-/);
+    expect(headerContainer.className).toMatch(/w-full/);
+
+    // The content is limited to 1000 px and centred.
+    const main = screen.getByRole("main");
+    expect(main.className).toMatch(/wide:max-w-\[1000px\]/);
+  });
+
+  it("pins the sidebar against the left edge from 1700 px", async () => {
+    mockSession("admin");
+    routerState.pathname = "/lore";
+    renderWithProviders(<RootLayout />);
+    const aside = (
+      await screen.findByRole("navigation", { name: "Records" })
+    ).closest("aside");
+    expect(aside).not.toBeNull();
+    const classes = aside!.className;
+    // 280 px wide, pinned out of the flow only from the `wide`
+    // breakpoint (1700 px); below, the in-block sidebar of the block.
+    // It is a named breakpoint, in rem in styles.css like `md`: Tailwind
+    // sorts its rules after the `md` ones, where a px value would sort
+    // first and lose to `md:static`.
+    expect(classes).toMatch(/wide:absolute/);
+    expect(classes).toMatch(/wide:left-0/);
+    expect(classes).toMatch(/wide:w-\[280px\]/);
+    expect(classes).toMatch(/md:w-\[280px\]/);
+    expect(classes).toMatch(/md:static/);
+
+    // The row that holds the sidebar and the content lifts its own cap
+    // at the same breakpoint, so the content can centre in the window.
+    const row = aside!.parentElement as HTMLElement;
+    expect(row.className).toMatch(/max-w-\[1000px\]/);
+    expect(row.className).toMatch(/wide:max-w-none/);
+  });
+
   it("toggles the narrow-screen drawer with the header button", async () => {
     mockSession("admin");
     routerState.pathname = "/lore";
@@ -278,7 +351,15 @@ describe("RootLayout navigation", () => {
   it("hides the sidebar on Admin, Account, the inventory, the assets page and the campaign list", () => {
     mockSession("admin");
     for (const path of [
-      "/", "/home", "/admin", "/account", "/campaigns", "/calendar", "/search", "/gaps", "/attribution",
+      "/",
+      "/home",
+      "/admin",
+      "/account",
+      "/campaigns",
+      "/calendar",
+      "/search",
+      "/gaps",
+      "/attribution",
       "/assets",
     ]) {
       routerState.pathname = path;

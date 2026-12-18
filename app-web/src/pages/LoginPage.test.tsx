@@ -13,10 +13,41 @@ import { LoginPage } from "./LoginPage";
 import { renderWithProviders } from "../testing/render.js";
 
 describe("LoginPage", () => {
-  it("renders the form labels in the active locale", () => {
+  function stubBootstrap(worldName: string | null) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) =>
+        input === "/api/bootstrap"
+          ? { ok: true, json: async () => ({ adminExists: true, worldName }) }
+          : { ok: true, json: async () => ({}) },
+      ),
+    );
+  }
+
+  it("renders the form labels in the active locale", async () => {
+    stubBootstrap("Fraëweld");
     renderWithProviders(<LoginPage />, "/login");
-    expect(screen.getAllByText("Log in").length).toBeGreaterThan(0);
+    // The name arrives with the bootstrap state; before it the page
+    // shows the application name.
+    await vi.waitFor(() =>
+      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Fraëweld"),
+    );
     expect(screen.getByText("Username")).toBeDefined();
+    // The generic "Log in" heading is gone; the words survive only as
+    // the submit button.
+    expect(screen.queryAllByRole("heading", { name: "Log in" })).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Log in" })).toBeDefined();
+  });
+
+  it("shows the application name before the world is named", async () => {
+    stubBootstrap(null);
+    renderWithProviders(<LoginPage />, "/login");
+    const heading = await screen.findByRole("heading", { level: 1 });
+    expect(heading.textContent).not.toBe("");
+    expect(heading.textContent).not.toBe("Fraëweld");
+    // The logo sits above the name.
+    const logo = screen.getByRole("img");
+    expect(logo.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("posts credentials to the login endpoint on submit", async () => {
@@ -34,8 +65,9 @@ describe("LoginPage", () => {
     (identifier as HTMLInputElement).value = "dm";
     (password as HTMLInputElement).value = "a-long-enough-passphrase";
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    // The page also reads the public bootstrap state for its heading.
     await vi.waitFor(() =>
-      expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/auth/login"),
+      expect(fetchMock.mock.calls.some((call) => call[0] === "/api/auth/login")).toBe(true),
     );
   });
 });

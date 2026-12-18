@@ -150,7 +150,6 @@
     "username": "Nom d'utilisateur"
   },
   "login": {
-    "title": "Connexion",
     "password": "Mot de passe",
     "submit": "Se connecter",
     "username": "Nom d'utilisateur",
