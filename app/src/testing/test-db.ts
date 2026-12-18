@@ -1,11 +1,26 @@
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { envSchema } from "@dm/schemas";
+import { NO_TEST_DATABASE, TEST_DATABASE_URL_VAR } from "./test-databases.js";
 
-// Service tests run against a real Postgres: the throwaway container locally
-// (DATABASE_URL pointing at port 55432) and the CI service container.
-export const testClient = postgres(envSchema.parse(process.env).DATABASE_URL, {
+/**
+ * The database the specs run against, chosen by the global setup
+ * (test-databases change): a throwaway Postgres started for the run, or
+ * the one `DM_TEST_DATABASE_URL` names. Never a default: the specs
+ * TRUNCATE this database, so an unset variable stops the run instead of
+ * letting it fall on the application's own database.
+ */
+export const TEST_DATABASE_URL = requiredTestDatabaseUrl();
+
+function requiredTestDatabaseUrl(): string {
+  const url = process.env[TEST_DATABASE_URL_VAR];
+  if (url === undefined || url === "") {
+    throw new Error(NO_TEST_DATABASE);
+  }
+  return url;
+}
+
+export const testClient = postgres(TEST_DATABASE_URL, {
   max: 5,
   idle_timeout: 2,
   connect_timeout: 10,

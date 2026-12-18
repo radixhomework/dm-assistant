@@ -43,3 +43,8 @@ npm run build && npm run lint && npm run typecheck && npm run test
 ```
 
 CI runs the same steps on every push and pull request.
+
+The database-backed specs truncate the database they run against, so the
+suite starts its own throwaway Postgres and MinIO (Testcontainers) and
+never picks a database on its own: it needs a reachable Docker daemon,
+or an explicit `DM_TEST_DATABASE_URL` — see `docs/testing.md`.
