@@ -42,9 +42,12 @@ export function McpTokensSection() {
   const [scope, setScope] = useState<McpTokenScope>("read");
   const [revealed, setRevealed] = useState<Reveal | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
 
   const pendingRotations = useRef(new Set<string>());
-  const [rotatingIds, setRotatingIds] = useState<ReadonlySet<string>>(new Set());
+  const [rotatingIds, setRotatingIds] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
 
   const tokens = useQuery({
     queryKey: ["mcp-tokens"],
@@ -65,6 +68,10 @@ export function McpTokensSection() {
     const element = event.currentTarget;
     if (!element.checkValidity()) return;
     event.preventDefault();
+    // One creation at a time: a second response would reveal its secret
+    // over the first one, which is then lost for good.
+    if (creating) return;
+    setCreating(true);
     setError(null);
     const form = new FormData(element);
     try {
@@ -84,6 +91,8 @@ export function McpTokensSection() {
       await refresh();
     } catch (createError) {
       setError(messageOf(createError, t));
+    } finally {
+      setCreating(false);
     }
   }
 
@@ -153,6 +162,9 @@ export function McpTokensSection() {
 
       {revealed && (
         <RevealedSecret
+          // Keyed by the token: the copy state of a secret never carries
+          // over to the next one revealed.
+          key={revealed.token.id}
           title={revealed.title}
           token={revealed.token}
           onDone={() => setRevealed(null)}
@@ -223,7 +235,8 @@ export function McpTokensSection() {
           </div>
           <button
             type="submit"
-            className="shrink-0 rounded-md bg-primary px-4 py-2 text-sm text-background transition-colors duration-200 hover:bg-accent"
+            disabled={creating}
+            className="shrink-0 rounded-md bg-primary px-4 py-2 text-sm text-background transition-colors duration-200 hover:bg-accent disabled:opacity-50"
           >
             {t("account.mcpTokens.create")}
           </button>
@@ -356,14 +369,16 @@ function RevealedSecret(props: {
     const text = value === "secret" ? props.token.secret : endpoint;
     try {
       await navigator.clipboard.writeText(text);
+      setCopied(value);
     } catch {
       // No clipboard access (insecure context, permission refused): the
-      // value stays selected so the DM can copy it by hand.
+      // value stays selected so the DM can copy it by hand — and the
+      // button does not claim a copy that did not happen.
+      setCopied(null);
       (
         document.getElementById(`mcp-${value}`) as HTMLInputElement | null
       )?.select();
     }
-    setCopied(value);
   }
 
   return (

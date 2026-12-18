@@ -24,7 +24,9 @@ let refuseRotation: string | null;
 
 function stateOf(token: Omit<Stored, "state">): Stored["state"] {
   if (token.revokedAt !== null) return "revoked";
-  return new Date(token.expiresAt).getTime() > Date.now() ? "active" : "expired";
+  return new Date(token.expiresAt).getTime() > Date.now()
+    ? "active"
+    : "expired";
 }
 
 function mockApi() {
@@ -48,7 +50,11 @@ function mockApi() {
       }
       if (input === BASE && method === "POST") {
         if (refuseCreation) {
-          return { ok: false, status: 400, json: async () => ({ code: refuseCreation }) };
+          return {
+            ok: false,
+            status: 400,
+            json: async () => ({ code: refuseCreation }),
+          };
         }
         const body = JSON.parse(String(rawBody)) as {
           name: string;
@@ -56,22 +62,31 @@ function mockApi() {
           lifetimeDays: number;
         };
         const created = {
-          id: "t-new",
+          id: `t-${stored.length + 1}`,
           name: body.name,
           scope: body.scope,
           lifetimeDays: body.lifetimeDays,
           createdAt: "2026-12-18T10:00:00.000Z",
-          expiresAt: new Date(Date.now() + body.lifetimeDays * 86_400_000).toISOString(),
+          expiresAt: new Date(
+            Date.now() + body.lifetimeDays * 86_400_000,
+          ).toISOString(),
           revokedAt: null,
         };
         const token: Stored = { ...created, state: stateOf(created) };
         stored = [...stored, token];
-        return { ok: true, json: async () => ({ ...token, secret: mintedSecret }) };
+        return {
+          ok: true,
+          json: async () => ({ ...token, secret: mintedSecret }),
+        };
       }
       if (method === "POST" && input.endsWith("/revoke")) {
         stored = stored.map((token) =>
           token.id === input.slice(BASE.length + 1, -"/revoke".length)
-            ? { ...token, revokedAt: "2026-12-18T11:00:00.000Z", state: "revoked" as const }
+            ? {
+                ...token,
+                revokedAt: "2026-12-18T11:00:00.000Z",
+                state: "revoked" as const,
+              }
             : token,
         );
         return { ok: true, status: 204, json: async () => ({}) };
@@ -79,23 +94,43 @@ function mockApi() {
       if (method === "POST" && input.endsWith("/rotate")) {
         const id = input.slice(BASE.length + 1, -"/rotate".length);
         const target = stored.find((token) => token.id === id);
-        if (!target) return { ok: false, status: 404, json: async () => ({ code: "mcp_token_not_found" }) };
+        if (!target)
+          return {
+            ok: false,
+            status: 404,
+            json: async () => ({ code: "mcp_token_not_found" }),
+          };
         if (refuseRotation) {
-          return { ok: false, status: 409, json: async () => ({ code: refuseRotation }) };
+          return {
+            ok: false,
+            status: 409,
+            json: async () => ({ code: refuseRotation }),
+          };
         }
         if (target.state === "revoked") {
-          return { ok: false, status: 409, json: async () => ({ code: "mcp_token_revoked" }) };
+          return {
+            ok: false,
+            status: 409,
+            json: async () => ({ code: "mcp_token_revoked" }),
+          };
         }
         const rotated = {
           ...target,
-          expiresAt: new Date(Date.now() + target.lifetimeDays * 86_400_000).toISOString(),
+          expiresAt: new Date(
+            Date.now() + target.lifetimeDays * 86_400_000,
+          ).toISOString(),
           state: "active" as const,
         };
         stored = stored.map((token) => (token.id === id ? rotated : token));
-        return { ok: true, json: async () => ({ ...rotated, secret: mintedSecret }) };
+        return {
+          ok: true,
+          json: async () => ({ ...rotated, secret: mintedSecret }),
+        };
       }
       if (method === "DELETE" && input.startsWith(`${BASE}/`)) {
-        stored = stored.filter((token) => token.id !== input.slice(BASE.length + 1));
+        stored = stored.filter(
+          (token) => token.id !== input.slice(BASE.length + 1),
+        );
         return { ok: true, status: 204, json: async () => ({}) };
       }
       return { ok: false, status: 404, json: async () => ({}) };
@@ -117,34 +152,54 @@ function token(overrides: Partial<Stored> = {}): Stored {
   return { ...base, state: stateOf(base) };
 }
 
-const past = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+const past = (days: number) =>
+  new Date(Date.now() - days * 86_400_000).toISOString();
 
 describe("McpTokensSection", () => {
   beforeEach(() => {
     mockApi();
-    vi.stubGlobal("confirm", vi.fn(() => true));
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => true),
+    );
   });
 
   it("shows the empty state when the account has no token", async () => {
     renderWithProviders(<McpTokensSection />);
-    expect(await screen.findByText("No token yet. Create one to connect a harness.")).toBeDefined();
+    expect(
+      await screen.findByText("No token yet. Create one to connect a harness."),
+    ).toBeDefined();
   });
 
   it("creates a token with its lifetime and shows its secret once, with the server address", async () => {
     renderWithProviders(<McpTokensSection />);
     await screen.findByText("No token yet. Create one to connect a harness.");
 
-    fireEvent.change(screen.getByLabelText("Token name"), { target: { value: "claude" } });
-    fireEvent.change(screen.getByLabelText("Scope"), { target: { value: "propose" } });
-    fireEvent.change(screen.getByLabelText("Lifetime"), { target: { value: "45" } });
+    fireEvent.change(screen.getByLabelText("Token name"), {
+      target: { value: "claude" },
+    });
+    fireEvent.change(screen.getByLabelText("Scope"), {
+      target: { value: "propose" },
+    });
+    fireEvent.change(screen.getByLabelText("Lifetime"), {
+      target: { value: "45" },
+    });
     fireEvent.click(screen.getByText("Create token"));
 
-    expect(await screen.findByText("Token « claude » is created.")).toBeDefined();
+    expect(
+      await screen.findByText("Token « claude » is created."),
+    ).toBeDefined();
     const secret = screen.getByLabelText("Secret") as HTMLInputElement;
     expect(secret.value).toBe("dmt_a-new-secret-value");
-    expect((screen.getByLabelText("Server address") as HTMLInputElement).value).toMatch(/\/mcp$/);
-    expect(screen.getByText(/The secret is shown this once only/)).toBeDefined();
-    expect(calls.find((call) => call.method === "POST" && call.path === BASE)?.body).toEqual({
+    expect(
+      (screen.getByLabelText("Server address") as HTMLInputElement).value,
+    ).toMatch(/\/mcp$/);
+    expect(
+      screen.getByText(/The secret is shown this once only/),
+    ).toBeDefined();
+    expect(
+      calls.find((call) => call.method === "POST" && call.path === BASE)?.body,
+    ).toEqual({
       name: "claude",
       scope: "propose",
       lifetimeDays: 45,
@@ -165,16 +220,24 @@ describe("McpTokensSection", () => {
   it("proposes a 90-day lifetime by default", async () => {
     renderWithProviders(<McpTokensSection />);
     await screen.findByText("No token yet. Create one to connect a harness.");
-    expect((screen.getByLabelText("Lifetime") as HTMLInputElement).value).toBe("90");
+    expect((screen.getByLabelText("Lifetime") as HTMLInputElement).value).toBe(
+      "90",
+    );
   });
 
   it("updates the scope hint as the scope changes", async () => {
     renderWithProviders(<McpTokensSection />);
     await screen.findByText("No token yet. Create one to connect a harness.");
-    expect(screen.getByText("Reads and searches records. Nothing else.")).toBeDefined();
-    fireEvent.change(screen.getByLabelText("Scope"), { target: { value: "annotate" } });
     expect(
-      screen.getByText("Reads, and flags coherence inconsistencies on records for you to resolve."),
+      screen.getByText("Reads and searches records. Nothing else."),
+    ).toBeDefined();
+    fireEvent.change(screen.getByLabelText("Scope"), {
+      target: { value: "annotate" },
+    });
+    expect(
+      screen.getByText(
+        "Reads, and flags coherence inconsistencies on records for you to resolve.",
+      ),
     ).toBeDefined();
   });
 
@@ -189,19 +252,25 @@ describe("McpTokensSection", () => {
     const [live, dead, off] = within(list).getAllByRole("listitem");
 
     expect(within(live!).getByText(/Expires on/)).toBeDefined();
-    expect(within(live!).getByRole("button", { name: "Rotate key" })).toBeDefined();
+    expect(
+      within(live!).getByRole("button", { name: "Rotate key" }),
+    ).toBeDefined();
     expect(within(live!).getByRole("button", { name: "Revoke" })).toBeDefined();
     expect(within(live!).getByRole("button", { name: "Delete" })).toBeDefined();
 
     // Expired: no revocation left to do, a rotation brings it back.
     expect(within(dead!).getByText(/Expired on/)).toBeDefined();
-    expect(within(dead!).getByRole("button", { name: "Rotate key" })).toBeDefined();
+    expect(
+      within(dead!).getByRole("button", { name: "Rotate key" }),
+    ).toBeDefined();
     expect(within(dead!).queryByRole("button", { name: "Revoke" })).toBeNull();
     expect(within(dead!).getByRole("button", { name: "Delete" })).toBeDefined();
 
     // Revoked: final — only the deletion remains.
     expect(within(off!).getByText(/Revoked on/)).toBeDefined();
-    expect(within(off!).queryByRole("button", { name: "Rotate key" })).toBeNull();
+    expect(
+      within(off!).queryByRole("button", { name: "Rotate key" }),
+    ).toBeNull();
     expect(within(off!).queryByRole("button", { name: "Revoke" })).toBeNull();
     expect(within(off!).getByRole("button", { name: "Delete" })).toBeDefined();
   });
@@ -212,15 +281,22 @@ describe("McpTokensSection", () => {
     const list = await screen.findByRole("list", { name: "MCP tokens" });
     fireEvent.click(within(list).getByRole("button", { name: "Revoke" }));
     expect(globalThis.confirm).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(within(list).getByText(/Revoked on/)).toBeDefined());
-    expect(calls.find((call) => call.method === "POST" && call.path.endsWith("/revoke"))?.path).toBe(
-      `${BASE}/t1/revoke`,
+    await waitFor(() =>
+      expect(within(list).getByText(/Revoked on/)).toBeDefined(),
     );
+    expect(
+      calls.find(
+        (call) => call.method === "POST" && call.path.endsWith("/revoke"),
+      )?.path,
+    ).toBe(`${BASE}/t1/revoke`);
   });
 
   it("does not revoke when the confirmation is dismissed", async () => {
     stored = [token()];
-    vi.stubGlobal("confirm", vi.fn(() => false));
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => false),
+    );
     renderWithProviders(<McpTokensSection />);
     const list = await screen.findByRole("list", { name: "MCP tokens" });
     fireEvent.click(within(list).getByRole("button", { name: "Revoke" }));
@@ -236,12 +312,20 @@ describe("McpTokensSection", () => {
 
     fireEvent.click(within(list).getByRole("button", { name: "Rotate key" }));
     expect(globalThis.confirm).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText("The key of « claude » is regenerated.")).toBeDefined();
-    expect((screen.getByLabelText("Secret") as HTMLInputElement).value).toBe("dmt_a-new-secret-value");
-    expect(calls.find((call) => call.method === "POST" && call.path.endsWith("/rotate"))?.path).toBe(
-      `${BASE}/t1/rotate`,
+    expect(
+      await screen.findByText("The key of « claude » is regenerated."),
+    ).toBeDefined();
+    expect((screen.getByLabelText("Secret") as HTMLInputElement).value).toBe(
+      "dmt_a-new-secret-value",
     );
-    await waitFor(() => expect(within(list).getByText(/Expires on/)).toBeDefined());
+    expect(
+      calls.find(
+        (call) => call.method === "POST" && call.path.endsWith("/rotate"),
+      )?.path,
+    ).toBe(`${BASE}/t1/rotate`);
+    await waitFor(() =>
+      expect(within(list).getByText(/Expires on/)).toBeDefined(),
+    );
     expect(within(list).queryByText(/Expired on/)).toBeNull();
   });
 
@@ -259,12 +343,14 @@ describe("McpTokensSection", () => {
       expect(action).toHaveProperty("disabled", true);
       fireEvent.click(action);
     }
-    expect(within(second!).getByRole("button", { name: "Rotate key" }))
-      .toHaveProperty("disabled", false);
+    expect(
+      within(second!).getByRole("button", { name: "Rotate key" }),
+    ).toHaveProperty("disabled", false);
     expect(calls.filter((call) => call.method !== "GET")).toHaveLength(1);
 
     await screen.findByRole("alert");
-    for (const action of actions) expect(action).toHaveProperty("disabled", false);
+    for (const action of actions)
+      expect(action).toHaveProperty("disabled", false);
     refuseRotation = null;
     fireEvent.click(rotate);
     await screen.findByText("The key of « claude » is regenerated.");
@@ -273,7 +359,10 @@ describe("McpTokensSection", () => {
 
   it("does not rotate when the confirmation is dismissed", async () => {
     stored = [token()];
-    vi.stubGlobal("confirm", vi.fn(() => false));
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => false),
+    );
     renderWithProviders(<McpTokensSection />);
     const list = await screen.findByRole("list", { name: "MCP tokens" });
     fireEvent.click(within(list).getByRole("button", { name: "Rotate key" }));
@@ -295,7 +384,10 @@ describe("McpTokensSection", () => {
   });
 
   it("deletes after confirmation and the row disappears", async () => {
-    stored = [token({ id: "r", revokedAt: past(1) }), token({ id: "a", name: "live" })];
+    stored = [
+      token({ id: "r", revokedAt: past(1) }),
+      token({ id: "a", name: "live" }),
+    ];
     renderWithProviders(<McpTokensSection />);
     const list = await screen.findByRole("list", { name: "MCP tokens" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
@@ -303,14 +395,21 @@ describe("McpTokensSection", () => {
     const revoked = within(list).getAllByRole("listitem")[0]!;
     fireEvent.click(within(revoked).getByRole("button", { name: "Delete" }));
     expect(globalThis.confirm).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(1));
-    expect(calls.find((call) => call.method === "DELETE")?.path).toBe(`${BASE}/r`);
+    await waitFor(() =>
+      expect(within(list).getAllByRole("listitem")).toHaveLength(1),
+    );
+    expect(calls.find((call) => call.method === "DELETE")?.path).toBe(
+      `${BASE}/r`,
+    );
     expect(within(list).getByText("live")).toBeDefined();
   });
 
   it("does not delete when the confirmation is dismissed", async () => {
     stored = [token()];
-    vi.stubGlobal("confirm", vi.fn(() => false));
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => false),
+    );
     renderWithProviders(<McpTokensSection />);
     const list = await screen.findByRole("list", { name: "MCP tokens" });
     fireEvent.click(within(list).getByRole("button", { name: "Delete" }));
@@ -318,11 +417,81 @@ describe("McpTokensSection", () => {
     expect(within(list).getByText("claude")).toBeDefined();
   });
 
+  it("creates one token however many times the button is pressed while the request is pending", async () => {
+    // The creation answer only arrives when the test releases it.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const fetchMock = fetch as ReturnType<typeof vi.fn>;
+    const immediate = fetchMock.getMockImplementation() as (
+      input: string,
+      init?: RequestInit,
+    ) => Promise<unknown>;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      const answer = await immediate(input, init);
+      if (init?.method === "POST" && input === BASE) await gate;
+      return answer;
+    });
+
+    renderWithProviders(<McpTokensSection />);
+    await screen.findByText("No token yet. Create one to connect a harness.");
+    fireEvent.change(screen.getByLabelText("Token name"), {
+      target: { value: "claude" },
+    });
+    const button = screen.getByText("Create token") as HTMLButtonElement;
+    fireEvent.click(button);
+    await waitFor(() => expect(button.disabled).toBe(true));
+    fireEvent.submit(button.closest("form")!);
+
+    release();
+    expect(
+      await screen.findByText("Token « claude » is created."),
+    ).toBeDefined();
+    expect(
+      calls.filter((call) => call.method === "POST" && call.path === BASE),
+    ).toHaveLength(1);
+    await waitFor(() => expect(button.disabled).toBe(false));
+  });
+
+  it("shows Copied only after the clipboard took the value, and not for the next secret", async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+
+    renderWithProviders(<McpTokensSection />);
+    await screen.findByText("No token yet. Create one to connect a harness.");
+    fireEvent.change(screen.getByLabelText("Token name"), {
+      target: { value: "one" },
+    });
+    fireEvent.click(screen.getByText("Create token"));
+    await screen.findByText("Token « one » is created.");
+    fireEvent.click(screen.getByLabelText("Copy the secret"));
+    expect(await screen.findByText("Copied")).toBeDefined();
+
+    // The next secret starts un-copied: the clipboard still holds the previous one.
+    fireEvent.click(screen.getByText("I have copied it"));
+    fireEvent.change(screen.getByLabelText("Token name"), {
+      target: { value: "two" },
+    });
+    fireEvent.click(screen.getByText("Create token"));
+    await screen.findByText("Token « two » is created.");
+    expect(screen.queryByText("Copied")).toBeNull();
+
+    // A refused clipboard never claims a copy: the value is selected for a manual one.
+    const select = vi.fn();
+    writeText.mockRejectedValueOnce(new Error("refused"));
+    const secret = screen.getByLabelText("Secret") as HTMLInputElement;
+    secret.select = select;
+    fireEvent.click(screen.getByLabelText("Copy the secret"));
+    await waitFor(() => expect(select).toHaveBeenCalled());
+    expect(screen.queryByText("Copied")).toBeNull();
+  });
+
   it("translates a refused creation", async () => {
     refuseCreation = "mcp_token_invalid";
     renderWithProviders(<McpTokensSection />);
     await screen.findByText("No token yet. Create one to connect a harness.");
-    fireEvent.change(screen.getByLabelText("Token name"), { target: { value: "x" } });
+    fireEvent.change(screen.getByLabelText("Token name"), {
+      target: { value: "x" },
+    });
     fireEvent.click(screen.getByText("Create token"));
     expect(await screen.findByRole("alert")).toHaveProperty(
       "textContent",
