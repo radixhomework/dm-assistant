@@ -55,13 +55,15 @@ export async function seedMcpCaller(
   const accountId = crypto.randomUUID();
   const tokenId = crypto.randomUUID();
   const username = `dm-${accountId.slice(0, 8)}`;
+  const email = `${username}@instance.local`;
+  const tokenHash = `hash-${tokenId}`;
   await testDb.execute(
     sql`INSERT INTO users (id, email, username, display_name, password_hash)
-        VALUES (${accountId}, ${`${username}@instance.local`}, ${username}, 'DM', 'x')`,
+        VALUES (${accountId}, ${email}, ${username}, 'DM', 'x')`,
   );
   await testDb.execute(
     sql`INSERT INTO mcp_tokens (id, account_id, name, token_hash, scope, lifetime_days, expires_at)
-        VALUES (${tokenId}, ${accountId}, 'harness', ${`hash-${tokenId}`}, ${scope}, 90, now() + interval '90 days')`,
+        VALUES (${tokenId}, ${accountId}, 'harness', ${tokenHash}, ${scope}, 90, now() + interval '90 days')`,
   );
   return { tokenId, accountId, scope };
 }

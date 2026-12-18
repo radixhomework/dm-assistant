@@ -289,19 +289,7 @@ function TokenRow(props: {
 }) {
   const { t } = useTranslation();
   const { token, formatDate } = props;
-  // The state decides the second date line and which actions make sense:
-  // a revoked token is final (no rotation), an expired or revoked one
-  // has nothing left to switch off (no revocation).
-  const lifecycle =
-    token.revokedAt !== null
-      ? t("account.mcpTokens.revokedOn", { date: formatDate(token.revokedAt) })
-      : token.state === "expired"
-        ? t("account.mcpTokens.expiredOn", {
-            date: formatDate(token.expiresAt),
-          })
-        : t("account.mcpTokens.expiresOn", {
-            date: formatDate(token.expiresAt),
-          });
+  const lifecycle = lifecycleLabel(token, t, formatDate);
   return (
     <li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 rounded-md border border-border bg-surface px-4 py-2">
       <span className="flex flex-col">
@@ -350,6 +338,31 @@ function TokenRow(props: {
       </span>
     </li>
   );
+}
+
+/**
+ * The second date line of a row: the state decides — a revoked token is
+ * final (its revocation date), an expired one shows when it expired, an
+ * active one when it will.
+ */
+function lifecycleLabel(
+  token: McpToken,
+  t: TFunction,
+  formatDate: (iso: string) => string,
+): string {
+  if (token.revokedAt !== null) {
+    return t("account.mcpTokens.revokedOn", {
+      date: formatDate(token.revokedAt),
+    });
+  }
+  if (token.state === "expired") {
+    return t("account.mcpTokens.expiredOn", {
+      date: formatDate(token.expiresAt),
+    });
+  }
+  return t("account.mcpTokens.expiresOn", {
+    date: formatDate(token.expiresAt),
+  });
 }
 
 /**

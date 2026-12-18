@@ -73,9 +73,14 @@ export function UsersTab() {
       await adminDeleteUser(id);
       await users.refetch();
     } catch (deleteError) {
-      const message = deleteError instanceof Error ? deleteError.message : String(deleteError);
-      if (message.includes("still has campaigns")) setError(t("admin.userHasCampaigns"));
-      else if (message.includes("your own account")) setError(t("admin.selfDelete"));
+      const message =
+        deleteError instanceof Error
+          ? deleteError.message
+          : String(deleteError);
+      if (message.includes("still has campaigns"))
+        setError(t("admin.userHasCampaigns"));
+      else if (message.includes("your own account"))
+        setError(t("admin.selfDelete"));
       else setError(message);
     }
   }
@@ -89,15 +94,20 @@ export function UsersTab() {
       });
       await users.refetch();
     } catch (statusError) {
-      const message = statusError instanceof Error ? statusError.message : String(statusError);
-      if (message.includes("block your own account")) setError(t("admin.selfBlock"));
+      const message =
+        statusError instanceof Error
+          ? statusError.message
+          : String(statusError);
+      if (message.includes("block your own account"))
+        setError(t("admin.selfBlock"));
       else setError(message);
     }
   }
 
   // The administrator's own row offers no block action: the server
   // refuses it, and the refusal would lock them out of the panel.
-  const ownId = queryClient.getQueryData<{ id: string } | null>(["me"])?.id ?? null;
+  const ownId =
+    queryClient.getQueryData<{ id: string } | null>(["me"])?.id ?? null;
 
   return (
     <section>
@@ -121,13 +131,24 @@ export function UsersTab() {
           className="mt-4 flex max-w-md flex-col gap-3 rounded-lg border border-border bg-surface p-4"
         >
           <Field label={t("admin.username")}>
-            <input name="username" required minLength={2} className={inputClass} />
+            <input
+              name="username"
+              required
+              minLength={2}
+              className={inputClass}
+            />
           </Field>
           <Field label={`${t("admin.email")} ${t("admin.emailOptional")}`}>
             <input name="email" type="email" className={inputClass} />
           </Field>
           <Field label={t("admin.password")}>
-            <input name="password" type="password" minLength={12} required className={inputClass} />
+            <input
+              name="password"
+              type="password"
+              minLength={12}
+              required
+              className={inputClass}
+            />
           </Field>
           <Field label={t("admin.displayName")}>
             <input name="displayName" required className={inputClass} />
@@ -138,7 +159,10 @@ export function UsersTab() {
               <option value="admin">admin</option>
             </select>
           </Field>
-          <button type="submit" className="rounded-md bg-primary px-4 py-2 text-sm text-background hover:bg-accent">
+          <button
+            type="submit"
+            className="rounded-md bg-primary px-4 py-2 text-sm text-background hover:bg-accent"
+          >
             {t("admin.create")}
           </button>
         </form>
@@ -157,26 +181,17 @@ export function UsersTab() {
               </span>
             </span>
             <span className="flex items-center gap-1">
-              {account.status === "blocked" ? (
-                <button
-                  type="button"
-                  onClick={() => void onSetStatus(account.id, "active")}
-                  className="rounded-md border border-border px-3 py-1 text-sm text-primary hover:bg-background"
-                >
-                  {t("admin.unblock")}
-                </button>
-              ) : account.id !== ownId ? (
-                <button
-                  type="button"
-                  onClick={() => void onSetStatus(account.id, "blocked")}
-                  className="rounded-md border border-border px-3 py-1 text-sm text-radish hover:bg-background"
-                >
-                  {t("admin.block")}
-                </button>
-              ) : null}
+              <StatusAction
+                account={account}
+                ownId={ownId}
+                onSetStatus={onSetStatus}
+              />
               <button
                 type="button"
-                onClick={() => { setResetFor(resetFor === account.id ? null : account.id); setResetSaved(false); }}
+                onClick={() => {
+                  setResetFor(resetFor === account.id ? null : account.id);
+                  setResetSaved(false);
+                }}
                 className="rounded-md border border-border px-3 py-1 text-sm text-muted hover:bg-background"
               >
                 {t("admin.resetPassword")}
@@ -184,7 +199,8 @@ export function UsersTab() {
               <button
                 type="button"
                 onClick={() => {
-                  if (confirm(t("admin.deleteUserConfirm"))) void onDeleteUser(account.id);
+                  if (confirm(t("admin.deleteUserConfirm")))
+                    void onDeleteUser(account.id);
                 }}
                 className="rounded-md border border-border px-3 py-1 text-sm text-radish hover:bg-background"
               >
@@ -192,20 +208,71 @@ export function UsersTab() {
               </button>
             </span>
             {resetFor === account.id && (
-              <form onSubmit={onResetPassword} className="mt-2 flex flex-col gap-2">
+              <form
+                onSubmit={onResetPassword}
+                className="mt-2 flex flex-col gap-2"
+              >
                 <input type="hidden" name="id" value={account.id} />
                 <Field label={t("admin.newPassword")}>
-                  <input name="newPassword" type="password" required minLength={12} className={inputClass} />
+                  <input
+                    name="newPassword"
+                    type="password"
+                    required
+                    minLength={12}
+                    className={inputClass}
+                  />
                 </Field>
-                <button type="submit" className="self-start rounded-md bg-primary px-3 py-1 text-sm text-background hover:bg-accent">
+                <button
+                  type="submit"
+                  className="self-start rounded-md bg-primary px-3 py-1 text-sm text-background hover:bg-accent"
+                >
                   {t("admin.resetPassword")}
                 </button>
-                {resetSaved && <p className="text-sm text-primary">{t("admin.passwordReset")}</p>}
+                {resetSaved && (
+                  <p className="text-sm text-primary">
+                    {t("admin.passwordReset")}
+                  </p>
+                )}
               </form>
             )}
           </li>
         ))}
       </ul>
     </section>
+  );
+}
+
+/** Block or unblock an account; nothing on the admin's own row, which
+ * the service refuses to block (stack-hardening). */
+function StatusAction(props: {
+  readonly account: SafeUserLike;
+  readonly ownId: string | null;
+  readonly onSetStatus: (
+    id: string,
+    status: "active" | "blocked",
+  ) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const { account } = props;
+  if (account.status === "blocked") {
+    return (
+      <button
+        type="button"
+        onClick={() => void props.onSetStatus(account.id, "active")}
+        className="rounded-md border border-border px-3 py-1 text-sm text-primary hover:bg-background"
+      >
+        {t("admin.unblock")}
+      </button>
+    );
+  }
+  if (account.id === props.ownId) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => void props.onSetStatus(account.id, "blocked")}
+      className="rounded-md border border-border px-3 py-1 text-sm text-radish hover:bg-background"
+    >
+      {t("admin.block")}
+    </button>
   );
 }

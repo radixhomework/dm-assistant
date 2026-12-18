@@ -207,7 +207,7 @@ export class McpTokensService {
         ),
       )
       .limit(1);
-    if (!row || row.status !== "active") {
+    if (row?.status !== "active") {
       return null;
     }
     return { tokenId: row.tokenId, accountId: row.accountId, scope: row.scope };
