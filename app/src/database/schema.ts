@@ -22,8 +22,8 @@ const tsvector = customType<{ data: string; driverData: string }>({
 });
 
 /**
- * Instance-scoped settings (PRE-SPEC.md §2): ui_locale, content_language,
- * distance_unit, weight_unit, world_name, calendar.
+ * Instance-scoped settings (PRE-SPEC.md §2): ui_locale, distance_unit,
+ * weight_unit, world_name, calendar.
  */
 export const settings = pgTable("settings", {
   key: text("key").primaryKey(),
@@ -311,6 +311,16 @@ export const proposals = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    /**
+     * The decision (review): when, and by which session account, the DM
+     * accepted or rejected — both null while the proposal awaits, both
+     * written together with the status. Deleting the account clears the
+     * reference and keeps the decision.
+     */
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decidedBy: uuid("decided_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
   },
   (t) => [index("proposals_entity_idx").on(t.entityId)],
 );
@@ -340,6 +350,10 @@ export const annotations = pgTable(
       .notNull()
       .defaultNow(),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    /** The session account that resolved it (review); null until then. */
+    resolvedBy: uuid("resolved_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
   },
   (t) => [index("annotations_entity_idx").on(t.entityId)],
 );

@@ -4,6 +4,8 @@ import { envSchema, type Env } from "@dm/schemas";
 import { AppModule } from "./app.module.js";
 import { HealthController } from "./api/health.controller.js";
 import { ENV } from "./config/env.js";
+import { RecordReviewController, ReviewController } from "./review/review.controller.js";
+import { ReviewService } from "./review/review.service.js";
 
 const env: Env = envSchema.parse({});
 
@@ -17,5 +19,17 @@ describe("AppModule", () => {
       HealthController,
     );
     expect(moduleRef.get(ENV, { strict: false })).toEqual(env);
+  });
+
+  it("resolves the review — its service and its two controllers — from the root graph", async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule.register(env)],
+    }).compile();
+
+    expect(moduleRef.get(ReviewService, { strict: false })).toBeInstanceOf(ReviewService);
+    expect(moduleRef.get(ReviewController, { strict: false })).toBeInstanceOf(ReviewController);
+    expect(moduleRef.get(RecordReviewController, { strict: false })).toBeInstanceOf(
+      RecordReviewController,
+    );
   });
 });

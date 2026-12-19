@@ -154,6 +154,7 @@ export class EntitiesService {
     // build the search vector from a stale read (CodeRabbit round-1
     // review — the vector followed fields the write no longer carries).
     return this.db.transaction(async (tx) => {
+      // The route addresses the record by its slug or by its uuid.
       const [existing] = await tx
         .select()
         .from(entities)
@@ -162,44 +163,61 @@ export class EntitiesService {
       if (!existing) {
         throw new NotFoundException(`Record '${slug}' not found`);
       }
-      // Source-data read-only guard (srd-catalog-import decision 5): a
-      // record bound to an external source changes only through a
-      // re-import — the DM-authored fields stay editable.
-      await this.assertSourceEditable(existing, input);
-      const fields =
-        input.fields === undefined
-          ? undefined
-          : validateFields(existing.type, input.fields);
-      // The search vector follows title AND field text: recompute when
-      // either is written (a tags-only write leaves it untouched).
-      const searchVector =
-        input.title !== undefined || fields !== undefined
-          ? buildSearchVector(
-              input.title ?? existing.title,
-              extractSearchableText(fields ?? existing.fields),
-            )
-          : undefined;
-      const [row] = await tx
-        .update(entities)
-        .set({
-          ...(input.title !== undefined ? { title: input.title } : {}),
-          ...(input.tags !== undefined ? { tags: normalizeTags(input.tags) } : {}),
-          ...(fields !== undefined ? { fields } : {}),
-          ...(searchVector !== undefined ? { searchVector } : {}),
-          updatedAt: new Date(),
-        })
-        .where(eq(entities.id, existing.id))
-        .returning();
-      // Mentions rebuild from the fields as saved (the payload always
-      // carries the full fields object when provided). Asset references
-      // rebuild only when the fields are written — a title-only save
-      // leaves the stored reference set untouched.
-      await this.replaceMentions(tx, row.id, row.fields as Record<string, unknown>);
-      if (fields !== undefined) {
-        await this.replaceAssetReferences(tx, row.id, fields);
-      }
-      return row;
+      return this.applyUpdate(tx, existing, input);
     });
+  }
+
+  /**
+   * The save path, on a row the caller holds locked in its transaction:
+   * the read-only guard, the validation, the write, and the sets that
+   * follow the saved fields (mentions, asset references). The row comes
+   * in rather than an identifier — the save never resolves one itself,
+   * so a record whose slug spells another's uuid is never a candidate.
+   * `update` is the HTTP adapter's entry; the review service runs the
+   * same path inside the transaction that records an accepted proposal.
+   */
+  async applyUpdate(
+    tx: Tx,
+    existing: EntityRow,
+    input: UpdateEntityInput,
+  ): Promise<EntityRow> {
+    // Source-data read-only guard (srd-catalog-import decision 5): a
+    // record bound to an external source changes only through a
+    // re-import — the DM-authored fields stay editable.
+    await this.assertSourceEditable(existing, input);
+    const fields =
+      input.fields === undefined
+        ? undefined
+        : validateFields(existing.type, input.fields);
+    // The search vector follows title AND field text: recompute when
+    // either is written (a tags-only write leaves it untouched).
+    const searchVector =
+      input.title !== undefined || fields !== undefined
+        ? buildSearchVector(
+            input.title ?? existing.title,
+            extractSearchableText(fields ?? existing.fields),
+          )
+        : undefined;
+    const [row] = await tx
+      .update(entities)
+      .set({
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.tags !== undefined ? { tags: normalizeTags(input.tags) } : {}),
+        ...(fields !== undefined ? { fields } : {}),
+        ...(searchVector !== undefined ? { searchVector } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(entities.id, existing.id))
+      .returning();
+    // Mentions rebuild from the fields as saved (the payload always
+    // carries the full fields object when provided). Asset references
+    // rebuild only when the fields are written — a title-only save
+    // leaves the stored reference set untouched.
+    await this.replaceMentions(tx, row.id, row.fields as Record<string, unknown>);
+    if (fields !== undefined) {
+      await this.replaceAssetReferences(tx, row.id, fields);
+    }
+    return row;
   }
 
   /**

@@ -45,12 +45,13 @@ Principle: **a single door**. The reverse proxy only sees the app container; Pos
 ## 4. Backend — NestJS modules
 
 ```
-entities · calendar · relationships · mentions · proposals · annotations
+entities · calendar · relationships · mentions · proposals · annotations · review
 external-refs · assets · search · audit · auth · mcp
 ```
 
 - **Light hexagonal boundary**: two input adapters (REST, MCP) → the same application services → Drizzle repositories → Postgres/S3.
 - **Golden rule**: the invariant "the MCP only ever creates proposals/annotations" lives **in the application service** (`createProposal`), not in the MCP controller — any new adapter inherits the guardrail.
+- **Review**: an acceptance is the manual save of the proposed change. `ReviewService.accept` runs the record's save path (`EntitiesService.applyUpdate`, re-validated against the record as it stands) and the decision's write in one transaction, the record row locked before the proposal row. `ReviewModule` is reachable from the session adapter only: `McpModule` never imports it, and a module-graph spec pins it — the half of the double lock the closed tool list does not cover.
 - **Mentions**: parsed on save (strict regex above) → `mentions` table; feeds backlinks, audit, graph.
 - **Thumbnails**: sharp at upload (WebP, longest edge ≤ 1024 px, never upscaled), stored in S3 next to the original. sharp reads no stream (v0.35): the upload streams to S3, then the stored object is read back once and decoded — at most one file of the cap's size in memory per upload.
 - **Assets**: an asset reference is the gateway path `/api/assets/<id>`, stored as a plain string in the fields. The type and dimensions come from decoding the stored bytes, never from what the client declared. The maximum upload size is an instance setting (`settings.max_upload_mb`, MB, 1–4096, default 50), read on every upload. Prose images are read server-side the way the editor reads them: its Markdown lexer (`marked`, behind `@tiptap/markdown`) with the tokenizers the editor registers — the typed-block and reference tokenizers are shared through `packages/schemas`, the table tokenizer comes from `@tiptap/extension-table` — and an HTML5 parser (`parse5`) for block-level HTML images.
@@ -67,10 +68,10 @@ mentions         (entity_id → entities, target_slug)
 entity_versions  (entity_id → entities, snapshot JSONB, at, source)
 proposals        (entity_id → entities ON DELETE CASCADE, content JSONB, justification,
                   status: proposed|accepted|rejected, source_token_id → mcp_tokens NULL,
-                  created_by → users NULL, created_at)
+                  created_by → users NULL, created_at, decided_at NULL, decided_by → users NULL)
 annotations      (entity_id → entities ON DELETE CASCADE, kind 'coherence', message,
                   source_token_id → mcp_tokens NULL, created_by → users NULL,
-                  created_at, resolved_at NULL)
+                  created_at, resolved_at NULL, resolved_by → users NULL)
 external_sources (id, name, url_template, enabled)
 external_refs    (source_id → external_sources, kind, name, url)
 folders          (id, name unique-ci, created_at)
@@ -110,6 +111,7 @@ settings         (key UNIQUE, value JSONB, updated_at)
 - Tokens are per-DM: each account creates, lists, rotates, revokes and deletes its own from the account page (secret shown once, only its SHA-256 stored). A token carries a lifetime in days and expires; a rotation replaces the secret — the previous one dies at once — and restarts the lifetime; a revoked token is not rotatable. The scope is a single cumulative **level** — `read` < `annotate` < `propose` — not a set of flags. Every tool result is scoped to the owner account's access (today the P1 rule: the whole world; owner or share grant once that model lands).
 - **No direct-write tool** — guaranteed by the token scope *and* by the application service (double lock): the adapter checks the scope before a tool runs, and `ProposalsService.create` / `AnnotationsService.create` re-check it themselves whatever adapter called them. Neither service writes a record.
 - A proposal's content is the edit form's vocabulary (`{ title?, tags?, fields? }`, only what changes), validated merged over the record as it stands at creation; the review re-validates at accept time.
+- **Review — the session's alone**: `GET /api/review?state=pending|decided` (the items awaiting decision, or the history, capped at 100 per kind), `GET /api/review/counts` (what the header entry shows), `GET /api/records/:slug/review` (one record's items), and three decisions: `POST /api/review/proposals/:id/accept`, `POST /api/review/proposals/:id/reject`, `POST /api/review/annotations/:id/resolve`. Accepting is the manual save of the proposed change — merged over the record as it stands, through the record's own save path, refused with the codes a manual save returns, and the proposal then stays awaiting — with the decision recorded in the same transaction. Rejecting and resolving write nothing but the item. Every route sits behind the session guard and none exists as an MCP tool: a harness never reaches a decision. A decision records the account and the time (`decided_at`, `decided_by`, `resolved_by`); a deleted account clears the reference and keeps the item.
 - Rate limiting is **opt-in** (`@nestjs/throttler` behind an `OptInThrottlerGuard`): a route is limited only where `@Throttle` stands — `/mcp` at 120 requests per minute per client address (`MCP_THROTTLE`), token minting at 10 per minute, plus login, first-startup and upload. The limiter keys a route behind the session guard on its account and a public route on the client address: behind the reverse proxy, set `TRUST_PROXY_HOPS=1`.
 - Import of public datasets (`external_refs`): manual/scheduled script launched by the DM — human action, never triggered by the AI.
 
