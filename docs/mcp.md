@@ -78,7 +78,14 @@ Proposals and annotations accumulate until the DM decides them — nothing is ap
 **Where to review**
 
 - **The Review page**: the header's **Review** entry (on every page) carries the number of items awaiting review — the proposals awaiting decision plus the unresolved annotations — and opens the page. **To review** lists them, the most recent first; **History** lists the decided ones with their outcome, the account that decided and the date. The count refreshes when the application window regains focus, so proposals created while you were in the harness are counted as you come back.
-- **The record itself**: a record carrying proposals or annotations shows a **review section after its backlinks**, with the same items and actions.
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:17b8850545ec170b4c13eba0b55320ba7a917e9a0585dbb34385ca2c833e88ed -->
+
+A review section on individual records is planned.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 **Reading a proposal**: it shows, for its title, its tags and each field it touches, the record's current value beside the proposed one, under the field's label — followed by the justification, the token it came through and its date. A prose value opens on demand (**Show the full change**). An annotation shows its message, its token and its date.
 

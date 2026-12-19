@@ -98,6 +98,17 @@ describe("ReviewLists — a proposal as a change", () => {
     expect(screen.getByRole("button", { name: "Reject the proposal on Waterdeep" })).toBeDefined();
   });
 
+  it("distinguishes structured values with the same leaf value under different keys", async () => {
+    const proposal = reviewProposal({
+      current: { title: "Waterdeep", tags: [], fields: { statistics: { optional: { first: 1 } } } },
+      content: { fields: { statistics: { optional: { second: 1 } } } },
+    });
+    renderWithProviders(<Harness lists={{ proposals: [proposal], annotations: [] }} />);
+    const cells = within(await screen.findByRole("table")).getAllByRole("cell");
+    expect(cells[0].textContent).toMatch(/optional.*first/);
+    expect(cells[1].textContent).toMatch(/optional.*second/);
+  });
+
   it("reads an empty current value as empty, not as missing", async () => {
     const proposal = reviewProposal({
       content: { tags: ["city", "port"] },

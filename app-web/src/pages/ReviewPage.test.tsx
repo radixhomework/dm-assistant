@@ -117,23 +117,26 @@ describe("ReviewPage", () => {
   });
 
   it("opens the history with the outcome, the decider and the date, and no action", async () => {
+    const decidedAt = "2026-12-19T09:00:00.000Z";
+    const resolvedAt = "2026-12-19T09:30:00.000Z";
+    const dates = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
     answers["/api/review?state=decided"] = {
       body: {
         proposals: [
           reviewProposal({
             status: "rejected",
-            decidedAt: "2026-12-19T09:00:00.000Z",
+            decidedAt,
             decidedBy: { id: "30000000-0000-4000-8000-000000000002", displayName: "Ada" },
           }),
         ],
-        annotations: [reviewAnnotation({ resolvedAt: "2026-12-19T09:30:00.000Z" })],
+        annotations: [reviewAnnotation({ resolvedAt })],
       },
     };
     renderWithProviders(<ReviewPage />);
     await vi.waitFor(() => expect(screen.getByRole("status")).toBeDefined());
     fireEvent.click(screen.getByRole("button", { name: "History" }));
-    expect(await screen.findByText("Rejected on Dec 19, 2026 by Ada")).toBeDefined();
-    expect(screen.getByText("Resolved on Dec 19, 2026")).toBeDefined();
+    expect(await screen.findByText(`Rejected on ${dates.format(new Date(decidedAt))} by Ada`)).toBeDefined();
+    expect(screen.getByText(`Resolved on ${dates.format(new Date(resolvedAt))}`)).toBeDefined();
     expect(statusLine()).toBe("2 decided items.");
     expect(screen.getByRole("button", { name: "History" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.queryByRole("button", { name: /^Accept / })).toBeNull();
@@ -170,6 +173,8 @@ describe("ReviewPage", () => {
   it("refetches the lists and announces the outcome after an accept", async () => {
     answers["/api/review?state=pending"] = { body: PENDING };
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(["gaps"], { records: [], recordCount: 0, markerCount: 0 });
+    client.setQueryData(["tags"], []);
     renderWithProviders(<ReviewPage />, { client });
     const reads = () => calls.filter((call) => call === "GET /api/review?state=pending").length;
     await screen.findByText("2 items await a decision.");
@@ -183,6 +188,8 @@ describe("ReviewPage", () => {
     await vi.waitFor(() => expect(reads()).toBe(2));
     const announced = await screen.findByText("The proposal is accepted and the record is updated.");
     expect(announced.getAttribute("role")).toBe("status");
+    expect(client.getQueryState(["gaps"])?.isInvalidated).toBe(true);
+    expect(client.getQueryState(["tags"])?.isInvalidated).toBe(true);
     expect(screen.getByText("1 item awaits a decision.")).toBeDefined();
     // Switching to the history retires the announcement.
     fireEvent.click(screen.getByRole("button", { name: "History" }));

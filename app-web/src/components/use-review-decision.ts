@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { refreshGapInventory } from "../api/gaps.js";
 import {
   acceptProposal,
   refreshReview,
@@ -75,6 +76,8 @@ export function useReviewDecision(options: {
       setPendingId(null);
       refreshReview(client);
       if (appliedRecordId !== null) {
+        refreshGapInventory(client);
+        void client.invalidateQueries({ queryKey: ["tags"] });
         void client.invalidateQueries({ queryKey: ["record", appliedRecordId] });
       }
       options.invalidate?.(client);
