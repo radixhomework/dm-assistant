@@ -898,5 +898,59 @@
         "thumbnail": "thumbnail"
       }
     }
+  },
+  "review":   {
+    "title": "Review",
+    "count_one": "{{count}} item to review",
+    "count_other": "{{count}} items to review",
+    "state": {
+      "pending": "To review",
+      "decided": "History"
+    },
+    "proposals": "Proposals",
+    "annotations": "Annotations",
+    "toReview_one": "{{count}} item awaits a decision.",
+    "toReview_other": "{{count}} items await a decision.",
+    "empty": "Nothing to review: no proposal awaits and no annotation is open.",
+    "decided_one": "{{count}} decided item.",
+    "decided_other": "{{count}} decided items.",
+    "historyEmpty": "No decision yet.",
+    "error": "Loading the review failed.",
+    "tags": "Tags",
+    "current": "Current",
+    "proposed": "Proposed",
+    "emptyValue": "(empty)",
+    "showChange": "Show the full change",
+    "hideChange": "Hide the full change",
+    "justification": "Justification",
+    "proposedOn": "Proposed on {{date}}",
+    "annotatedOn": "Annotated on {{date}}",
+    "via": "via {{token}}",
+    "tokenDeleted": "a deleted token",
+    "outcome": {
+      "accepted": "Accepted",
+      "rejected": "Rejected",
+      "resolved": "Resolved"
+    },
+    "decidedOn": "{{outcome}} on {{date}}",
+    "decidedBy": "{{outcome}} on {{date}} by {{name}}",
+    "accept": "Accept",
+    "reject": "Reject",
+    "resolve": "Resolve",
+    "acceptConfirm": "Apply this change to the record? This cannot be undone.",
+    "statusAccepted": "The proposal is accepted and the record is updated.",
+    "statusRejected": "The proposal is rejected; the record is unchanged.",
+    "statusResolved": "The annotation is resolved.",
+    "invalidFields": "Refused fields: {{keys}}",
+    "stateLabel": "Review state",
+    "changeColumn": "Change",
+    "proposalsEmpty": "No proposal awaits decision.",
+    "proposalsDecidedEmpty": "No decided proposal.",
+    "annotationsEmpty": "No unresolved annotation.",
+    "annotationsDecidedEmpty": "No resolved annotation.",
+    "acceptOf": "Accept the proposal on {{title}}",
+    "rejectOf": "Reject the proposal on {{title}}",
+    "resolveOf": "Resolve the annotation on {{title}}",
+    "proseHidden": "Long text, not shown yet"
   }
 }
