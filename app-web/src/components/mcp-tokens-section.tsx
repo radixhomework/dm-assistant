@@ -337,12 +337,12 @@ function TokenList({
   onRevoke,
   onDelete,
 }: {
-  tokens: UseQueryResult<McpToken[]>;
-  formatDate: (iso: string) => string;
-  rotatingIds: ReadonlySet<string>;
-  onRotate: (token: McpToken) => void;
-  onRevoke: (token: McpToken) => void;
-  onDelete: (token: McpToken) => void;
+  readonly tokens: UseQueryResult<McpToken[]>;
+  readonly formatDate: (iso: string) => string;
+  readonly rotatingIds: ReadonlySet<string>;
+  readonly onRotate: (token: McpToken) => void;
+  readonly onRevoke: (token: McpToken) => void;
+  readonly onDelete: (token: McpToken) => void;
 }) {
   const { t } = useTranslation();
   if (tokens.isPending) {
