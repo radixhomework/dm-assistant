@@ -71,6 +71,26 @@ A failed call is a tool error (`isError: true`) carrying `{ code, message, issue
 
 `content` accepts `title`, `tags` and `fields`, in any combination, at least one of them. It is checked against the record **as it stands** when the proposal is created, so the harness learns at once whether its proposal is applicable. The stored proposal stays in the `proposed` status until the DM reviews it.
 
+## Reviewing proposals and annotations
+
+Proposals and annotations accumulate until the DM decides them — nothing is applied, and the harness is never told the outcome. The decision is taken in the application, from a session; no token scope reaches it and no tool accepts, rejects or resolves anything.
+
+**Where to review**
+
+- **The Review page**: the header's **Review** entry (on every page) carries the number of items awaiting review — the proposals awaiting decision plus the unresolved annotations — and opens the page. **To review** lists them, the most recent first; **History** lists the decided ones with their outcome, the account that decided and the date. The count refreshes when the application window regains focus, so proposals created while you were in the harness are counted as you come back.
+- **The record itself**: a record carrying proposals or annotations shows a **review section after its backlinks**, with the same items and actions.
+
+**Reading a proposal**: it shows, for its title, its tags and each field it touches, the record's current value beside the proposed one, under the field's label — followed by the justification, the token it came through and its date. A prose value opens on demand (**Show the full change**). An annotation shows its message, its token and its date.
+
+**The three decisions**
+
+- **Accept** (confirmed first — an acceptance cannot be undone, records are not versioned) applies the change to the record exactly as saving the edit form would: the proposed title, tags and field values replace the stored ones, every other value stays. The content is checked **again against the record as it stands at that moment**. If the record would refuse it — a field the template no longer accepts, an asset that no longer exists, a record that became read-only (imported from a public dataset) — the acceptance is refused with the reason (the field keys are named), the record is unchanged and **the proposal stays awaiting**; edit the record by hand or reject it. Content already applied by hand is a no-op: the proposal is simply marked accepted.
+- **Reject** records the decision and changes nothing else. The proposal stays readable in the history.
+- **Resolve** closes an annotation the same way: the record is untouched and the annotation joins the history.
+
+A proposal is decided once and an annotation resolved once. If the same item is decided from two tabs, the second attempt answers that it was already decided and the lists refresh.
+
+Each decision records **the account that took it and the time**. Deleting that account, the account that created the item or its token keeps the item in the history, without the deleted reference. Deleting a record deletes its proposals and annotations.
 ## Managing tokens
 
 Every account manages its own tokens from **My account → MCP tokens**: the list (name, scope, created date, expiry or revocation date, state), creation, and three actions per token.
