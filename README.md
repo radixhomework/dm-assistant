@@ -5,9 +5,9 @@ instance, structured lore records, coherence audit — and an assistant that
 creates nothing but flags what needs attention. See `PRODUCT.md`,
 `ARCHITECTURE.md`, `GOVERNANCE.md` and `AGENTS.md`.
 
-## Development (WSL)
+## Development
 
-Node 26 LTS via nvm, npm workspaces. Docker + Compose live in WSL.
+Node 26 LTS via nvm, npm workspaces. Docker + Compose are required.
 
 ```bash
 # 1. install
