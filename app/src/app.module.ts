@@ -18,6 +18,7 @@ import { CalendarModule } from "./calendar/calendar.module.js";
 import { MentionsModule } from "./mentions/mentions.module.js";
 import { ProposalsModule } from "./proposals/proposals.module.js";
 import { AnnotationsModule } from "./annotations/annotations.module.js";
+import { ReviewModule } from "./review/review.module.js";
 import { ExternalRefsModule } from "./external-refs/external-refs.module.js";
 import { AssetsModule } from "./assets/assets.module.js";
 import { AuditModule } from "./audit/audit.module.js";
@@ -56,6 +57,7 @@ export class AppModule {
         MentionsModule,
         ProposalsModule,
         AnnotationsModule,
+        ReviewModule,
         ExternalRefsModule,
         AssetsModule,
         AuditModule,
