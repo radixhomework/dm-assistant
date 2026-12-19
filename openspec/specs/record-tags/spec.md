@@ -21,7 +21,6 @@ Except for external-source catalog records, the record edit form SHALL offer a t
 - **WHEN** the DM types in the tags editor
 - **THEN** existing tags of the instance matching the input are offered for completion
 
-
 ### Requirement: Tags displayed on sheets
 The record reading view SHALL display the record's tags as chips; a record without tags SHALL display no tag section (empty means hidden).
 
@@ -34,7 +33,7 @@ The record reading view SHALL display the record's tags as chips; a record witho
 - **THEN** no tag section appears
 
 ### Requirement: Tag inventory
-The application SHALL expose an authenticated endpoint listing the distinct tags of the instance with the number of records carrying each, ordered alphabetically. This inventory feeds the tag filters, the completions and the admin Tags tab; the MCP `list_tags()` tool remains out of scope until the MCP phase.
+The application SHALL expose an authenticated endpoint listing the distinct tags of the instance with the number of records carrying each, ordered alphabetically. This inventory feeds the tag filters, the completions and the admin Tags tab; the MCP `list_tags()` tool reads the same inventory.
 
 #### Scenario: Inventory reflects records
 - **WHEN** the endpoint is called
