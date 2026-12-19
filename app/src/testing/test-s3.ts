@@ -4,9 +4,9 @@ import sharp from "sharp";
 
 /**
  * A real S3 for the asset-gateway integration specs: the CI service
- * container, or a throwaway MinIO started by hand locally
- * (docs/assets.md). Specs skip explicitly — never silently pass — when
- * `S3_TEST_ENDPOINT` is absent.
+ * container, or the one the test servers provide (docs/testing.md).
+ * Specs skip explicitly — never silently pass — when `S3_TEST_ENDPOINT`
+ * is absent.
  */
 export const s3TestConfig = (() => {
   const endpoint = process.env.S3_TEST_ENDPOINT;

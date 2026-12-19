@@ -2,6 +2,9 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
+    // The throwaway Postgres and MinIO of a run, started before any
+    // spec loads (test-databases change — docs/testing.md).
+    globalSetup: ["./vitest.global-setup.ts"],
     // Surface test failures as GitHub Actions annotations: the CI log
     // itself is not readable without a token.
     reporters: process.env.CI ? ["default", "github-actions"] : ["default"],

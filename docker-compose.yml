@@ -20,7 +20,21 @@ services:
       S3_BUCKET: ${S3_BUCKET}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}
+      # Client address for the rate limiter: 1 behind the reverse proxy
+      # of a deployment (docs/mcp.md); unset reads as "no proxy".
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS}
+      # Session cookies are signed with SESSION_SECRET and, behind TLS,
+      # marked Secure. Passed as they come: unset, Compose hands the
+      # application an empty value and it refuses to start on it — a
+      # deployment cannot run on the development secret written in the
+      # repository. The local override provides the development values.
+      SESSION_SECRET: ${SESSION_SECRET}
+      COOKIE_SECURE: ${COOKIE_SECURE}
     ports:
+      # Reachable from the reverse proxy only, in a deployment that sets
+      # TRUST_PROXY_HOPS: a client coming in here directly chooses the
+      # client address the rate limiter keys on (docs/mcp.md, "For the
+      # operator"). Bind to the proxy's host or filter to its addresses.
       - "${APP_PORT}:3000"
     depends_on:
       postgres:

@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import postgres from "postgres";
-import { envSchema } from "@dm/schemas";
-import { resetTables, testDb } from "../testing/test-db.js";
+import { resetTables, testDb, TEST_DATABASE_URL } from "../testing/test-db.js";
 import { FoldersService } from "./folders.service.js";
 import {
   FolderNameInvalidError,
@@ -23,8 +22,8 @@ describe("FoldersService", () => {
   const service = new FoldersService(testDb);
 
   /** The other parties of the deletion race: one connection each. */
-  const holder = postgres(envSchema.parse(process.env).DATABASE_URL, { max: 1 });
-  const assigner = postgres(envSchema.parse(process.env).DATABASE_URL, { max: 1 });
+  const holder = postgres(TEST_DATABASE_URL, { max: 1 });
+  const assigner = postgres(TEST_DATABASE_URL, { max: 1 });
   let holding = false;
 
   async function stopHolding(): Promise<void> {

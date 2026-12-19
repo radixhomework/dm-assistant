@@ -32,9 +32,13 @@ export class UsersController {
   }
 
   @Patch(":id/status")
-  setStatus(@Param("id") id: string, @Body() body: { status?: string }) {
+  setStatus(
+    @Param("id") id: string,
+    @Body() body: { status?: string },
+    @Req() req: AuthedRequest,
+  ) {
     const status = body?.status === "blocked" ? "blocked" : "active";
-    return this.usersService.setStatus(id, status);
+    return this.usersService.setStatus(id, status, req.user!.id);
   }
 
   @Post(":id/password")

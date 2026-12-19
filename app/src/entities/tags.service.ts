@@ -6,6 +6,7 @@ import { DB } from "../database/database.module.js";
 import { normalizeTags } from "./entities.service.js";
 
 export type TagActionResult = { renamed: number } | { merged: number };
+export type TagInventoryEntry = { tag: string; count: number };
 
 /**
  * SQL-side normalization of a stored tag value — the same rules as
@@ -18,7 +19,9 @@ const NORM = (value: SQL) =>
   sql`lower(regexp_replace(btrim(${value}), '\\s+', ' ', 'g'))`;
 
 /**
- * Instance-wide tag management (record-tags capability, admin only):
+ * Tag inventory and instance-wide tag management (record-tags
+ * capability): the inventory is read by every account; rename/merge are
+ * admin only. Rename
  * rename rewrites every record carrying the tag; merge absorbs it into
  * a target — records already carrying the target are deduplicated.
  * One transaction per action, reporting the touched record count.
@@ -27,6 +30,26 @@ const NORM = (value: SQL) =>
 @Injectable()
 export class TagsService {
   constructor(@Inject(DB) private readonly db: Db) {}
+
+  /**
+   * The instance's tag inventory: each distinct tag with the number of
+   * records carrying it, alphabetically. Read by the REST endpoint and
+   * the MCP `list_tags()` tool alike.
+   */
+  async inventory(): Promise<TagInventoryEntry[]> {
+    // Count RECORDS per tag, not array occurrences: a record whose tags
+    // array repeats a value must count once.
+    const rows = (await this.db.execute(sql`
+      SELECT tag, count(*) AS count
+      FROM (
+        SELECT DISTINCT e.id, t.tag
+        FROM entities e, unnest(e.tags) AS t(tag)
+      ) AS record_tags
+      GROUP BY tag
+      ORDER BY tag ASC
+    `)) as Array<{ tag: string; count: string | number }>;
+    return rows.map((row) => ({ tag: row.tag, count: Number(row.count) }));
+  }
 
   async rename(input: RenameTagInput): Promise<{ renamed: number }> {
     // Normalize each value separately: the shared helper deduplicates,

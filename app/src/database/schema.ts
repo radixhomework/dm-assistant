@@ -253,6 +253,98 @@ export const relationships = pgTable(
 );
 
 /**
+ * MCP access tokens (mcp-tokens capability, ARCHITECTURE §5): one row
+ * per harness secret. Only the SHA-256 of the secret is stored — the
+ * secret is shown to its owner once, at creation. A single scope LEVEL
+ * (cumulative: annotate includes read, propose includes both); revocation
+ * is a timestamp, the row stays for the list. The lifetime is kept on the
+ * row because a rotation restarts it; the expiry is what /mcp enforces.
+ */
+export const mcpTokens = pgTable(
+  "mcp_tokens",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    scope: text("scope", { enum: ["read", "annotate", "propose"] }).notNull(),
+    /** The lifetime chosen at creation, in days: what a rotation restarts. */
+    lifetimeDays: integer("lifetime_days").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    /** Creation (or last rotation) plus the lifetime. */
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [index("mcp_tokens_account_idx").on(t.accountId)],
+);
+
+/**
+ * Modification proposals (proposals-and-annotations capability): a set
+ * of changes to ONE record, stored and never applied here — the DM
+ * accepts or rejects. The content uses the edit form's vocabulary
+ * (`{ title?, tags?, fields? }`), checked against the record's template
+ * at creation. Deleting the record drops its proposals; deleting the
+ * token or the author clears the reference and keeps the row (history).
+ */
+export const proposals = pgTable(
+  "proposals",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    entityId: uuid("entity_id")
+      .notNull()
+      .references(() => entities.id, { onDelete: "cascade" }),
+    content: jsonb("content").notNull(),
+    justification: text("justification").notNull(),
+    status: text("status", { enum: ["proposed", "accepted", "rejected"] })
+      .notNull()
+      .default("proposed"),
+    sourceTokenId: uuid("source_token_id").references(() => mcpTokens.id, {
+      onDelete: "set null",
+    }),
+    createdBy: uuid("created_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [index("proposals_entity_idx").on(t.entityId)],
+);
+
+/**
+ * Coherence annotations (proposals-and-annotations capability): a
+ * message flagging an inconsistency on ONE record, for the DM to
+ * resolve. Never changes the record. Deleting the record drops its
+ * annotations; deleting the token or the author clears the reference.
+ */
+export const annotations = pgTable(
+  "annotations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    entityId: uuid("entity_id")
+      .notNull()
+      .references(() => entities.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull().default("coherence"),
+    message: text("message").notNull(),
+    sourceTokenId: uuid("source_token_id").references(() => mcpTokens.id, {
+      onDelete: "set null",
+    }),
+    createdBy: uuid("created_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (t) => [index("annotations_entity_idx").on(t.entityId)],
+);
+
+/**
  * `@slug` mentions parsed from record bodies on save (PRE-SPEC.md §6).
  * Rows reference the target by slug text — a deleted target keeps its
  * rows so the rendering marks the mention as a dead link.

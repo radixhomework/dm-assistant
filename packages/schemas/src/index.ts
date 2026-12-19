@@ -3,6 +3,7 @@ export * from "./entities.js";
 export * from "./env.js";
 export * from "./external-refs.js";
 export * from "./folders.js";
+export * from "./mcp.js";
 export * from "./error-codes.js";
 export * from "./open5e.js";
 export * from "./settings.js";

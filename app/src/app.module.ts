@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { APP_GUARD } from "@nestjs/core";
 import type { DynamicModule } from "@nestjs/common";
 import type { Env } from "@dm/schemas";
 import { ENV } from "./config/env.js";
@@ -20,6 +21,14 @@ import { AnnotationsModule } from "./annotations/annotations.module.js";
 import { ExternalRefsModule } from "./external-refs/external-refs.module.js";
 import { AssetsModule } from "./assets/assets.module.js";
 import { AuditModule } from "./audit/audit.module.js";
+import { ThrottlerModule } from "@nestjs/throttler";
+import { OptInThrottlerGuard, THROTTLER_CONFIGURATION } from "./opt-in-throttler.guard.js";
+
+/** Global rate-limit wiring: only `@Throttle`d routes are limited. */
+export const ThrottlerGuardProvider = {
+  provide: APP_GUARD,
+  useClass: OptInThrottlerGuard,
+};
 
 /**
  * Modulith root (ARCHITECTURE.md §4): one process serves the API (/api),
@@ -50,11 +59,15 @@ export class AppModule {
         ExternalRefsModule,
         AssetsModule,
         AuditModule,
+        ThrottlerModule.forRoot(THROTTLER_CONFIGURATION),
       ],
       controllers: [HealthController],
       providers: [
         { provide: ENV, useValue: env },
         AuthGuardProvider,
+        // After the session guard, so a limit counts authenticated
+        // requests; opt-in — see opt-in-throttler.guard.ts.
+        ThrottlerGuardProvider,
       ],
       exports: [ENV],
     };

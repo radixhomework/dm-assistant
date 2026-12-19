@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
 import { AdminPage } from "./AdminPage";
 import { renderWithProviders } from "../testing/render.js";
@@ -203,5 +203,42 @@ describe("AdminPage actions", () => {
         worldName: "New name",
       });
     });
+  });
+
+  it("offers no block action on the administrator's own row", async () => {
+    const me = { id: "admin-1", username: "admin", email: "a@b.c", displayName: "Head Admin", role: "admin", status: "active", uiLocale: null };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input === "/api/auth/me") return { ok: true, json: async () => me };
+        if (input === "/api/bootstrap") {
+          return { ok: true, json: async () => ({ adminExists: true, worldName: "W" }) };
+        }
+        if (input === "/api/admin/users") {
+          return {
+            ok: true,
+            json: async () => [
+              me,
+              { ...me, id: "dm-2", username: "dm", displayName: "Other DM", role: "dm" },
+            ],
+          };
+        }
+        if (input === "/api/admin/settings") {
+          return {
+            ok: true,
+            json: async () => ({ worldName: "W", distanceUnit: "m", weightUnit: "kg", volumeUnit: "L", maxUploadMb: 50 }),
+          };
+        }
+        return { ok: true, status: 204, json: async () => ({}) };
+      }),
+    );
+    renderWithProviders(<AdminPage />, "/admin");
+    // Wait for the users tab content.
+    await vi.waitFor(() => expect(screen.getByText("Other DM")).toBeDefined());
+
+    const own = screen.getByText("Head Admin").closest("li")!;
+    const other = screen.getByText("Other DM").closest("li")!;
+    expect(within(own).queryByText("Block")).toBeNull();
+    expect(within(other).getByText("Block")).toBeDefined();
   });
 });

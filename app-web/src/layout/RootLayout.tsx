@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { Outlet, Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import {
+  Outlet,
+  Link,
+  useNavigate,
+  useRouterState,
+} from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
@@ -42,9 +47,7 @@ const currentOn = (active: boolean): "page" | undefined =>
 
 /** The sidebar a route shows. */
 type SidebarMode =
-  | { kind: "lore" }
-  | { kind: "campaign"; id: string }
-  | { kind: "none" };
+  { kind: "lore" } | { kind: "campaign"; id: string } | { kind: "none" };
 /** The shell pages: no sidebar, no section of the header highlighted. */
 const SHELL_PAGES = new Set([
   "/",
@@ -69,9 +72,8 @@ const SHELL_PAGES = new Set([
  */
 function resolveShellContext(pathname: string) {
   const loreRecordMatch = /^\/lore\/([^/]+)$/.exec(pathname);
-  const campaignPathMatch = /^\/campaigns\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?/.exec(
-    pathname,
-  );
+  const campaignPathMatch =
+    /^\/campaigns\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?/.exec(pathname);
   let mode: SidebarMode = { kind: "lore" };
   if (SHELL_PAGES.has(pathname)) {
     mode = { kind: "none" };
@@ -81,7 +83,10 @@ function resolveShellContext(pathname: string) {
     mode = { kind: "lore" };
   }
   const activeRecordId =
-    loreRecordMatch?.[1] ?? campaignPathMatch?.[3] ?? campaignPathMatch?.[2] ?? null;
+    loreRecordMatch?.[1] ??
+    campaignPathMatch?.[3] ??
+    campaignPathMatch?.[2] ??
+    null;
 
   const loreActive = pathname === "/lore" || mode.kind === "lore";
   const campaignsActive = mode.kind === "campaign" || pathname === "/campaigns";
@@ -120,7 +125,9 @@ export function RootLayout() {
   // Keep the previous count out of the header while a refresh is pending
   // or after it fails. The inventory page reports errors and offers retry.
   const gapCount =
-    gaps.fetchStatus !== "idle" || gaps.isError ? 0 : (gaps.data?.markerCount ?? 0);
+    gaps.fetchStatus !== "idle" || gaps.isError
+      ? 0
+      : (gaps.data?.markerCount ?? 0);
   const gapEntryLabel =
     gapCount > 0 ? t("gaps.count", { count: gapCount }) : t("gaps.title");
 
@@ -164,19 +171,24 @@ export function RootLayout() {
       ) : (
         <>
           <header className="shrink-0 border-b border-[#1e211c] bg-[#2e332b]">
-            <div className="mx-auto flex w-full max-w-[1200px] items-center gap-4 px-6 py-3">
+            {/* The header spans the window (app-layout decision 1): the
+             * world name at the left edge, the utilities at the right. */}
+            <div className="flex w-full items-center gap-4 px-6 py-3">
               {user && mode.kind !== "none" && (
                 <button
                   type="button"
                   aria-label={t("nav.sidebar")}
                   aria-expanded={sidebarOpen}
                   onClick={() => setSidebarOpen((open) => !open)}
-                  className="rounded-md p-1.5 text-background/75 transition-colors duration-200 hover:bg-[#1e211c] hover:text-background md:hidden"
+                  className="rounded-md p-1.5 text-background/75 transition-colors duration-200 hover:bg-[#1e211c] hover:text-background md:hidden wide:hidden"
                 >
                   <Menu className="size-5" aria-hidden />
                 </button>
               )}
-              <Link to="/" className="font-display text-2xl font-semibold text-background">
+              <Link
+                to="/"
+                className="font-display text-2xl font-semibold text-background"
+              >
                 {worldName ?? t("app.title")}
               </Link>
               <nav className="ml-4 flex items-center gap-2">
@@ -288,14 +300,18 @@ export function RootLayout() {
               )}
             </div>
           </header>
-          <div className="mx-auto flex w-full max-w-[1200px] min-h-0 flex-1 items-stretch">
+          {/* Below 1700 px the sidebar and the content share the 1000 px
+           * block; from 1700 px the sidebar is pinned against the left
+           * edge, out of the flow, and the 1000 px content is centred
+           * in the window (app-layout decision 3). */}
+          <div className="relative mx-auto flex w-full max-w-[1000px] min-h-0 flex-1 items-stretch wide:max-w-none wide:justify-center">
             {mode.kind !== "none" && (
               <aside
                 className={`${
                   sidebarOpen
                     ? "fixed inset-y-0 left-0 z-50 flex w-72 flex-col overflow-y-auto bg-surface shadow-xl"
                     : "hidden"
-                } md:static md:z-auto md:flex md:min-h-0 md:w-[260px] md:shrink-0 md:flex-col md:overflow-hidden md:border-r md:border-border`}
+                } md:static md:z-auto md:flex md:min-h-0 md:w-[280px] md:shrink-0 md:flex-col md:overflow-hidden md:border-r md:border-border wide:absolute wide:flex wide:inset-y-0 wide:left-0 wide:w-[280px]`}
               >
                 <div className="flex items-center justify-end px-2 pt-3 md:hidden">
                   <button
@@ -325,14 +341,14 @@ export function RootLayout() {
               <div
                 aria-hidden
                 onClick={() => setSidebarOpen(false)}
-                className="fixed inset-0 z-40 bg-black/40 md:hidden"
+                className="fixed inset-0 z-40 bg-black/40 md:hidden wide:hidden"
               />
             )}
             {/* The scroll pane carries no padding: a padded scroll
              * container would let content show through the strip above a
              * sticky header (sticky pins below the top padding). Pages
              * pad themselves through this wrapper instead. */}
-            <main className="pane-scroll min-h-0 min-w-0 flex-1 overflow-y-auto">
+            <main className="pane-scroll min-h-0 min-w-0 flex-1 overflow-y-auto wide:w-full wide:max-w-[1000px] wide:shrink-0">
               <div className="px-6 py-8">
                 <Outlet />
               </div>

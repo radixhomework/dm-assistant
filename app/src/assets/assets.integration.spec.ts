@@ -13,7 +13,7 @@ import { registerBodyParsers } from "../api/body-parsers.js";
 import { SessionStore } from "../auth/session.store.js";
 import { assets, folders, sessions } from "../database/schema.js";
 import { AssetsService } from "./assets.service.js";
-import { testDb } from "../testing/test-db.js";
+import { TEST_DATABASE_URL, testDb } from "../testing/test-db.js";
 import { sign } from "cookie-signature";
 import { emptyBucket, noisePng, png, s3TestConfig, testBucket } from "../testing/test-s3.js";
 
@@ -128,7 +128,7 @@ gatewaySuite("Asset gateway (integration)", () => {
     bucket = testBucket("gateway");
     process.env.SEC = "x";
     const env: Env = envSchema.parse({
-      DATABASE_URL: process.env.DATABASE_URL,
+      DATABASE_URL: TEST_DATABASE_URL,
       ...s3TestConfig,
       S3_BUCKET: bucket,
     });

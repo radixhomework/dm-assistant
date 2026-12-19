@@ -15,5 +15,6 @@ import { AuditService } from "./audit.service.js";
   imports: [ScheduleModule.forRoot(), AssetsModule],
   controllers: [AuditController],
   providers: [AuditService],
+  exports: [AuditService],
 })
 export class AuditModule {}

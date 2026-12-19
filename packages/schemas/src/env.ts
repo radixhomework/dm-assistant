@@ -15,8 +15,20 @@ export const envSchema = z.object({
     .min(1)
     .default("postgres://dm:dm@localhost:5432/dm_assistant"),
   UI_LOCALE: z.enum(locales).default("en"),
+  /**
+   * Session cookie signing secret. Unset (development outside Compose),
+   * the development secret applies; SET BUT EMPTY — what the deployment
+   * compose passes when the environment forgets it — startup fails: a
+   * deployment must choose its own (docs/mcp.md).
+   */
   SESSION_SECRET: z.string().min(16).default("dev-only-session-secret"),
   COOKIE_SECURE: z.enum(["true", "false"]).default("false"),
+  /**
+   * Reverse-proxy hops the application trusts for the client address
+   * (the rate limiter keys on it): 0 = no proxy (development), 1 = the
+   * single reverse proxy of the production stack (ARCHITECTURE §9).
+   */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
   /**
    * Asset storage (ARCHITECTURE §6): an internal S3-compatible store
    * reached by the gateway only. The defaults address the MinIO service

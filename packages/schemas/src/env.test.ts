@@ -58,4 +58,20 @@ describe("envSchema", () => {
       expect(paths).toContain("PORT");
     }
   });
+
+  it("refuses a session secret set but empty, as the deployment compose passes it", () => {
+    const result = envSchema.safeParse({ SESSION_SECRET: "" });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues.map((issue) => issue.path.join("."))).toContain("SESSION_SECRET");
+    }
+    expect(envSchema.safeParse({ COOKIE_SECURE: "" }).success).toBe(false);
+  });
+
+  it("trusts no proxy hop by default and reads TRUST_PROXY_HOPS", () => {
+    expect(envSchema.parse({}).TRUST_PROXY_HOPS).toBe(0);
+    expect(envSchema.parse({ TRUST_PROXY_HOPS: "1" }).TRUST_PROXY_HOPS).toBe(1);
+    expect(envSchema.safeParse({ TRUST_PROXY_HOPS: "-1" }).success).toBe(false);
+    expect(envSchema.safeParse({ TRUST_PROXY_HOPS: "many" }).success).toBe(false);
+  });
 });

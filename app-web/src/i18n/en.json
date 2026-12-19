@@ -150,7 +150,6 @@
     "username": "Username"
   },
   "login": {
-    "title": "Log in",
     "password": "Password",
     "submit": "Log in",
     "username": "Username",
@@ -235,7 +234,54 @@
     "username": "Username",
     "attribution": "Attribution",
     "attributionHint": "Game content credits (SRD 5.2 and 5.1, CC-BY-4.0) and the sources used on this instance.",
-    "attributionLink": "Open the attribution page"
+    "attributionLink": "Open the attribution page",
+    "mcpTokens": {
+      "title": "MCP tokens",
+      "intro": "A token lets an AI harness reach this instance's MCP server: it reads the records, and — depending on the scope — flags inconsistencies and proposes changes. It never writes a record; you decide.",
+      "empty": "No token yet. Create one to connect a harness.",
+      "listLabel": "MCP tokens",
+      "name": "Token name",
+      "namePlaceholder": "e.g. my assistant",
+      "scope": "Scope",
+      "scopes": {
+        "read": {
+          "label": "Read",
+          "hint": "Reads and searches records. Nothing else."
+        },
+        "annotate": {
+          "label": "Read and annotate",
+          "hint": "Reads, and flags coherence inconsistencies on records for you to resolve."
+        },
+        "propose": {
+          "label": "Read, annotate and propose",
+          "hint": "Reads, annotates, and proposes modifications. Nothing applies until you accept it."
+        }
+      },
+      "create": "Create token",
+      "revealTitle": "Token « {{name}} » is created.",
+      "secretLabel": "Secret",
+      "copySecret": "Copy the secret",
+      "endpointLabel": "Server address",
+      "copyEndpoint": "Copy the server address",
+      "copy": "Copy",
+      "copied": "Copied",
+      "revealNotice": "The secret is shown this once only: the application keeps just its fingerprint and cannot display it again. Copy it into your harness now.",
+      "done": "I have copied it",
+      "createdOn": "Created on {{date}}",
+      "revokedOn": "Revoked on {{date}}",
+      "revoke": "Revoke",
+      "revokeConfirm": "Revoke the token « {{name}} »? The harness using it stops working immediately.",
+      "lifetime": "Lifetime",
+      "lifetimeUnit": "days",
+      "lifetimeHelp": "The token expires this many days after its creation. Rotating its key restarts the count.",
+      "expiresOn": "Expires on {{date}}",
+      "expiredOn": "Expired on {{date}}",
+      "rotate": "Rotate key",
+      "rotateConfirm": "Rotate the key of « {{name}} »? The previous secret stops working immediately.",
+      "rotateTitle": "The key of « {{name}} » is regenerated.",
+      "delete": "Delete",
+      "deleteConfirm": "Delete the token « {{name}} »? The proposals and annotations it created are kept."
+    }
   },
   "admin": {
     "title": "Admin",
@@ -258,6 +304,7 @@
     "deleteUserConfirm": "Delete this user? This cannot be undone.",
     "userHasCampaigns": "This user still has campaigns — deletion refused.",
     "selfDelete": "You cannot delete your own account.",
+    "selfBlock": "You cannot block your own account.",
     "passwordReset": "Password updated.",
     "save": "Save",
     "saved": "Saved.",
@@ -779,7 +826,16 @@
     "asset_in_use": "This asset is used by records — remove it from them first.",
     "folder_name_taken": "A folder already carries this name.",
     "folder_name_invalid": "The folder name must have between 1 and 80 characters.",
-    "folder_not_found": "This folder does not exist."
+    "folder_not_found": "This folder does not exist.",
+    "mcp_token_invalid": "The token needs a name, a scope and a lifetime.",
+    "mcp_token_not_found": "This token does not exist.",
+    "mcp_token_revoked": "This token is revoked. Create a new one to issue a new secret.",
+    "mcp_arguments_invalid": "These arguments do not match the tool.",
+    "mcp_scope_insufficient": "This token's scope does not allow that action.",
+    "proposal_content_invalid": "The proposed change is empty or too large.",
+    "proposal_justification_invalid": "The proposal needs a justification.",
+    "annotation_message_invalid": "The annotation needs a message."
+
   },
   "attribution": {
     "title": "Attribution",

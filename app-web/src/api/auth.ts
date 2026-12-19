@@ -33,7 +33,9 @@ export function fetchBootstrapState(): Promise<BootstrapState> {
  * the router guard guarantees it is loaded before any page renders.
  */
 export function getWorldName(): string | null {
-  return queryClient.getQueryData<BootstrapState>(["bootstrap"])?.worldName ?? null;
+  return (
+    queryClient.getQueryData<BootstrapState>(["bootstrap"])?.worldName ?? null
+  );
 }
 
 export type ProfileInput = {
@@ -78,6 +80,10 @@ export async function logout(): Promise<void> {
     // The session may already be gone (expired, network down); the local
     // auth state is cleared regardless so the UI still leaves the page.
   } finally {
+    // Everything cached belongs to the account that is leaving: the next
+    // one must never see a list the previous account loaded (tokens,
+    // profile, …) while its own is on its way.
+    queryClient.clear();
     queryClient.setQueryData(["me"], null);
     await queryClient.invalidateQueries({ queryKey: ["me"] });
   }

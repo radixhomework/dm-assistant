@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { BadRequestException } from "@nestjs/common";
 import postgres from "postgres";
 import { envSchema } from "@dm/schemas";
-import { testDb, resetTables } from "../testing/test-db.js";
+import { testDb, resetTables, TEST_DATABASE_URL } from "../testing/test-db.js";
 import { assetReferences, assets, entities } from "../database/schema.js";
 import { writeAssetReferences } from "../entities/entities.service.js";
 import { AssetInUseError } from "./asset-errors.js";
@@ -29,7 +29,7 @@ describe("asset deletion racing reference writers", () => {
   const ASSET_A = "9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b";
 
   /** The other party of every race: one connection, one transaction. */
-  const rival = postgres(envSchema.parse(process.env).DATABASE_URL, { max: 1 });
+  const rival = postgres(TEST_DATABASE_URL, { max: 1 });
   let racing = false;
 
   async function beginRace(): Promise<void> {
