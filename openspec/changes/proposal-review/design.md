@@ -1,0 +1,71 @@
+## Context
+
+`ProposalsService.create(input, actor)` and `AnnotationsService.create(input, actor)` are the only methods of the two services; `actor` is an `McpCaller` (`{ tokenId, accountId, scope }`). Both modules import `EntitiesModule` for the record read and the read-only guard only, `McpModule` imports both, and `mcp.controller.spec.ts` closes the list twice: the tool names, and the controller's write calls (the two `create` methods only).
+
+The tables exist (migration `0015`, `0016` the latest): `proposals(id, entity_id → entities CASCADE, content jsonb, justification, status proposed|accepted|rejected, source_token_id → mcp_tokens SET NULL, created_by → users SET NULL, created_at)`, indexed by entity; `annotations` the same plus `resolved_at`. Nothing in the code sets a status or a resolution today.
+
+`EntitiesService.update(slug, input)` runs one transaction: row read `for update`, `assertSourceEditable`, `validateFields` on the fields object **the payload carries as a whole** ("the payload always carries the full fields object when provided"), search vector, mentions rebuilt, asset references rebuilt (`asset_not_found`). A proposal's content is the opposite shape — partial by nature (`{ title?, tags?, fields? }`, only the keys it carries) — and `create` validates it merged over the record.
+
+Auth is one global `AuthGuard` (`APP_GUARD`), opted out with `@Public()`; controllers read `req.user!.id` (`AuthedRequest`), check a `:id` against a UUID regexp before the database (`tokenIdOf`) and answer `204` to state actions. Errors are `{ code, message }`; a code must be listed in `packages/schemas/src/error-codes.ts` and translated in both catalogs, or `parity.test.ts` fails. `@dm/schemas` is consumed from `dist/`.
+
+In the PWA: routes are declared in `main.tsx` (code-based TanStack Router), the header utilities are hand-written `Link`s in `RootLayout.tsx`, `SHELL_PAGES` decides the sidebar, and mutations are async handlers with `useState` (no `useMutation`). The gap entry's count comes from `gapInventoryOptions` (`staleTime: Infinity`, `retry: false`), refreshed by `refreshGapInventory(client)` at every UI write site and hidden while a refresh is in flight or has failed. `refetchOnWindowFocus` is off globally — a refetch mid-edit resets form state (`query-client.ts`). Tests stub `fetch` by path; the record page tests answer any unmatched URL with the record body. `ProseSection` renders prose through `ProseEditor` in read-only mode.
+
+Records are not versioned (decision of 2026-11-21, records-editor change): an accepted proposal leaves no snapshot of the previous values.
+
+See proposal.md for motivation and scope, and `specs/` for the required behavior.
+
+## Goals / Non-Goals
+
+**Goals**
+- Every pending item is reachable in one tap from any page, and decided in two gestures from the inbox or from the record.
+- A decision path that a token cannot reach, by module graph and not only by convention.
+- An acceptance that is exactly the manual save of the proposed change: same validation, same refusals, same side effects.
+
+**Non-Goals**
+- Telling whether a proposal is still applicable before the DM accepts it — the accept is the single check, as ARCHITECTURE §7 already states.
+- A word-level diff of prose: the item shows the current value beside the proposed one.
+- Delivering new proposals in real time — no polling, no push.
+- Shared UI primitives: the page uses the hand-rolled shapes of the existing pages.
+
+## Decisions
+
+1. **A `ReviewModule` holds the review; the creation services stay creation-only.** New `app/src/review/`: `ReviewService` (lists, counts, accept, reject, resolve), `ReviewController` (`/api/review`), `RecordReviewController` (`/api/records/:slug/review` — a second `api/records` controller, as `external-refs.controller.ts` already does), registered in `AppModule`. `ReviewModule` imports `EntitiesModule` alone — the save path; it reads the proposals and annotations tables itself and needs neither creation service — and `McpModule` never imports it nor anything exporting `ReviewService`. `ProposalsService` and `AnnotationsService` are not modified. *Alternative: `accept`/`reject` on `ProposalsService`, `resolve` on `AnnotationsService` — rejected: both services are exported to `McpModule`, and the record write path would sit one injection away from the token adapter. The lock would rest on the controller's discipline, not on the graph.*
+
+2. **One transaction for the accept, through the save path.** `EntitiesService.update` splits: `applyUpdate(tx, id, input)` holds today's transaction body unchanged, and `update` becomes `this.db.transaction(tx => this.applyUpdate(tx, …))` with the same signature and behavior. `ReviewService.accept(proposalId, accountId)` runs one transaction: read the proposal for its record id, lock the record row, lock and re-read the proposal, refuse it if it is no longer `proposed`, build the input, `applyUpdate`, mark it accepted. The lock order record → proposal is the order a record deletion takes through the cascade (the `entities` row, then its `proposals` rows), so the two never wait on each other in a cycle. A refusal thrown by `applyUpdate` rolls everything back. *Alternative: `update()` then a second statement marking the proposal — rejected: a failure between the two leaves an applied proposal still pending, applicable twice.*
+
+3. **What applying means.** The input is the proposed title and tags when present, and `fields` = the record's stored fields overlaid with the proposal's fields — the merge `create` validated, so a partial proposal touches only what it names. `applyUpdate` then validates the merged object exactly as a manual save does: the template schema (unknown keys included), foreign images, asset existence, the source-readonly guard. Content the DM already applied by hand is a no-op and is marked accepted. *Alternative: replaying the creation's `offendingFieldKeys` filter so that a violation outside the touched keys does not refuse — rejected: the edit form would refuse the same record, and the accept must not write what a manual save could not.*
+
+4. **Three decision columns.** Migration `0017_review_decisions.sql`, hand-written with its journal entry like every migration since `0006` (drizzle-kit's last snapshot predates them, so `db:generate` cannot run): `proposals.decided_at`, `proposals.decided_by → users ON DELETE SET NULL`, `annotations.resolved_by → users ON DELETE SET NULL` (`resolved_at` exists). Nullable, no backfill — no row carries a decision today. `app/src/database/review.spec.ts` pins the columns, their nullability and the delete rules, as `mcp.spec.ts` does for `0015`. No new index: the tables hold hundreds of rows at most, and the per-record index serves the record section. *Alternative: the status and `resolved_at` alone — rejected: `created_by` names the proposer's account, never the decider, and a decided proposal could not say when.*
+
+5. **Three reads, three actions, behind the session guard by default.** `GET /api/review?state=pending|decided` (default `pending`) answers `{ proposals, annotations }` — pending lists complete, decided lists capped at 100 per kind, ordered by decision time. `GET /api/review/counts` answers the two pending numbers: the header entry's payload, since a pending list carries proposal contents of up to 64 kB each and the entry is mounted on every page. `GET /api/records/:slug/review` answers one record's two lists, every state. `POST /api/review/proposals/:id/accept`, `…/:id/reject` and `POST /api/review/annotations/:id/resolve` answer `204`. An item carries its `record`, its `author`, its `token` and, for a proposal, `current` — the record's title, tags and the stored values of the keys it touches — so the page shows the change without one record fetch per item. Codes: `proposal_not_found`, `annotation_not_found` (404, a malformed id included, checked in the controller before the database), `proposal_already_decided`, `annotation_already_resolved` (409). No route is `@Public()`. *Alternative: deriving the count from the pending list, as the inventory entry does — rejected: the payload. Alternative: `/api/proposals` and `/api/annotations` as two resources — rejected: the inbox is one page of two lists, and one resource matches the page and its cache key.*
+
+6. **The header entry follows the inventory's model, plus a focus refresh.** A new icon link beside the audit entry in `RootLayout.tsx`; `SHELL_PAGES` gains `/review`. The count comes through `reviewCountOptions` (`staleTime: 0`, `retry: false`, `refetchOnWindowFocus: true`) and is hidden while a refresh is in flight or has failed, like the gap count. `refetchOnWindowFocus: true` is a per-query option: the global default stays off with its mid-edit rationale, and a counter has no form state to reset. `refreshReview(client)` cancels and invalidates the `["review"]` keys; every decision calls it, and so does every place records are deleted (the record page, the source purge), since a record takes its items with it. The review lists carry the same options. *Alternative: polling — rejected: a timer for a personal instance, where the real workflow is the DM leaving the harness and coming back to the window. Alternative: turning the option on globally — rejected: `query-client.ts` records why it is off.*
+
+7. **The page and its pieces.** `pages/ReviewPage.tsx` (route `/review`, `useRequireAuth`, the sticky heading of the other shell pages), `components/review-proposal-card.tsx` and `components/review-annotation-row.tsx` (shared by the page and the record section), `components/record-review-section.tsx` (self-contained: its own query `["record-review", slug]` and its own mutations), `api/review.ts`. Mutations follow the house pattern — an async handler, `useState` for the pending id and the error, then invalidation — kept small for the Sonar complexity gate. Accept asks a confirmation (the house `confirm()`, unless the impeccable design provides a dialog): nothing versions the record and an acceptance cannot be undone. Reject and resolve are immediate — the item stays readable in the history. After a decision: `refreshReview()` and, on an accept, invalidation of `["record", id]` so an open reading view shows the new values. A refusal is shown on its item through `errors.<code>`, the field keys as stored. *Alternative: folding the inbox into `/audit` — rejected: report-only by specification and by three tests of `AuditPage.test.tsx`.*
+
+8. **Harness text is untrusted input.** The justification and the annotation message are React text nodes, never markup. A proposed prose value is rendered through the sheet's own read-only prose renderer (`ProseEditor`), which builds a document under the editor schema — the path the record sheet uses for stored prose; other values are text. No `dangerouslySetInnerHTML` in the new components. One read-only editor per prose value shown is a cost, so an item's values render on demand (the item expands) and the inbox stays light.
+
+9. **The existing `fetch` stubs.** The record section adds a query to `RecordSheet`, and the record page tests answer any unmatched URL with the record body: each of those stubs gains `/api/records/<id>/review`, answered by a shared empty-review fixture under `app-web/src/testing/`. `RootLayout.test.tsx`'s path list gains `/review` (and `/audit`, which it lacks today).
+
+10. **Labels and dates.** A `review` namespace in both catalogs and the four `errors.*` codes; `npm run build -w @dm/schemas` precedes the parity test and the typecheck. Dates go through `Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" })`: the local formatter of `mcp-tokens-section.tsx` moves to a shared `app-web/src/i18n/format.ts` both use.
+
+11. **The capability's Purpose.** The Purpose of `proposals-and-annotations` gains the review when the delta specs are synced — a delta cannot change an existing capability's Purpose.
+
+## Risks / Trade-offs
+
+- [An acceptance cannot be undone — records are not versioned] → The item shows the current values beside the proposed ones, the accept asks a confirmation, and the accepted proposal keeps the applied content in the history. No snapshot is introduced here: that would reverse a recorded decision.
+- [A proposal gone stale] → The accept is the single check; a refusal names the field keys and leaves the item pending. No applicability pre-computation in the lists: N validations per request for a warning the DM may never need.
+- [Two DMs, or two tabs, decide the same item] → Row locks in one transaction; the second call answers `409` and the client refreshes its lists.
+- [The count hides a new proposal until the window regains focus or a decision happens] → Accepted: no polling. The entry is one tap away, and its page refetches on mount.
+- [The module graph drifts — `McpModule` later imports the review] → A module test fails on it, next to the existing closed-list tests.
+- [The fallthrough `fetch` stubs feed the record body to the new section] → The shared empty-review fixture in every record page stub; the section renders nothing on an empty answer.
+- [Many read-only editor instances on the inbox] → Values render on demand; a pending list holds a handful of items in practice.
+- [The history cap hides old decisions] → 100 per kind; the record section shows a record's complete trail. Paging is a follow-up if the history grows.
+
+## Migration Plan
+
+One additive migration (`0017`): three nullable columns and two foreign keys, no backfill, no change to an existing row. A deployment runs the migration step (`npm run db:migrate -w app`) before the updated image serves requests — the new code reads columns the previous schema lacks. No proxy change: the endpoints live under `/api`, the same origin, already routed. Rollback: the previous image ignores the three columns; dropping them is optional and loses the decision trail.
+
+## Open Questions
+
+- For the DM, outside this change: `AGENTS.md` §4 states that template-derived labels stay verbatim English and outside the i18n catalogs, while the record sheets translate them through `fields.*` and the audit page shows the stored key. The review follows the sheet ("the label the record sheet uses"); which of the two the policy describes is the DM's to say.
