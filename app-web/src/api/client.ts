@@ -39,6 +39,8 @@ export async function api<T>(
       | null;
     const message = payload?.message ?? res.statusText;
     if (payload?.code) {
+      // The whole refusal travels: its payload names what it refuses
+      // (the field keys of a fields_invalid, the records of an asset_in_use).
       throw new ApiError(message, payload.code, payload);
     }
     throw new Error(message);
