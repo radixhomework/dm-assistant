@@ -92,6 +92,10 @@ describe("0015_mcp migration", () => {
       "source_token_id",
       "created_by",
       "created_at",
+      // The decision columns arrive with 0017 (ALTER TABLE ADD COLUMN:
+      // at the end, in ordinal order).
+      "decided_at",
+      "decided_by",
     ]);
     expect(await columns("annotations")).toEqual([
       "id",
@@ -102,6 +106,7 @@ describe("0015_mcp migration", () => {
       "created_by",
       "created_at",
       "resolved_at",
+      "resolved_by",
     ]);
   });
 

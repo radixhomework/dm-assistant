@@ -834,7 +834,11 @@
     "mcp_scope_insufficient": "This token's scope does not allow that action.",
     "proposal_content_invalid": "The proposed change is empty or too large.",
     "proposal_justification_invalid": "The proposal needs a justification.",
-    "annotation_message_invalid": "The annotation needs a message."
+    "annotation_message_invalid": "The annotation needs a message.",
+    "proposal_not_found": "This proposal does not exist.",
+    "proposal_already_decided": "This proposal has already been accepted or rejected.",
+    "annotation_not_found": "This annotation does not exist.",
+    "annotation_already_resolved": "This annotation is already resolved."
 
   },
   "attribution": {

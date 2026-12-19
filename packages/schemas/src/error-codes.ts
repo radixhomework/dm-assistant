@@ -53,5 +53,11 @@ export const errorCodes = [
   "annotation_message_invalid",
   "mcp_token_not_found",
   "mcp_token_revoked",
+  // The review (proposals-and-annotations capability): an unknown item,
+  // and a second decision on one already decided.
+  "proposal_not_found",
+  "proposal_already_decided",
+  "annotation_not_found",
+  "annotation_already_resolved",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];

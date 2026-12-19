@@ -834,7 +834,11 @@
     "mcp_scope_insufficient": "Le niveau de ce jeton ne permet pas cette action.",
     "proposal_content_invalid": "La modification proposée est vide ou trop volumineuse.",
     "proposal_justification_invalid": "La proposition a besoin d'une justification.",
-    "annotation_message_invalid": "L'annotation a besoin d'un message."
+    "annotation_message_invalid": "L'annotation a besoin d'un message.",
+    "proposal_not_found": "Cette proposition n'existe pas.",
+    "proposal_already_decided": "Cette proposition a déjà été acceptée ou refusée.",
+    "annotation_not_found": "Cette annotation n'existe pas.",
+    "annotation_already_resolved": "Cette annotation est déjà résolue."
 
   },
   "attribution": {
