@@ -105,70 +105,7 @@ export class ProposalsService {
     // imported record (srd-catalog-import).
     await this.entities.assertSourceEditable(record, content);
 
-    // The image destinations of the proposed fields, checked on their
-    // own: the template validation below stops at the first violation of
-    // the MERGED record — one the proposal does not touch must not hide
-    // an external image it introduces.
-    if (content.fields !== undefined) {
-      const { foreign } = parseAssetReferences(content.fields);
-      if (foreign.length > 0) {
-        throw new BadRequestException({
-          code: "fields_invalid",
-          message: "fields_invalid",
-          issues: foreign.map(({ key }) => ({
-            path: key,
-            message: ASSET_REFERENCE_MESSAGE,
-          })),
-        });
-      }
-    }
-
-    // … and the assets it names must exist: the save path refuses an
-    // unknown id (asset_not_found); a proposal leaves the reference for
-    // the accept time, so it refuses it now, naming the field.
-    if (content.fields !== undefined) {
-      const missing = await this.missingAssetFields(content.fields);
-      if (missing.length > 0) {
-        throw new BadRequestException({
-          code: "fields_invalid",
-          message: "fields_invalid",
-          issues: missing.map((key) => ({
-            path: key,
-            message: "asset_not_found",
-          })),
-        });
-      }
-    }
-
-    // Validated MERGED over the record as it stands: a created proposal
-    // is applicable when the DM sees it (the review re-validates at
-    // accept time — the record may have moved since).
-    if (content.fields !== undefined) {
-      const merged = {
-        ...((record.fields ?? {}) as Record<string, unknown>),
-        ...content.fields,
-      };
-      try {
-        validateFields(record.type, merged);
-      } catch (error) {
-        if (!(error instanceof BadRequestException)) throw error;
-        const response = error.getResponse() as FieldsInvalidResponse;
-        const offending = offendingFieldKeys(
-          response.issues ?? [],
-          new Set(Object.keys(content.fields)),
-        );
-        if (offending.length > 0) {
-          throw new BadRequestException({
-            code: "fields_invalid",
-            message: "fields_invalid",
-            issues: offending.map((key) => ({
-              path: key,
-              message: "fields_invalid",
-            })),
-          });
-        }
-      }
-    }
+    await this.assertProposableFields(record, content);
 
     const [row] = await this.db
       .insert(proposals)
@@ -183,6 +120,75 @@ export class ProposalsService {
     // JSONB round-trips as unknown: the stored content is what the
     // schema parsed above.
     return { ...row, content: row.content as ProposalContent };
+  }
+
+  /**
+   * The proposed fields against the record as it stands, in the order
+   * that names the proposal's own doing first: an external image, an
+   * asset that does not exist, then the template — validated on the
+   * MERGED record, since a created proposal is applicable when the DM
+   * sees it (the review re-validates at accept time; the record may
+   * have moved since).
+   */
+  private async assertProposableFields(
+    record: { type: string; fields: unknown },
+    content: ProposalContent,
+  ): Promise<void> {
+    if (content.fields === undefined) return;
+    this.assertNoForeignImage(content.fields);
+    await this.assertAssetsExist(content.fields);
+    this.assertTemplateAccepts(record, content.fields);
+  }
+
+  private assertNoForeignImage(fields: Record<string, unknown>): void {
+    // Checked on their own: the template validation stops at the first
+    // violation of the MERGED record — one the proposal does not touch
+    // must not hide an external image it introduces.
+    const { foreign } = parseAssetReferences(fields);
+    if (foreign.length === 0) return;
+    throw fieldsInvalid(
+      foreign.map(({ key }) => ({
+        path: key,
+        message: ASSET_REFERENCE_MESSAGE,
+      })),
+    );
+  }
+
+  private async assertAssetsExist(
+    fields: Record<string, unknown>,
+  ): Promise<void> {
+    // The save path refuses an unknown id (asset_not_found); a proposal
+    // leaves the reference for the accept time, so it refuses it now.
+    const missing = await this.missingAssetFields(fields);
+    if (missing.length === 0) return;
+    throw fieldsInvalid(
+      missing.map((key) => ({ path: key, message: "asset_not_found" })),
+    );
+  }
+
+  private assertTemplateAccepts(
+    record: { type: string; fields: unknown },
+    fields: Record<string, unknown>,
+  ): void {
+    const merged = {
+      ...((record.fields ?? {}) as Record<string, unknown>),
+      ...fields,
+    };
+    try {
+      validateFields(record.type, merged);
+    } catch (error) {
+      if (!(error instanceof BadRequestException)) throw error;
+      const response = error.getResponse() as FieldsInvalidResponse;
+      const offending = offendingFieldKeys(
+        response.issues ?? [],
+        new Set(Object.keys(fields)),
+      );
+      if (offending.length > 0) {
+        throw fieldsInvalid(
+          offending.map((key) => ({ path: key, message: "fields_invalid" })),
+        );
+      }
+    }
   }
 
   /** The proposed fields naming an asset the instance does not hold. */
@@ -218,4 +224,14 @@ function parseContent(raw: Record<string, unknown>): ProposalContent {
     });
   }
   return parsed.data;
+}
+
+function fieldsInvalid(
+  issues: Array<{ path: string; message: string }>,
+): BadRequestException {
+  return new BadRequestException({
+    code: "fields_invalid",
+    message: "fields_invalid",
+    issues,
+  });
 }
