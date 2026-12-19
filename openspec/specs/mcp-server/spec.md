@@ -22,7 +22,7 @@ The application SHALL expose an MCP server at `/mcp` using the Streamable HTTP t
 - **THEN** it reaches the MCP server, never the application's HTML shell
 
 ### Requirement: Token authentication on /mcp
-Every `/mcp` request SHALL carry a Bearer token in the `Authorization` header. The request SHALL be refused with an authentication error, and no tool SHALL run, when the header is missing or malformed, when the token is unknown, when the token has been revoked, or when the token's account is blocked. A valid token SHALL identify the account that owns it; the tools act with that account's access. The secret of a token SHALL NOT be recoverable from the database.
+Every `/mcp` request SHALL carry a Bearer token in the `Authorization` header. The request SHALL be refused with an authentication error, and no tool SHALL run, when the header is missing or malformed, when the token is unknown, deleted, expired or revoked, or when the token's account is blocked. A valid token SHALL identify the account that owns it; the tools act with that account's access. The secret of a token SHALL NOT be recoverable from the database.
 
 #### Scenario: Missing token
 - **WHEN** a client sends a request to `/mcp` without an `Authorization` header
@@ -30,6 +30,10 @@ Every `/mcp` request SHALL carry a Bearer token in the `Authorization` header. T
 
 #### Scenario: Revoked token
 - **WHEN** a client sends a request with a token that its owner has revoked
+- **THEN** the request is refused with an authentication error
+
+#### Scenario: Expired token
+- **WHEN** a client sends a request with a token whose expiry has passed
 - **THEN** the request is refused with an authentication error
 
 #### Scenario: Blocked account
