@@ -315,10 +315,14 @@ describe("RootLayout navigation", () => {
     const classes = aside!.className;
     // 280 px wide, pinned out of the flow only from the `wide`
     // breakpoint (1700 px); below, the in-block sidebar of the block.
-    // It is a named breakpoint, in rem in styles.css like `md`: Tailwind
-    // sorts its rules after the `md` ones, where a px value would sort
-    // first and lose to `md:static`.
+    // It is a custom variant (a fixed 1700 px query): Tailwind sorts
+    // its rules after the `md` ones, where an arbitrary px value would
+    // sort first and lose to `md:static`.
     expect(classes).toMatch(/wide:absolute/);
+    // Self-sufficient from `wide`: `md` is in rem and starts above
+    // 1700 px on a very large initial font size, so the pinned sidebar
+    // shows on its own there, and the drawer's toggle and overlay go.
+    expect(classes).toMatch(/wide:flex/);
     expect(classes).toMatch(/wide:left-0/);
     expect(classes).toMatch(/wide:w-\[280px\]/);
     expect(classes).toMatch(/md:w-\[280px\]/);

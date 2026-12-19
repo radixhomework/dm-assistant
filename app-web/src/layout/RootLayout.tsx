@@ -180,7 +180,7 @@ export function RootLayout() {
                   aria-label={t("nav.sidebar")}
                   aria-expanded={sidebarOpen}
                   onClick={() => setSidebarOpen((open) => !open)}
-                  className="rounded-md p-1.5 text-background/75 transition-colors duration-200 hover:bg-[#1e211c] hover:text-background md:hidden"
+                  className="rounded-md p-1.5 text-background/75 transition-colors duration-200 hover:bg-[#1e211c] hover:text-background md:hidden wide:hidden"
                 >
                   <Menu className="size-5" aria-hidden />
                 </button>
@@ -311,7 +311,7 @@ export function RootLayout() {
                   sidebarOpen
                     ? "fixed inset-y-0 left-0 z-50 flex w-72 flex-col overflow-y-auto bg-surface shadow-xl"
                     : "hidden"
-                } md:static md:z-auto md:flex md:min-h-0 md:w-[280px] md:shrink-0 md:flex-col md:overflow-hidden md:border-r md:border-border wide:absolute wide:inset-y-0 wide:left-0 wide:w-[280px]`}
+                } md:static md:z-auto md:flex md:min-h-0 md:w-[280px] md:shrink-0 md:flex-col md:overflow-hidden md:border-r md:border-border wide:absolute wide:flex wide:inset-y-0 wide:left-0 wide:w-[280px]`}
               >
                 <div className="flex items-center justify-end px-2 pt-3 md:hidden">
                   <button
@@ -341,7 +341,7 @@ export function RootLayout() {
               <div
                 aria-hidden
                 onClick={() => setSidebarOpen(false)}
-                className="fixed inset-0 z-40 bg-black/40 md:hidden"
+                className="fixed inset-0 z-40 bg-black/40 md:hidden wide:hidden"
               />
             )}
             {/* The scroll pane carries no padding: a padded scroll
