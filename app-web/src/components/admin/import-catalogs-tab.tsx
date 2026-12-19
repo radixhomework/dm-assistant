@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/client.js";
 import { refreshGapInventory } from "../../api/gaps.js";
+import { refreshReview } from "../../api/review.js";
 import {
   confirmImport,
   confirmPurge,
@@ -174,6 +175,8 @@ export function ImportCatalogsTab() {
     try {
       const result = await confirmPurge(purgeCatalog, purgeSourceId, [...purgeAccepted]);
       refreshGapInventory(queryClient);
+      // A purged record takes its proposals and annotations with it.
+      refreshReview(queryClient);
       const blocked = result.blocked.length > 0
         ? " " + t("admin.import.purgeBlocked", { count: result.blocked.length })
         : "";

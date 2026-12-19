@@ -11,6 +11,7 @@ import { IllustrationBanner, ProseSections } from "../components/sheet-parts.js"
 import { useSlugAutoFill } from "../slug.js";
 import { useRequireAuth } from "./useRequireAuth.js";
 import { refreshGapInventory } from "../api/gaps.js";
+import { refreshReview } from "../api/review.js";
 import { templateSchemaOf } from "@dm/schemas";
 import type { Entity } from "../types.js";
 
@@ -242,6 +243,8 @@ export function CampaignViewPage() {
     try {
       await api(`/api/records/${targetSlug}`, { method: "DELETE" });
       refreshGapInventory();
+      // A record takes its proposals and annotations with it.
+      refreshReview();
       if (targetSlug === id) {
         void navigate({ to: "/campaigns" });
         return;
