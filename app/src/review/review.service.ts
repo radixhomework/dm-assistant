@@ -20,9 +20,6 @@ import { DB, type Db } from "../database/database.module.js";
 import { annotations, entities, mcpTokens, proposals, users } from "../database/schema.js";
 import { EntitiesService } from "../entities/entities.service.js";
 
-/** The transaction handle a drizzle transaction callback receives. */
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
-
 /**
  * The decided lists stop here, the most recent decision first: a
  * personal instance decides a handful of items a week, and a record's
@@ -147,8 +144,9 @@ export class ReviewService {
         .where(eq(proposals.id, proposalId))
         .limit(1);
       if (!target) throw notFound("proposal_not_found");
-      await tx
-        .select({ id: entities.id })
+      // The record is locked by its exact id, never looked up again.
+      const [record] = await tx
+        .select()
         .from(entities)
         .where(eq(entities.id, target.entityId))
         .for("update");
@@ -157,12 +155,12 @@ export class ReviewService {
         .from(proposals)
         .where(eq(proposals.id, proposalId))
         .for("update");
-      if (!proposal) throw notFound("proposal_not_found");
+      if (!record || !proposal) throw notFound("proposal_not_found");
       if (proposal.status !== "proposed") {
         throw alreadyDecided("proposal_already_decided");
       }
 
-      await this.entities.applyUpdate(tx, proposal.entityId, await inputOf(tx, proposal));
+      await this.entities.applyUpdate(tx, record, inputOf(record, proposal));
       await tx
         .update(proposals)
         .set({ status: "accepted", decidedAt: new Date(), decidedBy: accountId })
@@ -301,18 +299,14 @@ export class ReviewService {
  * the creation validated, so a partial proposal touches only what it
  * names.
  */
-async function inputOf(
-  tx: Tx,
-  proposal: { entityId: string; content: unknown },
-): Promise<UpdateEntityInput> {
+function inputOf(
+  record: { fields: unknown },
+  proposal: { content: unknown },
+): UpdateEntityInput {
   const content = proposalContentSchema.parse(proposal.content);
   let fields: Record<string, unknown> | undefined;
   if (content.fields !== undefined) {
-    const [record] = await tx
-      .select({ fields: entities.fields })
-      .from(entities)
-      .where(eq(entities.id, proposal.entityId));
-    fields = { ...((record?.fields ?? {}) as Record<string, unknown>), ...content.fields };
+    fields = { ...((record.fields ?? {}) as Record<string, unknown>), ...content.fields };
   }
   return {
     ...(content.title !== undefined ? { title: content.title } : {}),

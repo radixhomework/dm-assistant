@@ -153,29 +153,34 @@ export class EntitiesService {
     // concurrent partial save (title-only vs fields-only) must never
     // build the search vector from a stale read (CodeRabbit round-1
     // review — the vector followed fields the write no longer carries).
-    return this.db.transaction((tx) => this.applyUpdate(tx, slug, input));
+    return this.db.transaction(async (tx) => {
+      // The route addresses the record by its slug or by its uuid.
+      const [existing] = await tx
+        .select()
+        .from(entities)
+        .where(or(eq(entities.slug, slug), sql`${entities.id}::text = ${slug}`))
+        .for("update");
+      if (!existing) {
+        throw new NotFoundException(`Record '${slug}' not found`);
+      }
+      return this.applyUpdate(tx, existing, input);
+    });
   }
 
   /**
-   * The save path, inside the caller's transaction: the row read and
-   * its lock, the read-only guard, the validation, the write, and the
-   * sets that follow the saved fields (mentions, asset references).
+   * The save path, on a row the caller holds locked in its transaction:
+   * the read-only guard, the validation, the write, and the sets that
+   * follow the saved fields (mentions, asset references). The row comes
+   * in rather than an identifier — the save never resolves one itself,
+   * so a record whose slug spells another's uuid is never a candidate.
    * `update` is the HTTP adapter's entry; the review service runs the
    * same path inside the transaction that records an accepted proposal.
    */
   async applyUpdate(
     tx: Tx,
-    slug: string,
+    existing: EntityRow,
     input: UpdateEntityInput,
   ): Promise<EntityRow> {
-    const [existing] = await tx
-      .select()
-      .from(entities)
-      .where(or(eq(entities.slug, slug), sql`${entities.id}::text = ${slug}`))
-      .for("update");
-    if (!existing) {
-      throw new NotFoundException(`Record '${slug}' not found`);
-    }
     // Source-data read-only guard (srd-catalog-import decision 5): a
     // record bound to an external source changes only through a
     // re-import — the DM-authored fields stay editable.

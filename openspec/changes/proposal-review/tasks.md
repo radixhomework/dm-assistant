@@ -7,7 +7,7 @@ Implementation rounds — one branch per round, merged to main at round end (the
 
 ## 2. Record write path
 
-- [x] 2.1 Split `EntitiesService.update` into `update` (the transaction wrapper, same signature) and `applyUpdate(tx, slugOrId, input)` (today's transaction body, unchanged). Verify: the existing `entities.service` specs pass without being edited.
+- [x] 2.1 Split `EntitiesService.update` into `update` (the transaction wrapper, same signature) and `applyUpdate(tx, slugOrId, input)` (today's transaction body, unchanged). Verify: the existing `entities.service` specs pass without being edited. *Applied as: `applyUpdate(tx, existing, input)` takes the row the caller locked — a "slug or id" lookup inside the save path could hit a record whose slug spells the target's uuid (PR #20 review); `update` resolves and locks the row itself, a regression spec pins the accept.*
 
 ## 3. Review service
 

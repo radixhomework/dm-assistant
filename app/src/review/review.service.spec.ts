@@ -273,6 +273,34 @@ describe("ReviewService (database)", () => {
       });
     });
 
+    it("saves the proposed record, never a record whose slug spells its uuid", async () => {
+      // The decoy comes first in the table: a lookup by "slug or id"
+      // would meet it before the target and save the wrong record.
+      const targetId = crypto.randomUUID();
+      await testDb.execute(
+        sql`INSERT INTO entities (slug, type, perimeter, title, fields)
+            VALUES (${targetId}, 'places', 'world', 'Decoy', '{}')`,
+      );
+      await testDb.execute(
+        sql`INSERT INTO entities (id, slug, type, perimeter, title, fields)
+            VALUES (${targetId}, 'target', 'places', 'world', 'Target', '{}')`,
+      );
+      const proposal = await propose({ title: "Decided" }, "target");
+
+      await service.accept(proposal.id, dm);
+
+      const titles = await testDb.execute<{ slug: string; title: string }>(
+        sql`SELECT slug, title FROM entities
+            WHERE id = ${targetId} OR slug = ${targetId}
+            ORDER BY slug`,
+      );
+      expect(titles).toEqual([
+        { slug: targetId, title: "Decoy" },
+        { slug: "target", title: "Decided" },
+      ]);
+      expect(await decisionOf(proposal.id)).toMatchObject({ status: "accepted" });
+    });
+
     it("is the manual save of the same values: vector, mentions and asset references", async () => {
       await entities.create({
         slug: "neverwinter",
