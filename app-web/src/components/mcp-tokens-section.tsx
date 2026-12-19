@@ -1,4 +1,8 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from "@tanstack/react-query";
 import { Check, Copy } from "lucide-react";
 import { useRef, useState } from "react";
 import type { TFunction } from "i18next";
@@ -162,9 +166,10 @@ export function McpTokensSection() {
 
       {revealed && (
         <RevealedSecret
-          // Keyed by the token: the copy state of a secret never carries
-          // over to the next one revealed.
-          key={revealed.token.id}
+          // Keyed by the secret: the copy state never carries over to
+          // the next one revealed — another token's, or the same
+          // token's after a rotation.
+          key={revealed.token.secret}
           title={revealed.title}
           token={revealed.token}
           onDone={() => setRevealed(null)}
@@ -249,32 +254,14 @@ export function McpTokensSection() {
         </p>
       </form>
 
-      {tokens.isPending ? (
-        <p className="mt-4 text-sm text-muted">{t("common.loading")}</p>
-      ) : tokens.isError ? (
-        <p className="mt-4 text-sm text-radish">{messageOf(tokens.error, t)}</p>
-      ) : tokens.data.length === 0 ? (
-        <p className="mt-6 text-sm text-muted">
-          {t("account.mcpTokens.empty")}
-        </p>
-      ) : (
-        <ul
-          className="mt-6 flex flex-col gap-1"
-          aria-label={t("account.mcpTokens.listLabel")}
-        >
-          {tokens.data.map((token) => (
-            <TokenRow
-              key={token.id}
-              token={token}
-              formatDate={formatDate}
-              rotating={rotatingIds.has(token.id)}
-              onRotate={onRotate}
-              onRevoke={onRevoke}
-              onDelete={onDelete}
-            />
-          ))}
-        </ul>
-      )}
+      <TokenList
+        tokens={tokens}
+        formatDate={formatDate}
+        rotatingIds={rotatingIds}
+        onRotate={onRotate}
+        onRevoke={onRevoke}
+        onDelete={onDelete}
+      />
     </section>
   );
 }
@@ -337,6 +324,57 @@ function TokenRow(props: {
         </button>
       </span>
     </li>
+  );
+}
+
+/** The list of the account's tokens: loading, the error, the empty
+ * state, or the rows. */
+function TokenList({
+  tokens,
+  formatDate,
+  rotatingIds,
+  onRotate,
+  onRevoke,
+  onDelete,
+}: {
+  tokens: UseQueryResult<McpToken[]>;
+  formatDate: (iso: string) => string;
+  rotatingIds: ReadonlySet<string>;
+  onRotate: (token: McpToken) => void;
+  onRevoke: (token: McpToken) => void;
+  onDelete: (token: McpToken) => void;
+}) {
+  const { t } = useTranslation();
+  if (tokens.isPending) {
+    return <p className="mt-4 text-sm text-muted">{t("common.loading")}</p>;
+  }
+  if (tokens.isError) {
+    return (
+      <p className="mt-4 text-sm text-radish">{messageOf(tokens.error, t)}</p>
+    );
+  }
+  if (tokens.data.length === 0) {
+    return (
+      <p className="mt-6 text-sm text-muted">{t("account.mcpTokens.empty")}</p>
+    );
+  }
+  return (
+    <ul
+      className="mt-6 flex flex-col gap-1"
+      aria-label={t("account.mcpTokens.listLabel")}
+    >
+      {tokens.data.map((token) => (
+        <TokenRow
+          key={token.id}
+          token={token}
+          formatDate={formatDate}
+          rotating={rotatingIds.has(token.id)}
+          onRotate={onRotate}
+          onRevoke={onRevoke}
+          onDelete={onDelete}
+        />
+      ))}
+    </ul>
   );
 }
 

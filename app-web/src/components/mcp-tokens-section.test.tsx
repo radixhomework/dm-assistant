@@ -21,6 +21,7 @@ let calls: Array<{ method: string; path: string; body: unknown }>;
 let mintedSecret: string;
 let refuseCreation: string | null;
 let refuseRotation: string | null;
+let rotations: number;
 
 function stateOf(token: Omit<Stored, "state">): Stored["state"] {
   if (token.revokedAt !== null) return "revoked";
@@ -33,6 +34,7 @@ function mockApi() {
   stored = [];
   calls = [];
   mintedSecret = "dmt_a-new-secret-value";
+  rotations = 0;
   refuseCreation = null;
   refuseRotation = null;
   vi.stubGlobal(
@@ -124,7 +126,12 @@ function mockApi() {
         stored = stored.map((token) => (token.id === id ? rotated : token));
         return {
           ok: true,
-          json: async () => ({ ...rotated, secret: mintedSecret }),
+          json: async () => ({
+            ...rotated,
+            // Each rotation mints a new secret.
+            secret:
+              ++rotations === 1 ? mintedSecret : "dmt_rotated-again-value",
+          }),
         };
       }
       if (method === "DELETE" && input.startsWith(`${BASE}/`)) {
@@ -482,6 +489,31 @@ describe("McpTokensSection", () => {
     secret.select = select;
     fireEvent.click(screen.getByLabelText("Copy the secret"));
     await waitFor(() => expect(select).toHaveBeenCalled());
+    expect(screen.queryByText("Copied")).toBeNull();
+  });
+
+  it("does not claim Copied for the secret a rotation just replaced", async () => {
+    vi.stubGlobal("navigator", {
+      ...navigator,
+      clipboard: { writeText: vi.fn(async () => {}) },
+    });
+    stored = [token()];
+    renderWithProviders(<McpTokensSection />);
+    const list = await screen.findByRole("list", { name: "MCP tokens" });
+    fireEvent.click(within(list).getByText("Rotate key"));
+    await screen.findByText("The key of « claude » is regenerated.");
+    fireEvent.click(screen.getByLabelText("Copy the secret"));
+    expect(await screen.findByText("Copied")).toBeDefined();
+
+    // The same token, rotated again without dismissing: the new secret
+    // is not in the clipboard.
+    const rows = screen.getByRole("list", { name: "MCP tokens" });
+    fireEvent.click(within(rows).getByText("Rotate key"));
+    await waitFor(() =>
+      expect((screen.getByLabelText("Secret") as HTMLInputElement).value).toBe(
+        "dmt_rotated-again-value",
+      ),
+    );
     expect(screen.queryByText("Copied")).toBeNull();
   });
 
