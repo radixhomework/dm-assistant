@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { sql } from "drizzle-orm";
+import { assets } from "../database/schema.js";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CatalogSourcesService } from "../catalog-sources/sources.service.js";
 import { EntitiesService } from "../entities/entities.service.js";
@@ -180,6 +181,37 @@ describe("ProposalsService (database)", () => {
       response: { code: "fields_invalid", issues: [{ path: "public_description" }] },
     });
     expect((await testDb.execute(sql`SELECT id FROM proposals`)).length).toBe(0);
+  });
+
+  it("refuses an image naming an asset the instance does not hold, and accepts one it does", async () => {
+    const missing = "00000000-0000-0000-0000-000000000000";
+    const held = "9a4f0c1e-2b3d-4e5f-8a6b-7c8d9e0f1a2b";
+    const proposing = (id: string) =>
+      service.create(
+        {
+          slug: "waterdeep",
+          content: { fields: { public_description: `![map](/api/assets/${id})` } },
+          justification: "why",
+        },
+        propose,
+      );
+    await expect(proposing(missing)).rejects.toMatchObject({
+      response: { code: "fields_invalid", issues: [{ path: "public_description" }] },
+    });
+    expect((await testDb.execute(sql`SELECT id FROM proposals`)).length).toBe(0);
+
+    // The paired case: the same proposal, an asset that exists.
+    await testDb.insert(assets).values({
+      id: held,
+      s3Key: `assets/${held}/original`,
+      thumbnailKey: `assets/${held}/thumbnail.webp`,
+      fileName: "map.png",
+      contentType: "image/png",
+      size: 1000,
+      width: 100,
+      height: 100,
+    });
+    await expect(proposing(held)).resolves.toMatchObject({ status: "proposed" });
   });
 
   it("refuses an empty content and an absent justification", async () => {

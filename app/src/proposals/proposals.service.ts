@@ -4,6 +4,7 @@ import {
   Inject,
   Injectable,
 } from "@nestjs/common";
+import { inArray } from "drizzle-orm";
 import {
   proposalContentSchema,
   proposalJustificationSchema,
@@ -11,9 +12,15 @@ import {
   type ProposalContent,
 } from "@dm/schemas";
 import { DB, type Db } from "../database/database.module.js";
-import { proposals } from "../database/schema.js";
-import { EntitiesService, validateFields } from "../entities/entities.service.js";
-import { ASSET_REFERENCE_MESSAGE, parseAssetReferences } from "../assets/asset-references.js";
+import { assets, proposals } from "../database/schema.js";
+import {
+  EntitiesService,
+  validateFields,
+} from "../entities/entities.service.js";
+import {
+  ASSET_REFERENCE_MESSAGE,
+  parseAssetReferences,
+} from "../assets/asset-references.js";
 import type { McpCaller } from "../mcp/mcp-tokens.service.js";
 
 export type ProposalView = {
@@ -74,7 +81,10 @@ export class ProposalsService {
     private readonly entities: EntitiesService,
   ) {}
 
-  async create(input: CreateProposalInput, actor: McpCaller): Promise<ProposalView> {
+  async create(
+    input: CreateProposalInput,
+    actor: McpCaller,
+  ): Promise<ProposalView> {
     // Second lock: the scope is verified here, not only by the adapter.
     if (!scopeAllows(actor.scope, "propose")) {
       throw new ForbiddenException({
@@ -108,6 +118,23 @@ export class ProposalsService {
           issues: foreign.map(({ key }) => ({
             path: key,
             message: ASSET_REFERENCE_MESSAGE,
+          })),
+        });
+      }
+    }
+
+    // … and the assets it names must exist: the save path refuses an
+    // unknown id (asset_not_found); a proposal leaves the reference for
+    // the accept time, so it refuses it now, naming the field.
+    if (content.fields !== undefined) {
+      const missing = await this.missingAssetFields(content.fields);
+      if (missing.length > 0) {
+        throw new BadRequestException({
+          code: "fields_invalid",
+          message: "fields_invalid",
+          issues: missing.map((key) => ({
+            path: key,
+            message: "asset_not_found",
           })),
         });
       }
@@ -156,6 +183,29 @@ export class ProposalsService {
     // JSONB round-trips as unknown: the stored content is what the
     // schema parsed above.
     return { ...row, content: row.content as ProposalContent };
+  }
+
+  /** The proposed fields naming an asset the instance does not hold. */
+  private async missingAssetFields(
+    fields: Record<string, unknown>,
+  ): Promise<string[]> {
+    const { assetIds } = parseAssetReferences(fields);
+    if (assetIds.length === 0) return [];
+    const known = await this.db
+      .select({ id: assets.id })
+      .from(assets)
+      .where(inArray(assets.id, assetIds));
+    const knownIds = new Set(known.map((row) => row.id));
+    const missingIds = new Set(assetIds.filter((id) => !knownIds.has(id)));
+    if (missingIds.size === 0) return [];
+    const missingFields: string[] = [];
+    // Parsed again field by field, under its own key: the parser tells
+    // an asset field from a prose one by it.
+    for (const [key, value] of Object.entries(fields)) {
+      const { assetIds: named } = parseAssetReferences({ [key]: value });
+      if (named.some((id) => missingIds.has(id))) missingFields.push(key);
+    }
+    return missingFields;
   }
 }
 
