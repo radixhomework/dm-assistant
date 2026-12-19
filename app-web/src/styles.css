@@ -14,10 +14,14 @@
   --font-display: "Cormorant Garamond", Georgia, serif;
   --font-body: "Source Sans 3", "Segoe UI", sans-serif;
 
-  /* Media queries use the browser's initial font size (normally 16 px),
-   * so 106.25rem is 1700 px. Matching md's rem unit keeps wide after md. */
-  --breakpoint-wide: 106.25rem;
+  /* The wide-screen layout breakpoint (RootLayout): a fixed 1700 px,
+   * whatever the browser's initial font size. Declared as a custom
+   * variant so Tailwind sorts its rules after the named breakpoints
+   * (`md`): an arbitrary `min-[…]` value would sort before them and
+   * lose to `md:static`. */
 }
+
+@custom-variant wide (@media (width >= 1700px));
 
 html {
   font-size: 18px;
