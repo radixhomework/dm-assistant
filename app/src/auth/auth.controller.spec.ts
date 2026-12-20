@@ -1,3 +1,4 @@
+import { BadRequestException } from "@nestjs/common";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthController, BootstrapController } from "./auth.controller.js";
 import type { AuthService } from "./auth.service.js";
@@ -86,5 +87,27 @@ describe("BootstrapController", () => {
     expect(service.bootstrapInstance).toHaveBeenCalledWith(
       expect.objectContaining({ worldName: "My World" }),
     );
+  });
+
+  it("refuses an input the wizard does not accept with the code and the fields", async () => {
+    const failure = await controller
+      .bootstrap({
+        username: "Admin",
+        password: "short",
+        displayName: "The DM",
+        worldName: "My World",
+      })
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(BadRequestException);
+    const response = (failure as BadRequestException).getResponse();
+    expect(response).toMatchObject({
+      code: "fields_invalid",
+      issues: [
+        { path: "username", message: expect.any(String) },
+        { path: "password", message: expect.any(String) },
+      ],
+    });
+    // Nothing reaches the service: no account is half-created.
+    expect(service.bootstrapInstance).not.toHaveBeenCalled();
   });
 });

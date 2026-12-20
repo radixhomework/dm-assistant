@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -90,7 +91,20 @@ export class BootstrapController {
   @Post()
   @Throttle({ default: { limit: 3, ttl: 60_000 } })
   async bootstrap(@Body() body: unknown) {
-    const input = wizardSchema.parse(body);
-    return this.authService.bootstrapInstance(input);
+    // A value the wizard does not accept is the visitor's to fix: the
+    // answer carries the code and the offending fields, the shape the
+    // edit form and the review already read — never a bare 500.
+    const parsed = wizardSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException({
+        code: "fields_invalid",
+        message: "fields_invalid",
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path.join("."),
+          message: issue.message,
+        })),
+      });
+    }
+    return this.authService.bootstrapInstance(parsed.data);
   }
 }
