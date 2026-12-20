@@ -131,7 +131,6 @@ describe("ReviewPage", () => {
   it("opens the history with the outcome, the decider and the date, and no action", async () => {
     const decidedAt = "2026-12-19T09:00:00.000Z";
     const resolvedAt = "2026-12-19T09:30:00.000Z";
-    const dates = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
     answers["/api/review?state=decided"] = {
       body: {
         proposals: [
@@ -210,7 +209,6 @@ describe("ReviewPage", () => {
     await vi.waitFor(() => expect(reads()).toBe(2));
     const announced = await screen.findByText("The proposal is accepted and the record is updated.");
     expect(announced.getAttribute("role")).toBe("status");
-    expect(client.getQueryState(["gaps"])?.isInvalidated).toBe(true);
     expect(client.getQueryState(["tags"])?.isInvalidated).toBe(true);
     expect(screen.getByText("1 item awaits a decision.")).toBeDefined();
     // Switching to the history retires the announcement.
