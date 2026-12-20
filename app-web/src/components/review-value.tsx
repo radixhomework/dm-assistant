@@ -16,7 +16,14 @@ function textOf(value: unknown): string {
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   if (Array.isArray(value)) return value.map((part) => textOf(part)).filter(Boolean).join(", ");
-  return JSON.stringify(value) ?? "";
+  // A structured value keeps its keys: beside a proposed value, the
+  // DM must see which property changes — `{ strength: 10 }` against
+  // `{ dexterity: 10 }` would otherwise both read "10". The keys stay as
+  // stored, like the field keys of a refusal.
+  return Object.entries(value as Record<string, unknown>)
+    .map(([key, part]) => (textOf(part) === "" ? "" : `${key}: ${textOf(part)}`))
+    .filter(Boolean)
+    .join(" — ");
 }
 
 function templateShape(type: string): Record<string, unknown> {

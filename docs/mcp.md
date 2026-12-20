@@ -78,14 +78,7 @@ Proposals and annotations accumulate until the DM decides them — nothing is ap
 **Where to review**
 
 - **The Review page**: the header's **Review** entry (on every page) carries the number of items awaiting review — the proposals awaiting decision plus the unresolved annotations — and opens the page. **To review** lists them, the most recent first; **History** lists the decided ones with their outcome, the account that decided and the date. The count refreshes when the application window regains focus, so proposals created while you were in the harness are counted as you come back.
-
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:17b8850545ec170b4c13eba0b55320ba7a917e9a0585dbb34385ca2c833e88ed -->
-
-A review section on individual records is planned.
-
-<!-- /coderabbit-ai-generated:v1 -->
+- **The record page** does not carry its own review section yet: the Review page is where every item is decided for now.
 
 **Reading a proposal**: it shows, for its title, its tags and each field it touches, the record's current value beside the proposed one, under the field's label — followed by the justification, the token it came through and its date. A prose value opens on demand (**Show the full change**). An annotation shows its message, its token and its date.
 
@@ -95,7 +88,7 @@ A review section on individual records is planned.
 - **Reject** records the decision and changes nothing else. The proposal stays readable in the history.
 - **Resolve** closes an annotation the same way: the record is untouched and the annotation joins the history.
 
-A proposal is decided once and an annotation resolved once. If the same item is decided from two tabs, the second attempt answers that it was already decided and the lists refresh.
+A proposal is decided once and an annotation resolved once. If the same item is decided from two tabs, the page says that it was already decided and refreshes its lists.
 
 Each decision records **the account that took it and the time**. Deleting that account, the account that created the item or its token keeps the item in the history, without the deleted reference. Deleting a record deletes its proposals and annotations.
 ## Managing tokens

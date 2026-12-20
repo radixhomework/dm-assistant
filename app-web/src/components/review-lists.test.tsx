@@ -7,6 +7,10 @@ import type { ReviewLists as ReviewListsPayload } from "@dm/schemas";
 import { useReviewDecision } from "./use-review-decision.js";
 import { renderWithProviders } from "../testing/render.js";
 import { reviewAnnotation, reviewProposal } from "../testing/review-fixtures.js";
+import { formatDate } from "../i18n/format.js";
+
+/** Dates render in the runtime timezone: the expectation follows it. */
+const enDate = (iso: string) => formatDate(iso, "en");
 
 const h = vi.hoisted(() => ({ linkProps: {} as Record<string, unknown> }));
 
@@ -89,7 +93,9 @@ describe("ReviewLists — a proposal as a change", () => {
     expect(
       screen.getByText("The description contradicts the nations record."),
     ).toBeDefined();
-    expect(screen.getByText(/Proposed on Dec 18, 2026 · via claude/)).toBeDefined();
+    expect(
+      screen.getByText(`Proposed on ${enDate("2026-12-18T10:00:00.000Z")} · via claude`),
+    ).toBeDefined();
     // The record's title links to its reading view, once its route
     // resolved through the record.
     await screen.findByRole("link", { name: "Waterdeep" });
@@ -130,6 +136,20 @@ describe("ReviewLists — a proposal as a change", () => {
     const table = await screen.findByRole("table");
     expect(within(table).getByRole("rowheader", { name: "founder_name" })).toBeDefined();
     expect(within(table).getByText("Ahghairon")).toBeDefined();
+  });
+
+  it("keeps the keys of a structured value, so the DM sees which property changes", async () => {
+    // Two optional properties of a statistics block: the values alone
+    // would read "10" on both sides.
+    const proposal = reviewProposal({
+      content: { fields: { statistics: { dexterity: 10 } } },
+      current: { title: "Waterdeep", tags: [], fields: { statistics: { strength: 10 } } },
+    });
+    renderWithProviders(<Harness lists={{ proposals: [proposal], annotations: [] }} />);
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText("strength: 10")).toBeDefined();
+    expect(within(table).getByText("dexterity: 10")).toBeDefined();
+    expect(within(table).queryByText("10")).toBeNull();
   });
 
   it("renders hostile markup in a justification and a plain value as text", async () => {
@@ -271,11 +291,10 @@ describe("ReviewLists — the decisions", () => {
     );
     await vi.waitFor(() => expect(reads).toBe(1));
     fireEvent.click(await screen.findByRole("button", { name: ACCEPT_NAME }));
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "This proposal has already been accepted or rejected.",
-    );
-    // The 409 means another tab decided first: the lists are refetched.
+    // The item is about to leave the list: its refusal is not stored on
+    // it but announced (the page test reads the announcement).
     await vi.waitFor(() => expect(reads).toBe(2));
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(posts).toEqual([ACCEPT]);
     view.unmount();
   });
@@ -337,8 +356,12 @@ describe("ReviewLists — the decisions", () => {
         decision={{ pendingId: null, errors: {}, outcome: null, decide: vi.fn(), clearOutcome: vi.fn() }}
       />,
     );
-    expect(await screen.findByText("Accepted on Dec 19, 2026 by Ada")).toBeDefined();
-    expect(screen.getByText("Resolved on Dec 19, 2026")).toBeDefined();
+    expect(
+      await screen.findByText(`Accepted on ${enDate("2026-12-19T09:00:00.000Z")} by Ada`),
+    ).toBeDefined();
+    expect(
+      screen.getByText(`Resolved on ${enDate("2026-12-19T09:30:00.000Z")}`),
+    ).toBeDefined();
     expect(screen.queryByRole("button")).toBeNull();
   });
 });
@@ -355,7 +378,9 @@ describe("ReviewLists — an annotation as a message", () => {
     expect(
       screen.getByText("The population figure differs from the one in the nations record."),
     ).toBeDefined();
-    expect(screen.getByText(/Annotated on Dec 17, 2026 · via claude/)).toBeDefined();
+    expect(
+      screen.getByText(`Annotated on ${enDate("2026-12-17T10:00:00.000Z")} · via claude`),
+    ).toBeDefined();
     expect(screen.getByRole("button", { name: "Resolve the annotation on Waterdeep" })).toBeDefined();
   });
 

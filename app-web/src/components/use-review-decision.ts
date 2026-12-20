@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { refreshGapInventory } from "../api/gaps.js";
+import { ApiError } from "../api/client.js";
 import {
   acceptProposal,
   refreshReview,
@@ -22,6 +23,12 @@ const STATUS_KEY = {
   reject: "review.statusRejected",
   resolve: "review.statusResolved",
 } as const;
+
+/** The refusals of an item decided elsewhere (another tab, another DM). */
+const DECIDED_ELSEWHERE = new Set([
+  "proposal_already_decided",
+  "annotation_already_resolved",
+]);
 
 /**
  * The decisions of the review (proposals-and-annotations capability),
@@ -70,15 +77,26 @@ export function useReviewDecision(options: {
       }
       setOutcome(t(STATUS_KEY[target.kind]));
     } catch (error) {
-      setErrors((all) => ({ ...all, [target.id]: refusalMessage(error, t) }));
+      const code = error instanceof ApiError ? error.code : undefined;
+      const message = refusalMessage(error, t);
+      if (code !== undefined && DECIDED_ELSEWHERE.has(code)) {
+        // The item is no longer pending: the refresh below takes it out
+        // of the list, and a refusal stored on it would leave with it.
+        // Announced on the page instead, where the DM still looks.
+        setOutcome(message);
+      } else {
+        setErrors((all) => ({ ...all, [target.id]: message }));
+      }
     } finally {
       busyId.current = null;
       setPendingId(null);
       refreshReview(client);
       if (appliedRecordId !== null) {
-        refreshGapInventory(client);
-        void client.invalidateQueries({ queryKey: ["tags"] });
+        // The same refreshes a manual save runs: the record, then what
+        // its prose and tags feed — the gap count and the tag inventory.
         void client.invalidateQueries({ queryKey: ["record", appliedRecordId] });
+        void client.invalidateQueries({ queryKey: ["tags"] });
+        refreshGapInventory(client);
       }
       options.invalidate?.(client);
     }
