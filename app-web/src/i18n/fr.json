@@ -147,7 +147,10 @@
     "displayName": "Nom d'affichage",
     "worldName": "Nom du monde",
     "submit": "Créer l'administrateur",
-    "username": "Nom d'utilisateur"
+    "username": "Nom d'utilisateur",
+    "unreachable": "L'application ne répond pas. Vérifiez qu'elle est démarrée, puis réessayez.",
+    "createFailed": "Le compte administrateur n'a pas pu être créé ({{status}}).",
+    "checkFields": "Vérifiez le nom d'utilisateur et le mot de passe : au moins 12 caractères."
   },
   "login": {
     "password": "Mot de passe",

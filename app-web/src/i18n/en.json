@@ -147,7 +147,10 @@
     "displayName": "Display name",
     "worldName": "World name",
     "submit": "Create the administrator",
-    "username": "Username"
+    "username": "Username",
+    "unreachable": "The application is not answering. Check that it is running, then try again.",
+    "createFailed": "The administrator could not be created ({{status}}).",
+    "checkFields": "Check the username and the password: at least 12 characters."
   },
   "login": {
     "password": "Password",

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { screen } from "@testing-library/react";
 import { SetupPage } from "./SetupPage";
 import { renderWithProviders } from "../testing/render.js";
 
@@ -35,7 +36,8 @@ describe("SetupPage submit", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     renderWithProviders(<SetupPage />, "/setup");
-    const form = document.querySelector("form");
+    // The form waits for the application to say no account exists.
+    const form = (await screen.findByRole("button", { name: "Create the administrator" })).closest("form");
     if (!form) throw new Error("form missing");
     for (const [name, value] of [
       ["username", "admin"],
