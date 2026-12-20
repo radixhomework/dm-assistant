@@ -9,8 +9,7 @@ import { AppModule } from "./app.module.js";
 import { registerBodyParsers } from "./api/body-parsers.js";
 import { SessionStore } from "./auth/session.store.js";
 import { runMigrations } from "./database/migrate.js";
-import express from "express";
-import type { NextFunction, Request, Response } from "express";
+import { shellHandlers } from "./shell.js";
 
 function loadEnv(): Env {
   const result = envSchema.safeParse(process.env);
@@ -60,11 +59,11 @@ async function bootstrap(): Promise<void> {
 
   registerBodyParsers(app);
 
-  // Static shell + session middleware registered BEFORE init: Nest mounts
-  // its routes (and its 404 handler) after, so /api and /mcp always win via
-  // the guards below. Single door — ARCHITECTURE.md §1.
+  // Shell and session registered BEFORE init: Nest mounts its routes
+  // (and its 404 handler) after, so /api and /mcp always win via the
+  // guards below. Single door — ARCHITECTURE.md §1.
   const dist = path.resolve(__dirname, "../../app-web/dist");
-  app.use(express.static(dist, { index: false }));
+  for (const handler of shellHandlers(dist)) app.use(handler);
   app.use(
     session({
       name: "dm.sid",
@@ -82,19 +81,6 @@ async function bootstrap(): Promise<void> {
       },
     }),
   );
-  app.use((req: Request, res: Response, next: NextFunction) => {
-    if (
-      req.method !== "GET" ||
-      req.path.startsWith("/api") ||
-      req.path.startsWith("/mcp")
-    ) {
-      next();
-      return;
-    }
-    res.sendFile(path.join(dist, "index.html"), (sendError) => {
-      if (sendError) next(sendError);
-    });
-  });
 
   await app.listen(env.PORT);
   logger.log(`DM Assistant listening on port ${env.PORT}`);
