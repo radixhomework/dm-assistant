@@ -82,10 +82,14 @@ describe("RecordEditPage delete", () => {
       const calls = fetchMock.mock.calls as Array<[string, RequestInit]>;
       expect(calls.some(([path]) => path === "/api/records/rec-1")).toBe(true);
     });
-    const deleteButton = [...document.querySelectorAll("button")].find(
-      (button) => button.getAttribute("aria-label") === "Delete",
-    );
-    if (!deleteButton) throw new Error("delete button missing");
+    // The record answered; its reading view renders a moment later.
+    const deleteButton = await vi.waitFor(() => {
+      const button = [...document.querySelectorAll("button")].find(
+        (candidate) => candidate.getAttribute("aria-label") === "Delete",
+      );
+      if (!button) throw new Error("delete button missing");
+      return button;
+    });
     // The DM confirms before the record goes.
     vi.spyOn(window, "confirm").mockReturnValue(true);
     deleteButton.click();
