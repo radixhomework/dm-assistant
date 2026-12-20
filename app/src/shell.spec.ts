@@ -1,5 +1,7 @@
 import type { Server } from "node:http";
 import { createHmac } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import express from "express";
@@ -14,12 +16,19 @@ import { shellHandlers } from "./shell.js";
  * page, and never the one that says the application is not answering.
  */
 describe("shell before the session", () => {
-  const dist = path.resolve(import.meta.dirname, "../../app-web/dist");
-  let server: Server;
+  let dist: string | undefined;
+  let server: Server | undefined;
   const base = `http://127.0.0.1`;
   let origin = base;
 
   beforeAll(async () => {
+    dist = await mkdtemp(path.join(tmpdir(), "dm-shell-"));
+    await writeFile(path.join(dist, "index.html"), '<!doctype html><div id="root"></div>');
+    // A one-pixel PNG is enough to exercise static asset delivery.
+    await writeFile(path.join(dist, "favicon-32.png"), Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+      "base64",
+    ));
     const app = express();
     for (const handler of shellHandlers(dist)) app.use(handler);
     app.use(
@@ -40,7 +49,18 @@ describe("shell before the session", () => {
     if (address === null || typeof address === "string") throw new Error("no port");
     origin = `${base}:${address.port}`;
   });
-  afterAll(() => new Promise((resolve) => server.close(resolve)));
+  afterAll(async () => {
+    try {
+      const listening = server;
+      if (listening) {
+        await new Promise<void>((resolve, reject) => {
+          listening.close((error) => error ? reject(error) : resolve());
+        });
+      }
+    } finally {
+      if (dist) await rm(dist, { recursive: true, force: true });
+    }
+  });
 
   it("serves the page to a visitor whose session cannot be read", async () => {
     const response = await fetch(`${origin}/lore`, {

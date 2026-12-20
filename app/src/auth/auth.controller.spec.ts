@@ -103,8 +103,8 @@ describe("BootstrapController", () => {
     expect(response).toMatchObject({
       code: "fields_invalid",
       issues: [
-        { path: "username", message: expect.any(String) },
-        { path: "password", message: expect.any(String) },
+        { path: "username", message: expect.any(String), code: "invalid_format" },
+        { path: "password", message: expect.any(String), code: "too_small", limit: 12 },
       ],
     });
     // Nothing reaches the service: no account is half-created.

@@ -150,7 +150,17 @@
     "username": "Username",
     "unreachable": "The application is not answering. Check that it is running, then try again.",
     "createFailed": "The administrator could not be created ({{status}}).",
-    "checkFields": "Check the username and the password: at least 12 characters."
+    "checkFields": "Check the username and the password: at least 12 characters.",
+    "validation": {
+      "issue": "{{field}}: {{reason}}",
+      "invalid": "Enter a valid value.",
+      "textRequired": "Enter a text value.",
+      "minimum_one": "Enter at least {{count}} character.",
+      "minimum_other": "Enter at least {{count}} characters.",
+      "maximum_one": "Enter at most {{count}} character.",
+      "maximum_other": "Enter at most {{count}} characters.",
+      "usernameFormat": "Start with a lowercase letter or digit. Use only lowercase letters, digits, dots, dashes, and underscores."
+    }
   },
   "login": {
     "password": "Password",

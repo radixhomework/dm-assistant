@@ -102,6 +102,9 @@ export class BootstrapController {
         issues: parsed.error.issues.map((issue) => ({
           path: issue.path.join("."),
           message: issue.message,
+          code: issue.code,
+          ...(issue.code === "too_small" ? { limit: issue.minimum } : {}),
+          ...(issue.code === "too_big" ? { limit: issue.maximum } : {}),
         })),
       });
     }

@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen } from "@testing-library/react";
+import i18n from "../i18n/index.js";
 import { SetupPage } from "./SetupPage";
 import { renderWithProviders } from "../testing/render.js";
 
@@ -52,7 +53,10 @@ describe("SetupPage", () => {
     stubFetch();
     h.navigate.mockReset();
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await i18n.changeLanguage("en");
+  });
 
   it("renders the wizard form once the application says no account exists", async () => {
     const client = new QueryClient();
@@ -87,7 +91,7 @@ describe("SetupPage", () => {
     expect(screen.queryByRole("form")).toBeNull();
   });
 
-  it("shows a refused input in the visitor's language, and keeps the form", async () => {
+  it("keeps the form and uses the generic message when no issues are available", async () => {
     postAnswer = {
       status: 400,
       body: { code: "fields_invalid", message: "fields_invalid", issues: [] },
@@ -100,6 +104,35 @@ describe("SetupPage", () => {
       "Some field values are invalid — check the highlighted fields. Check the username and the password: at least 12 characters.",
     );
     expect(screen.getByRole("button", { name: "Create the administrator" })).toBeDefined();
+    expect(h.navigate).not.toHaveBeenCalled();
+  });
+
+  it("lists each rejected field and its reason in the visitor's language", async () => {
+    await i18n.changeLanguage("fr");
+    postAnswer = {
+      status: 400,
+      body: {
+        code: "fields_invalid",
+        message: "fields_invalid",
+        issues: [
+          { path: "username", message: "Invalid format", code: "invalid_format" },
+          { path: "password", message: "Too small", code: "too_small", limit: 12 },
+          { path: "worldName", message: "Too big", code: "too_big", limit: 120 },
+        ],
+      },
+    };
+    renderWithProviders(<SetupPage />);
+    const button = await screen.findByRole("button", { name: "Créer l'administrateur" });
+    const form = button.closest("form");
+    if (!form) throw new Error("form missing");
+    fireEvent.submit(form);
+
+    await screen.findByRole("alert");
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Nom d'utilisateur : Commencez par une lettre minuscule ou un chiffre. Utilisez uniquement des lettres minuscules, des chiffres, des points, des tirets et des traits de soulignement.",
+      "Mot de passe (12+ caractères) : Saisissez au moins 12 caractères.",
+      "Nom du monde : Saisissez au maximum 120 caractères.",
+    ]);
     expect(h.navigate).not.toHaveBeenCalled();
   });
 

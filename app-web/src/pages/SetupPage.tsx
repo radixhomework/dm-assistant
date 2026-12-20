@@ -28,7 +28,7 @@ export function SetupPage() {
     // loading line for seconds first.
     retry: false,
   });
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | string[] | null>(null);
 
   if (state.isError) {
     return (
@@ -100,9 +100,15 @@ export function SetupPage() {
           <input name="worldName" required className={inputClass} />
         </Field>
         {error !== null && (
-          <p role="alert" className="text-sm text-radish">
-            {error}
-          </p>
+          <div role="alert" className="text-sm text-radish">
+            {typeof error === "string" ? (
+              <p>{error}</p>
+            ) : (
+              <ul className="list-disc space-y-1 pl-5">
+                {error.map((detail) => <li key={detail}>{detail}</li>)}
+              </ul>
+            )}
+          </div>
         )}
         <button type="submit" className="rounded-md bg-primary px-4 py-2 text-background transition-colors duration-200 hover:bg-accent">
           {t("setup.submit")}
@@ -122,15 +128,47 @@ function refusalText(
   error: unknown,
   t: TFunction,
   exists: (key: string) => boolean,
-): string {
+): string | string[] {
   const code = error instanceof ApiError ? error.code : undefined;
-  if (code !== undefined && exists(`errors.${code}`)) {
-    const text = t(`errors.${code}`);
-    return code === "fields_invalid" ? `${text} ${t("setup.checkFields")}` : text;
+  if (error instanceof ApiError && code === "fields_invalid") {
+    const details = fieldIssueTexts(error.data, t);
+    return details.length > 0
+      ? details
+      : `${t("errors.fields_invalid")} ${t("setup.checkFields")}`;
   }
+  if (code !== undefined && exists(`errors.${code}`)) return t(`errors.${code}`);
   return t("setup.createFailed", {
     status: error instanceof Error ? error.message : String(error),
   });
+}
+
+const setupFields = ["username", "password", "displayName", "worldName"] as const;
+
+function fieldIssueTexts(data: unknown, t: TFunction): string[] {
+  if (!data || typeof data !== "object" || !("issues" in data) || !Array.isArray(data.issues)) {
+    return [];
+  }
+  const details = new Set<string>();
+  for (const issue of data.issues as unknown[]) {
+    if (!issue || typeof issue !== "object" || !("path" in issue)) continue;
+    const field = setupFields.find((name) => name === issue.path);
+    if (!field) continue;
+
+    const code = "code" in issue ? issue.code : undefined;
+    const limit = "limit" in issue ? issue.limit : undefined;
+    let reason = t("setup.validation.invalid");
+    if (code === "too_small" && typeof limit === "number") {
+      reason = t("setup.validation.minimum", { count: limit });
+    } else if (code === "too_big" && typeof limit === "number") {
+      reason = t("setup.validation.maximum", { count: limit });
+    } else if (code === "invalid_format" && field === "username") {
+      reason = t("setup.validation.usernameFormat");
+    } else if (code === "invalid_type") {
+      reason = t("setup.validation.textRequired");
+    }
+    details.add(t("setup.validation.issue", { field: t(`setup.${field}`), reason }));
+  }
+  return [...details];
 }
 
 function Page(props: { readonly children: React.ReactNode }) {
