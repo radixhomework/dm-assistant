@@ -147,7 +147,20 @@
     "displayName": "Nom d'affichage",
     "worldName": "Nom du monde",
     "submit": "Créer l'administrateur",
-    "username": "Nom d'utilisateur"
+    "username": "Nom d'utilisateur",
+    "unreachable": "L'application ne répond pas. Vérifiez qu'elle est démarrée, puis réessayez.",
+    "createFailed": "Le compte administrateur n'a pas pu être créé ({{status}}).",
+    "checkFields": "Vérifiez le nom d'utilisateur et le mot de passe : au moins 12 caractères.",
+    "validation": {
+      "issue": "{{field}} : {{reason}}",
+      "invalid": "Saisissez une valeur valide.",
+      "textRequired": "Saisissez du texte.",
+      "minimum_one": "Saisissez au moins {{count}} caractère.",
+      "minimum_other": "Saisissez au moins {{count}} caractères.",
+      "maximum_one": "Saisissez au maximum {{count}} caractère.",
+      "maximum_other": "Saisissez au maximum {{count}} caractères.",
+      "usernameFormat": "Commencez par une lettre minuscule ou un chiffre. Utilisez uniquement des lettres minuscules, des chiffres, des points, des tirets et des traits de soulignement."
+    }
   },
   "login": {
     "password": "Mot de passe",

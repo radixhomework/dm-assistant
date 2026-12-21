@@ -24,12 +24,21 @@ Containers need the **Docker daemon to be reachable from the Node that runs the 
 
 ## Running the tests
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:67fe1e97a28298147a137b642d91dc4c58b76040e1c3e25600bd411b72e7d445 -->
+
+Build the shared schemas and the backend before running either suite below. The tests load the compiled schemas, and the cold-start spec launches `app/dist/main.js` as a separate process. Rebuild after changes to either workspace so the tests use the current code.
+
 ```bash
-npm run test              # the whole repository (builds nothing: see below)
-npm run test -w app       # the app's suite alone
+npm run build -w packages/schemas
+npm run build -w app
+npm run test              # the whole repository
+# Or run only the backend tests:
+npm run test -w app
 ```
 
-The app imports `@dm/schemas` from its compiled `dist/`: after a change in `packages/schemas`, run `npm run build -w packages/schemas` (the root `npm run build` does it) before the tests, or they run against stale code.
+<!-- /coderabbit-ai-generated:v1 -->
 
 **Without Docker on the test machine** — for instance Node on one side and the daemon on the other — use the escape hatch on throwaway containers you start by hand:
 

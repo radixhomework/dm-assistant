@@ -5,11 +5,11 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
-  redirect,
   RouterProvider,
 } from "@tanstack/react-router";
 import { RootLayout } from "./layout/RootLayout";
 import { searchFlagTrue } from "./router/search-flag.js";
+import { requireBootstrappedRoot } from "./router/root-guard.js";
 import { SetupPage } from "./pages/SetupPage";
 import { LoginPage } from "./pages/LoginPage";
 import { LorePage } from "./pages/LorePage";
@@ -29,30 +29,15 @@ import {
   LoreRecordPage,
   SceneRecordPage,
 } from "./pages/RecordEditPage";
-import { fetchBootstrapState, type BootstrapState } from "./api/auth.js";
 import { queryClient } from "./query-client.js";
 import "./i18n";
 import "./styles.css";
 
 const rootRoute = createRootRoute({
   component: RootLayout,
-  // Fresh-instance guard: until the first account exists, every route
-  // leads to /setup (the API is unreachable for anything else anyway).
-  beforeLoad: async ({ location }) => {
-    if (location.pathname === "/setup") return;
-    // Fail open if the API is unreachable — nothing renders regardless.
-    // Explicit cache read + fetch keeps us off the deprecated client
-    // fetchQuery/ensureQueryData overloads (S1874).
-    let state: BootstrapState | null =
-      queryClient.getQueryData(["bootstrap"]) ?? null;
-    if (!state) {
-      state = await fetchBootstrapState().catch(() => null);
-      if (state) queryClient.setQueryData(["bootstrap"], state);
-    }
-    if (state && !state.adminExists) {
-      throw redirect({ to: "/setup" });
-    }
-  },
+  // The fresh-instance guard, and the way to /setup when the
+  // application cannot say whether it is set up.
+  beforeLoad: requireBootstrappedRoot,
 });
 const loreRoute = createRoute({
   getParentRoute: () => rootRoute,

@@ -39,7 +39,7 @@ export async function api<T>(
       | null;
     const message = payload?.message ?? res.statusText;
     if (payload?.code) {
-      throw new ApiError(message, payload.code);
+      throw new ApiError(message, payload.code, payload);
     }
     throw new Error(message);
   }

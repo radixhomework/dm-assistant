@@ -2,14 +2,14 @@ import "reflect-metadata";
 import { Logger } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
-import express from "express";
-import type { NextFunction, Request, Response } from "express";
 import session from "express-session";
 import * as path from "node:path";
 import { envSchema, type Env } from "@dm/schemas";
 import { AppModule } from "./app.module.js";
 import { registerBodyParsers } from "./api/body-parsers.js";
 import { SessionStore } from "./auth/session.store.js";
+import { runMigrations } from "./database/migrate.js";
+import { registerShell } from "./shell.js";
 
 function loadEnv(): Env {
   const result = envSchema.safeParse(process.env);
@@ -24,9 +24,27 @@ function loadEnv(): Env {
   return result.data;
 }
 
+/**
+ * Brings the database up to date before anything is registered: the
+ * static shell, the session middleware and the listener come after, so
+ * a database that cannot be migrated serves nothing — a fresh instance
+ * never answers 500 to its own setup, and a failing migration stops the
+ * process where the container log names it.
+ */
+async function migrateDatabase(env: Env, logger: Logger): Promise<void> {
+  try {
+    await runMigrations(env);
+  } catch (error) {
+    logger.error("Database migration failed — the application does not start", error);
+    process.exit(1);
+  }
+  logger.log("Database migrations are up to date");
+}
+
 async function bootstrap(): Promise<void> {
   const env = loadEnv();
   const logger = new Logger("bootstrap");
+  await migrateDatabase(env, logger);
   const app = await NestFactory.create<NestExpressApplication>(
     AppModule.register(env),
     { logger: ["log", "warn", "error"], bodyParser: false },
@@ -41,11 +59,11 @@ async function bootstrap(): Promise<void> {
 
   registerBodyParsers(app);
 
-  // Static shell + session middleware registered BEFORE init: Nest mounts
-  // its routes (and its 404 handler) after, so /api and /mcp always win via
-  // the guards below. Single door — ARCHITECTURE.md §1.
+  // Shell and session registered BEFORE init: Nest mounts its routes
+  // (and its 404 handler) after, so /api and /mcp always win via the
+  // guards below. Single door — ARCHITECTURE.md §1.
   const dist = path.resolve(__dirname, "../../app-web/dist");
-  app.use(express.static(dist, { index: false }));
+  registerShell(app, dist);
   app.use(
     session({
       name: "dm.sid",
@@ -63,19 +81,6 @@ async function bootstrap(): Promise<void> {
       },
     }),
   );
-  app.use((req: Request, res: Response, next: NextFunction) => {
-    if (
-      req.method !== "GET" ||
-      req.path.startsWith("/api") ||
-      req.path.startsWith("/mcp")
-    ) {
-      next();
-      return;
-    }
-    res.sendFile(path.join(dist, "index.html"), (sendError) => {
-      if (sendError) next(sendError);
-    });
-  });
 
   await app.listen(env.PORT);
   logger.log(`DM Assistant listening on port ${env.PORT}`);

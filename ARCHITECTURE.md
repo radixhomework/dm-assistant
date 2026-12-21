@@ -89,7 +89,7 @@ settings         (key UNIQUE, value JSONB, updated_at)
 - Indexes: GIN on `fields`, `tags[]`, `mentions.target_slug`, `search_vector`; `pg_trgm` on `title`/`slug` (autocompletion).
 - Full-text search: `search_vector tsvector` on `entities`, trigger-maintained from `title` + `body`, with ONE fixed text-search configuration (no multilingual search — content is whatever language the DM wrote it in); `unaccent` always applied. The exact dictionary is chosen with the search change.
 - Auto-computed views = SQL queries over `entities` + `fields` (the six templates of that type).
-- Versioned Drizzle migrations; daily `pg_dump` → S3, **restore tested periodically**.
+- Versioned Drizzle migrations, applied by the application at its startup — before it registers the shell, the session or its listener, in one transaction: a failing migration leaves the database as it was and stops the process, naming the migration. `npm run db:migrate -w app` runs them alone. Daily `pg_dump` → S3, **restore tested periodically**.
 - Hierarchy via relationships (child→parent kinds); the children of a record display at the end of its sheet through backlinks; play tracking lives on Scene records, derived upward.
 - The calendar definition lives in `settings`; `entities.slug` is unique per instance and immutable; the filter lives in the repositories — no unfiltered path (access model being finalized); concurrent edits resolve last-write-wins, `entity_versions` keeps the trail.
 
@@ -120,7 +120,7 @@ settings         (key UNIQUE, value JSONB, updated_at)
 - argon2id; rate limit on login and `/mcp` (opt-in throttler, §7); sessions `connect-pg-simple` (Postgres).
 - First-startup wizard creates the administrator account **and the world** (name); **accounts are created by an administrator only** (admin panel — no self-service registration), login rate-limited; admins block/unblock accounts in the admin panel. Roles `admin` / `dm`, status `active` / `blocked`. Every data path is access-filtered in the repositories — no unfiltered query.
 - Same origin (app + API served by the same container) → `SameSite=Strict` covers CSRF, no open CORS.
-- Nothing sensitive in the PWA build (static public shell, data behind auth).
+- Nothing sensitive in the PWA build (static public shell, data behind auth): the shell is served before any session is read, so a visitor whose session cannot be read still gets the page that says the application is not answering.
 - Security headers at the reverse proxy: HSTS, tight CSP, `X-Content-Type-Options`.
 
 ## 9. Deployment and operations
@@ -128,7 +128,7 @@ settings         (key UNIQUE, value JSONB, updated_at)
 - **docker-compose** (deployment stack): services `app` (NestJS, serves API + MCP + PWA build) and `postgres` (internal network only). It holds no object store: the application is configured against an S3-compatible storage hosted outside the compose (`S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`), and the reverse proxy exists outside the compose too. The compose gives no variable a default — every one comes from `.env`. `docker-compose-local.yml` is the development override that adds a `minio` service (asset storage, pinned by digest, internal network only) with local defaults; it is never part of a deployment.
 - **Reverse proxy** (choice of the operator — Apache, Nginx, Caddy, …): any proxy works as long as it fulfills these requirements — TLS termination; **the application port (`APP_PORT`) reachable from the proxy only** — loopback or a private allowlist — since the trusted-hop setting makes the application believe the address the proxy forwards; request body limit ≥ the instance's maximum upload size (`settings.max_upload_mb`); timeouts sized for large uploads (4G); response buffering disabled on `/mcp` — Streamable HTTP reacts badly to proxy buffering.
 - **CI**: GitHub Actions runs tests and build checks against service containers (Postgres, MinIO for the asset-gateway integration specs) — no image publication.
-- **Deploy**: on the instance, pulling the repo rebuilds the image and restarts the stack (GitOps — the repo is the source of truth, no registry).
+- **Deploy**: on the instance, pulling the repo rebuilds the image and restarts the stack (GitOps — the repo is the source of truth, no registry). The new image migrates the database at its startup before it serves; there is no migration step to run by hand, and a stack started on an empty database is ready (it leads to the setup wizard).
 - **Backups**: daily `pg_dump` cron → S3 + periodic restore test. Non-negotiable.
 
 ## 10. Known risks and mitigations
