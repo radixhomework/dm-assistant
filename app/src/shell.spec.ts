@@ -30,16 +30,14 @@ describe("shell before the session", () => {
       "base64",
     ));
     const app = express();
-    // codeql[missing-rate-limiting] Test fixture: a loopback-only server
-    // that lives for the spec; the shell it serves is two files written
-    // above. The application's own rate limits are Nest guards, mounted
-    // after these handlers.
-    for (const handler of shellHandlers(dist)) app.use(handler);
-    // codeql[clear-text-transmission-of-sensitive-cookie] Test fixture:
-    // the cookie is `secure` in a deployment (COOKIE_SECURE); here the
+    // A loopback-only server that lives for the spec; the shell it
+    // serves is two files written above. The application's own rate
+    // limits are Nest guards, mounted after these handlers.
+    for (const handler of shellHandlers(dist)) app.use(handler); // codeql[js/missing-rate-limiting] Test fixture
+    // The cookie is `secure` in a deployment (COOKIE_SECURE); here the
     // server listens on the loopback of the test machine, over HTTP.
     app.use(
-      session({
+      session({ // codeql[js/clear-text-cookie] Test fixture
         name: "dm.sid",
         secret: "dev-only-session-secret",
         resave: false,
