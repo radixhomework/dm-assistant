@@ -152,6 +152,21 @@ describe("ReviewLists — a proposal as a change", () => {
     expect(within(table).queryByText("10")).toBeNull();
   });
 
+  it("keeps a key whose value is empty, so adding it still reads as a change", async () => {
+    // `formula: ""` and `checksMastery: {}` read empty — dropped, the
+    // proposed value would look like the current one.
+    const proposal = reviewProposal({
+      content: {
+        fields: { statistics: { strength: 10, formula: "", checksMastery: {}, expertise: null } },
+      },
+      current: { title: "Waterdeep", tags: [], fields: { statistics: { strength: 10 } } },
+    });
+    renderWithProviders(<Harness lists={{ proposals: [proposal], annotations: [] }} />);
+    const table = await screen.findByRole("table");
+    const proposed = () => within(table).getByText(/formula/).textContent;
+    expect(proposed()).toBe('strength: 10 — formula: "" — checksMastery: {} — expertise: null');
+  });
+
   it("renders hostile markup in a justification and a plain value as text", async () => {
     const proposal = reviewProposal({
       content: { title: '<img src=x onerror="alert(1)">' },

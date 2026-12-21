@@ -19,10 +19,12 @@ function textOf(value: unknown): string {
   // A structured value keeps its keys: beside a proposed value, the
   // DM must see which property changes — `{ strength: 10 }` against
   // `{ dexterity: 10 }` would otherwise both read "10". The keys stay as
-  // stored, like the field keys of a refusal.
+  // stored, like the field keys of a refusal. A key whose value reads
+  // empty (an empty string, an empty object, null) stays on the line as
+  // its JSON: a proposal adding `formula: ""` is a change, and must not
+  // read like the value that lacks the key.
   return Object.entries(value as Record<string, unknown>)
-    .map(([key, part]) => (textOf(part) === "" ? "" : `${key}: ${textOf(part)}`))
-    .filter(Boolean)
+    .map(([key, part]) => `${key}: ${textOf(part) || JSON.stringify(part) || "undefined"}`)
     .join(" — ");
 }
 
