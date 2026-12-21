@@ -22,7 +22,7 @@ Implementation rounds — one branch, `fix/migrate-at-startup`, opened as a PR: 
 ## 4. Cold start, end to end
 
 - [x] 4.1 Spec `app/src/deployment/cold-start.spec.ts`: a scratch database with no migration, the built application started as a child process against it, then `GET /api/bootstrap` answers `200` with `adminExists: false` and `POST /api/bootstrap` answers `201`. Verify: the spec passes. *Applied as: a scratch database on the test server rather than a container of its own — the same empty database, one Docker dependency fewer. The spec needs a built `app/dist`, as CI builds before it tests.*
-- [ ] 4.2 By hand on the local stack: `docker compose down --volumes`, `docker compose -f docker-compose.yml -f docker-compose-local.yml up -d --build`, open the shell → the setup wizard, complete it → the login page, sign in. Verify: observed on the stack, recorded in the PR.
+- [x] 4.2 By hand on the local stack: `docker compose down --volumes`, `docker compose -f docker-compose.yml -f docker-compose-local.yml up -d --build`, open the shell → the setup wizard, complete it → the login page, sign in. Verify: observed on the stack, recorded in the PR. *Observed on 2026-12-21, in a browser: `/lore` on the empty instance lands on `/setup`, the wizard creates the administrator and leaves for `/login` (the page carries the world named in the wizard), and the sign-in reaches the home page. The log says `Database migrations are up to date` before `DM Assistant listening`.*
 
 ## 5. Documentation
 
@@ -32,4 +32,4 @@ Implementation rounds — one branch, `fix/migrate-at-startup`, opened as a PR: 
 
 ## 6. Verification
 
-- [ ] 6.1 `npm run build && npm run lint && npm run typecheck && npm run test` at the root. Verify: all green locally and CI green on the PR. *Locally green: build, lint, typecheck; app-web 548, @dm/schemas 103, app 556 passed with 28 skipped (the S3/MinIO and compose specs need the Docker daemon, which lives in WSL — run through the escape hatch of `docs/testing.md`). CI remains.*
+- [ ] 6.1 `npm run build && npm run lint && npm run typecheck && npm run test` at the root. Verify: all green locally and CI green on the PR. *Locally green: build, lint, typecheck; app-web 548, @dm/schemas 103, app 556 passed with 28 skipped (the S3/MinIO and compose specs need the Docker daemon, which lives in WSL — run through the escape hatch of `docs/testing.md`). CI green on the PR, CodeQL included.*
