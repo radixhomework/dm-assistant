@@ -63,7 +63,7 @@ describe("SetupPage", () => {
     renderWithProviders(<SetupPage />, { client });
     // Before the answer: the title and a loading line, no form.
     expect(screen.getByText("Welcome to your instance")).toBeDefined();
-    expect(screen.queryByRole("form")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create the administrator" })).toBeNull();
     await screen.findByRole("button", { name: "Create the administrator" });
     expect(screen.getByText("Create the administrator account and name your world.")).toBeDefined();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
@@ -74,7 +74,7 @@ describe("SetupPage", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     renderWithProviders(<SetupPage />, { client });
     expect(await screen.findByText(UNREACHABLE)).toBeDefined();
-    expect(screen.queryByRole("form")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create the administrator" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Create the administrator" })).toBeNull();
     expect(bootstrapReads).toBe(1);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -88,7 +88,6 @@ describe("SetupPage", () => {
     const client = new QueryClient();
     renderWithProviders(<SetupPage />, { client });
     await vi.waitFor(() => expect(h.navigate).toHaveBeenCalledWith({ to: "/login" }));
-    expect(screen.queryByRole("form")).toBeNull();
   });
 
   it("keeps the form and uses the generic message when no issues are available", async () => {
