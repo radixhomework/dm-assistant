@@ -9,7 +9,7 @@ import { AppModule } from "./app.module.js";
 import { registerBodyParsers } from "./api/body-parsers.js";
 import { SessionStore } from "./auth/session.store.js";
 import { runMigrations } from "./database/migrate.js";
-import { shellHandlers } from "./shell.js";
+import { registerShell } from "./shell.js";
 
 function loadEnv(): Env {
   const result = envSchema.safeParse(process.env);
@@ -63,7 +63,7 @@ async function bootstrap(): Promise<void> {
   // (and its 404 handler) after, so /api and /mcp always win via the
   // guards below. Single door — ARCHITECTURE.md §1.
   const dist = path.resolve(__dirname, "../../app-web/dist");
-  for (const handler of shellHandlers(dist)) app.use(handler);
+  registerShell(app, dist);
   app.use(
     session({
       name: "dm.sid",

@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import express from "express";
 import session from "express-session";
 import type { Store } from "express-session";
-import { shellHandlers } from "./shell.js";
+import { registerShell } from "./shell.js";
 
 /**
  * The shell is served before the session is read (migrate-at-startup
@@ -30,16 +30,16 @@ describe("shell before the session", () => {
       "base64",
     ));
     const app = express();
-    // A loopback-only server that lives for the spec; the shell it
-    // serves is two files written above. The application's own rate
-    // limits are Nest guards, mounted after these handlers.
-    for (const handler of shellHandlers(dist)) app.use(handler); // codeql[js/missing-rate-limiting] Test fixture
-    // The cookie is `secure` in a deployment (COOKIE_SECURE); here the
-    // server listens on the loopback of the test machine, over HTTP.
+    // The application's own registration: the spec mounts the shell the
+    // way the server does.
+    registerShell(app, dist);
     app.use(
-      session({ // codeql[js/clear-text-cookie] Test fixture
+      session({
         name: "dm.sid",
         secret: "dev-only-session-secret",
+        // As in a deployment behind TLS. This spec sets no cookie: it
+        // sends a signed one by hand.
+        cookie: { secure: true },
         resave: false,
         saveUninitialized: false,
         store: failingStore(),
