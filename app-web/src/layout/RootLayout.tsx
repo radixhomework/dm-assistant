@@ -334,18 +334,25 @@ export function RootLayout() {
               )}
             </div>
           </header>
-          {/* Below 1700 px the sidebar and the content share the 1000 px
-           * block; from 1700 px the sidebar is pinned against the left
-           * edge, out of the flow, and the 1000 px content is centred
-           * in the window (app-layout decision 3). */}
-          <div className="relative mx-auto flex w-full max-w-[1000px] min-h-0 flex-1 items-stretch wide:max-w-none wide:justify-center">
+          {/* Without a sidebar the content is a centred 1000 px block at
+           * every width. With one, the sidebar and the content span the
+           * window from md to xl (1280 px), 20 % / 80 % (the main takes
+           * what the sidebar leaves); from xl they share the 1000 px
+           * block; from 1700 px (wide) the sidebar is pinned against the
+           * left edge, out of the flow, and the 1000 px content is
+           * centred in the window (app-layout decision 3). */}
+          <div
+            className={`relative mx-auto flex w-full min-h-0 flex-1 items-stretch wide:max-w-none wide:justify-center ${
+              mode.kind === "none" ? "max-w-[1000px]" : "xl:max-w-[1000px]"
+            }`}
+          >
             {mode.kind !== "none" && (
               <aside
                 className={`${
                   sidebarOpen
                     ? "fixed inset-y-0 left-0 z-50 flex w-72 flex-col overflow-y-auto bg-surface shadow-xl"
                     : "hidden"
-                } md:static md:z-auto md:flex md:min-h-0 md:w-[280px] md:shrink-0 md:flex-col md:overflow-hidden md:border-r md:border-border wide:absolute wide:flex wide:inset-y-0 wide:left-0 wide:w-[280px]`}
+                } md:static md:z-auto md:flex md:min-h-0 md:w-[20%] md:shrink-0 md:flex-col md:overflow-hidden md:border-r md:border-border xl:w-[280px] wide:absolute wide:flex wide:inset-y-0 wide:left-0 wide:w-[280px]`}
               >
                 <div className="flex items-center justify-end px-2 pt-3 md:hidden">
                   <button

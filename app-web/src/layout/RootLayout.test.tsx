@@ -367,9 +367,14 @@ describe("RootLayout navigation", () => {
     expect(headerContainer.className).not.toMatch(/max-w-/);
     expect(headerContainer.className).toMatch(/w-full/);
 
-    // The content is limited to 1000 px and centred.
+    // The content is limited to 1000 px and centred. Without a sidebar
+    // the row keeps its cap at every width (the fluid split is for pages
+    // with a sidebar).
     const main = screen.getByRole("main");
     expect(main.className).toMatch(/wide:max-w-\[1000px\]/);
+    const row = main.parentElement as HTMLElement;
+    expect(row.className).toMatch(/(?<!xl:)max-w-\[1000px\]/);
+    expect(row.className).not.toMatch(/xl:max-w-\[1000px\]/);
   });
 
   it("pins the sidebar against the left edge from 1700 px", async () => {
@@ -381,8 +386,9 @@ describe("RootLayout navigation", () => {
     ).closest("aside");
     expect(aside).not.toBeNull();
     const classes = aside!.className;
-    // 280 px wide, pinned out of the flow only from the `wide`
-    // breakpoint (1700 px); below, the in-block sidebar of the block.
+    // 20 % of the window from `md` up to `xl` (1280 px), 280 px in the
+    // block from `xl`; pinned out of the flow only from the `wide`
+    // breakpoint (1700 px).
     // It is a custom variant (a fixed 1700 px query): Tailwind sorts
     // its rules after the `md` ones, where an arbitrary px value would
     // sort first and lose to `md:static`.
@@ -393,13 +399,18 @@ describe("RootLayout navigation", () => {
     expect(classes).toMatch(/wide:flex/);
     expect(classes).toMatch(/wide:left-0/);
     expect(classes).toMatch(/wide:w-\[280px\]/);
-    expect(classes).toMatch(/md:w-\[280px\]/);
+    expect(classes).toMatch(/xl:w-\[280px\]/);
+    expect(classes).toMatch(/md:w-\[20%\]/);
+    expect(classes).not.toMatch(/md:w-\[280px\]/);
+    expect(classes).toMatch(/md:shrink-0/);
     expect(classes).toMatch(/md:static/);
 
-    // The row that holds the sidebar and the content lifts its own cap
-    // at the same breakpoint, so the content can centre in the window.
+    // The row that holds the sidebar and the content is capped only from
+    // `xl`: below, it spans the window and the sidebar takes 20 % of it.
+    // It lifts that cap at `wide`, so the content can centre in the window.
     const row = aside!.parentElement as HTMLElement;
-    expect(row.className).toMatch(/max-w-\[1000px\]/);
+    expect(row.className).toMatch(/xl:max-w-\[1000px\]/);
+    expect(row.className).not.toMatch(/(?<!xl:)max-w-\[1000px\]/);
     expect(row.className).toMatch(/wide:max-w-none/);
   });
 
