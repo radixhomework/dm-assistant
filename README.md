@@ -40,6 +40,35 @@ S3-compatible store configured outside the compose (`docs/assets.md`).
 internal MinIO so assets work without an S3 account — it is never part
 of a deployment.
 
+### Reverse proxy
+
+A deployment puts a reverse proxy in front of the application (see
+`ARCHITECTURE.md` §9 for what it must fulfill). One point bites on a
+fresh instance: the session cookie is `Secure` in a deployment
+(`COOKIE_SECURE=true`), and the application sets it only on a request it
+sees as HTTPS. It knows the scheme only through the `X-Forwarded-Proto`
+header, and believes that header only when `TRUST_PROXY_HOPS` is set in
+`.env`. Without it the login answers 200, no cookie is set, and every
+request after it is a 401.
+
+With Apache, the modules `proxy`, `proxy_http` and `headers` are needed
+(`RequestHeader` comes from the last one):
+
+```bash
+a2enmod proxy proxy_http headers
+```
+
+```apache
+ProxyPreserveHost On
+RequestHeader set X-Forwarded-Proto "https"
+ProxyPass        / http://127.0.0.1:3000/
+ProxyPassReverse / http://127.0.0.1:3000/
+```
+
+Nginx and Caddy forward the scheme by default (`proxy_set_header
+X-Forwarded-Proto $scheme;` is the explicit form under Nginx); either
+way `TRUST_PROXY_HOPS=1` stays required in `.env`.
+
 ## Quality gate
 
 ```bash
