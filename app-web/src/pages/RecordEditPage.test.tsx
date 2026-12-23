@@ -5,6 +5,7 @@ import { ChapterRecordPage, LoreRecordPage } from "./RecordEditPage";
 import { searchFlagTrue } from "../router/search-flag.js";
 import { QueryClient } from "@tanstack/react-query";
 import { renderWithProviders } from "../testing/render.js";
+import { emptyReview } from "../testing/review-fixtures.js";
 
 // Mutable search state the mocked router hook exposes; tests set the edit
 // flag to simulate navigation straight from a creation form.
@@ -78,6 +79,9 @@ function stubFetch(record: unknown) {
       if (input.endsWith("/backlinks")) {
         return { ok: true, json: async () => ({ fields: {}, mentions: [] }) };
       }
+      if (input.endsWith("/review")) {
+        return { ok: true, json: async () => emptyReview() };
+      }
       return { ok: true, json: async () => record };
     }),
   );
@@ -94,6 +98,9 @@ describe("RecordEditPage", () => {
     const fetchMock = vi.fn(async (input: string) => {
       if (input.endsWith("/backlinks")) {
         return { ok: true, json: async () => ({ fields: {}, mentions: [] }) };
+      }
+      if (input.endsWith("/review")) {
+        return { ok: true, json: async () => emptyReview() };
       }
       return { ok: true, json: async () => recordOf({ population: "1M" }) };
     });
@@ -198,6 +205,9 @@ describe("RecordEditPage", () => {
       if (input.endsWith("/backlinks")) {
         return { ok: true, json: async () => ({ fields: {}, mentions: [] }) };
       }
+      if (input.endsWith("/review")) {
+        return { ok: true, json: async () => emptyReview() };
+      }
       return { ok: true, json: async () => recordOf({}) };
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -247,6 +257,9 @@ describe("RecordEditPage", () => {
         }
         if (input.endsWith("/backlinks")) {
           return { ok: true, json: async () => ({ fields: {}, mentions: [] }) };
+        }
+        if (input.endsWith("/review")) {
+          return { ok: true, json: async () => emptyReview() };
         }
         return {
           ok: true,
@@ -325,6 +338,9 @@ describe("RecordEditPage", () => {
         if (input.endsWith("/backlinks")) {
           return { ok: true, json: async () => ({ fields: {}, mentions: [] }) };
         }
+        if (input.endsWith("/review")) {
+          return { ok: true, json: async () => emptyReview() };
+        }
         if (input === "/api/records/rec-1") {
           return { ok: true, json: async () => eventRecord };
         }
@@ -361,6 +377,9 @@ describe("RecordEditPage", () => {
         // The backlinks query keys on the record's slug, not its uuid.
         if (input.endsWith("/backlinks")) {
           return { ok: true, json: async () => ({ fields: {}, mentions: [] }) };
+        }
+        if (input.endsWith("/review")) {
+          return { ok: true, json: async () => emptyReview() };
         }
         if (input === "/api/records/rec-1") {
           return { ok: true, json: async () => eventRecord };
@@ -401,6 +420,9 @@ describe("RecordEditPage", () => {
         }
         if (input === "/api/records/rec-1/backlinks" || input === "/api/records/city-of-glass/backlinks") {
           return { ok: true, json: async () => ({ fields: {}, mentions: [] }) };
+        }
+        if (input.endsWith("/review")) {
+          return { ok: true, json: async () => emptyReview() };
         }
         if (input === "/api/records/rec-1") {
           return {
@@ -484,6 +506,9 @@ describe("RecordEditPage", () => {
         if (input.endsWith("/backlinks")) {
           return { ok: true, json: async () => ({ fields: {}, mentions: [] }) };
         }
+        if (input.endsWith("/review")) {
+          return { ok: true, json: async () => emptyReview() };
+        }
         if (input === "/api/records/rec-1" && init?.method === "PATCH") {
           // Hang until the test resolves it: the save is pending.
           return new Promise((resolve) => {
@@ -522,6 +547,9 @@ describe("RecordEditPage", () => {
         }
         if (input.endsWith("/backlinks")) {
           return { ok: true, json: async () => ({ fields: {}, mentions: [] }) };
+        }
+        if (input.endsWith("/review")) {
+          return { ok: true, json: async () => emptyReview() };
         }
         if (input === "/api/records/rec-1" && init?.method === "PATCH") {
           return { ok: false, status: 500, json: async () => ({ message: "boom" }) };
@@ -568,6 +596,9 @@ describe("ChapterRecordPage header", () => {
       }
       if (input.endsWith("/backlinks")) {
         return { ok: true, json: async () => ({ fields: {}, mentions: [] }) };
+      }
+      if (input.endsWith("/review")) {
+        return { ok: true, json: async () => emptyReview() };
       }
       if (input.endsWith("/api/records/chap-1")) {
         return {

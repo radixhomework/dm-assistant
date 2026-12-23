@@ -3,6 +3,7 @@ import { screen } from "@testing-library/react";
 import { CharacterSheet } from "./character-sheet.js";
 import { RecordSheet } from "./record-sheet.js";
 import { renderWithProviders } from "../testing/render.js";
+import { emptyReview } from "../testing/review-fixtures.js";
 import type { Entity } from "../types.js";
 
 vi.mock("@tanstack/react-router", async (importOriginal) => {
@@ -160,6 +161,9 @@ describe("RecordSheet", () => {
         if (input.endsWith("/backlinks")) {
           return { ok: true, json: async () => ({ fields: {}, mentions: [] }) };
         }
+        if (input.endsWith("/review")) {
+          return { ok: true, json: async () => emptyReview() };
+        }
         return { ok: true, status: 204, json: async () => ({}) };
       }),
     );
@@ -184,6 +188,9 @@ describe("RecordSheet", () => {
       vi.fn(async (input: string) => {
         if (input.endsWith("/backlinks")) {
           return { ok: true, json: async () => ({ fields: {}, mentions: [] }) };
+        }
+        if (input.endsWith("/review")) {
+          return { ok: true, json: async () => emptyReview() };
         }
         return { ok: true, status: 204, json: async () => ({}) };
       }),

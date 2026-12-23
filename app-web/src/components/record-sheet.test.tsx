@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen } from "@testing-library/react";
 import { RecordSheet, TitleLinks } from "./record-sheet.js";
 import { renderWithProviders } from "../testing/render.js";
+import { emptyReview } from "../testing/review-fixtures.js";
 import type { Entity } from "../types.js";
 
 vi.mock("@tanstack/react-router", async (importOriginal) => {
@@ -63,6 +64,9 @@ describe("RecordSheet scaffold", () => {
             }),
           };
         }
+        if (input.endsWith("/review")) {
+          return { ok: true, json: async () => emptyReview() };
+        }
         return { ok: true, status: 204, json: async () => ({}) };
       }),
     );
@@ -97,7 +101,14 @@ describe("RecordSheet scaffold", () => {
   });
 
   it("renders a dated field with its era through the calendar formats", () => {
-    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 204, json: async () => ({}) })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) =>
+        input.endsWith("/review")
+          ? { ok: true, json: async () => emptyReview() }
+          : { ok: true, status: 204, json: async () => ({}) },
+      ),
+    );
     const record = {
       id: "1",
       slug: "an-event",
@@ -122,6 +133,9 @@ describe("RecordSheet scaffold", () => {
       vi.fn(async (input: string) => {
         if (input.endsWith("/backlinks")) {
           return { ok: true, json: async () => ({ fields: {}, mentions: [] }) };
+        }
+        if (input.endsWith("/review")) {
+          return { ok: true, json: async () => emptyReview() };
         }
         return { ok: true, status: 204, json: async () => ({}) };
       }),

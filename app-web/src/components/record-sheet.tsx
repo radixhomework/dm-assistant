@@ -6,6 +6,7 @@ import { api } from "../api/client.js";
 import { useCalendarDefinition } from "../calendar/use-calendar.js";
 import { classifyField } from "./field-classify.js";
 import { ProseEditor } from "../editor/prose-editor.js";
+import { RecordReviewSection } from "./record-review-section.js";
 import { templateSchemaOf } from "@dm/schemas";
 import { useRecordRoute } from "../urls.js";
 import { catalogTemplates } from "../types.js";
@@ -15,8 +16,8 @@ import type { Entity } from "../types.js";
 
 /**
  * The reading-sheet scaffold (records-editor 9.1): template-shaped fields
- * (empty means hidden), references, children and backlinks at the end. A
- * bespoke per-template sheet takes over the field area through the
+ * (empty means hidden), references, children, backlinks and the review
+ * section at the end. A bespoke per-template sheet takes over the field area through the
  * `slot` prop (decision 11); the scaffold keeps the shared sections.
  */
 
@@ -327,6 +328,10 @@ export function RecordSheet(props: {
           })()}
         </section>
       )}
+      {/* The review section (proposals-and-annotations capability):
+       * the record's proposals and annotations; nothing when it carries
+       * none. */}
+      <RecordReviewSection slug={record.slug} />
     </div>
   );
 }

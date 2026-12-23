@@ -223,7 +223,7 @@ Corners are gently rounded and small: 6px (`rounded-md`) on buttons, inputs, nav
 The recurring unit of every shell page (search, gaps, audit, review). A Cormorant title, a category label in muted sans, right-aligned muted meta; a hairline closes the row. No card, no background, no shadow.
 
 ### Review Ledger (signature)
-A proposal's change as a two-column table: a muted field label (with the prose toggle in its own row), **Current** in muted ink, **Proposed** in ink, hairline row separators, 0.875rem. Prose values stay collapsed ("Long text, not shown yet", italic muted) until the DM opens them from the row. Below the ledger: the justification (label in 500 ink, text muted, capped at 65ch), the outcome line on decided items, and the actions closing the item at the left.
+A proposal's change as a two-column table: a muted field label (with the prose toggle in its own row), **Current** in muted ink, **Proposed** in ink, hairline row separators, 0.875rem. Prose values stay collapsed ("Long text, not shown yet", italic muted) until the DM opens them from the row. Below the ledger: the justification (label in 500 ink, text muted, capped at 65ch), the outcome line on decided items, and the actions closing the item at the left. The same rows close a record's reading view in a **Review** section after the backlinks (`record-review-section.tsx`): the record's pending items, then its decided ones under a Cormorant "History" item-title when both groups exist; the record's own title is plain text there, not a link; the section is absent on a record without items.
 
 ### Two-state switch
 Two adjacent 6px-radius text buttons sharing one group (`aria-pressed`): the pressed one is moss green with paper text; the other is ink text with a parchment hover.
