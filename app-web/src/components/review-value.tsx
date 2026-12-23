@@ -15,17 +15,19 @@ function textOf(value: unknown): string {
   if (value === undefined || value === null) return "";
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
-  if (Array.isArray(value)) return value.map((part) => textOf(part)).filter(Boolean).join(", ");
+  // What reads empty (an empty string, an empty object or array, null) shows
+  // as its JSON instead: a proposal that adds such a part is a change, and
+  // must not read like the value that lacks it.
+  const shown = (part: unknown): string => textOf(part) || JSON.stringify(part) || "undefined";
+  if (Array.isArray(value)) return value.map(shown).join(", ");
   // A structured value keeps its keys: beside a proposed value, the
   // DM must see which property changes — `{ strength: 10 }` against
   // `{ dexterity: 10 }` would otherwise both read "10". The keys stay as
-  // stored, like the field keys of a refusal. A key whose value reads
-  // empty (an empty string, an empty object, null) stays on the line as
-  // its JSON: a proposal adding `formula: ""` is a change, and must not
-  // read like the value that lacks the key.
-  return Object.entries(value as Record<string, unknown>)
-    .map(([key, part]) => `${key}: ${textOf(part) || JSON.stringify(part) || "undefined"}`)
+  // stored, like the field keys of a refusal.
+  const text = Object.entries(value as Record<string, unknown>)
+    .map(([key, part]) => `${key}: ${shown(part)}`)
     .join(" — ");
+  return text || JSON.stringify(value);
 }
 
 function templateShape(type: string): Record<string, unknown> {

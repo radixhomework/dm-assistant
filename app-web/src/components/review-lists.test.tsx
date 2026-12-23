@@ -167,6 +167,29 @@ describe("ReviewLists — a proposal as a change", () => {
     expect(proposed()).toBe('strength: 10 — formula: "" — checksMastery: {} — expertise: null');
   });
 
+  it("keeps an empty entry in a list, so adding it still reads as a change", async () => {
+    // The schema admits `["fire", ""]`; dropped, the proposed list would
+    // read like the current one.
+    const proposal = reviewProposal({
+      content: { fields: { statistics: { resistances: ["fire", ""] } } },
+      current: { title: "Waterdeep", tags: [], fields: { statistics: { resistances: ["fire"] } } },
+    });
+    renderWithProviders(<Harness lists={{ proposals: [proposal], annotations: [] }} />);
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText("resistances: fire, \"\"")).toBeDefined();
+  });
+
+  it("reads a value that is an empty object as that object, not as an absent one", async () => {
+    const proposal = reviewProposal({
+      content: { fields: { statistics: {} } },
+      current: { title: "Waterdeep", tags: [], fields: {} },
+    });
+    renderWithProviders(<Harness lists={{ proposals: [proposal], annotations: [] }} />);
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText("(empty)")).toBeDefined();
+    expect(within(table).getByText("{}")).toBeDefined();
+  });
+
   it("renders hostile markup in a justification and a plain value as text", async () => {
     const proposal = reviewProposal({
       content: { title: '<img src=x onerror="alert(1)">' },
