@@ -898,5 +898,59 @@
         "thumbnail": "la vignette"
       }
     }
+  },
+  "review":   {
+    "title": "Revue",
+    "count_one": "{{count}} élément à relire",
+    "count_other": "{{count}} éléments à relire",
+    "state": {
+      "pending": "À relire",
+      "decided": "Historique"
+    },
+    "proposals": "Propositions",
+    "annotations": "Annotations",
+    "toReview_one": "{{count}} élément attend votre décision.",
+    "toReview_other": "{{count}} éléments attendent votre décision.",
+    "empty": "Rien à relire : aucune proposition n'attend et aucune annotation n'est ouverte.",
+    "decided_one": "{{count}} élément décidé.",
+    "decided_other": "{{count}} éléments décidés.",
+    "historyEmpty": "Aucune décision pour l'instant.",
+    "error": "Le chargement de la revue a échoué.",
+    "tags": "Étiquettes",
+    "current": "Actuel",
+    "proposed": "Proposé",
+    "emptyValue": "(vide)",
+    "showChange": "Afficher la modification complète",
+    "hideChange": "Masquer la modification complète",
+    "justification": "Justification",
+    "proposedOn": "Proposé le {{date}}",
+    "annotatedOn": "Annoté le {{date}}",
+    "via": "via {{token}}",
+    "tokenDeleted": "un jeton supprimé",
+    "outcome": {
+      "accepted": "Acceptée",
+      "rejected": "Rejetée",
+      "resolved": "Résolue"
+    },
+    "decidedOn": "{{outcome}} le {{date}}",
+    "decidedBy": "{{outcome}} le {{date}} par {{name}}",
+    "accept": "Accepter",
+    "reject": "Rejeter",
+    "resolve": "Résoudre",
+    "acceptConfirm": "Appliquer cette modification à la fiche ? Cette action est irréversible.",
+    "statusAccepted": "La proposition est acceptée et la fiche mise à jour.",
+    "statusRejected": "La proposition est rejetée ; la fiche est inchangée.",
+    "statusResolved": "L'annotation est résolue.",
+    "invalidFields": "Champs refusés : {{keys}}",
+    "stateLabel": "État de la revue",
+    "changeColumn": "Modification",
+    "proposalsEmpty": "Aucune proposition n'attend de décision.",
+    "proposalsDecidedEmpty": "Aucune proposition décidée.",
+    "annotationsEmpty": "Aucune annotation ouverte.",
+    "annotationsDecidedEmpty": "Aucune annotation résolue.",
+    "acceptOf": "Accepter la proposition sur {{title}}",
+    "rejectOf": "Rejeter la proposition sur {{title}}",
+    "resolveOf": "Résoudre l'annotation sur {{title}}",
+    "proseHidden": "Texte long, pas encore affiché"
   }
 }

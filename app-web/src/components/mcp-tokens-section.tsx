@@ -20,6 +20,7 @@ import {
   type McpTokenScope,
 } from "../api/mcp-tokens.js";
 import { formString } from "../forms.js";
+import { formatDate as formatDateIn } from "../i18n/format.js";
 import { Field, inputClass } from "./form.js";
 
 const SCOPES: readonly McpTokenScope[] = ["read", "annotate", "propose"];
@@ -59,10 +60,7 @@ export function McpTokensSection() {
     retry: false,
   });
 
-  const dateFormatter = new Intl.DateTimeFormat(i18n.language || "en", {
-    dateStyle: "medium",
-  });
-  const formatDate = (iso: string) => dateFormatter.format(new Date(iso));
+  const formatDate = (iso: string) => formatDateIn(iso, i18n.language);
 
   async function refresh() {
     await queryClient.invalidateQueries({ queryKey: ["mcp-tokens"] });

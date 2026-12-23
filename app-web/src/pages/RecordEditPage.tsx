@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../api/client.js";
 import { refreshGapInventory } from "../api/gaps.js";
+import { refreshReview } from "../api/review.js";
 import { TagsEditor } from "../components/tags-editor.js";
 import { RecordFormFields } from "../components/record-form-fields.js";
 import { ProseEditor } from "../editor/prose-editor.js";
@@ -455,6 +456,8 @@ function RecordPage(props: {
     try {
       await api(`/api/records/${props.id}`, { method: "DELETE" });
       refreshGapInventory(queryClient);
+      // A record takes its proposals and annotations with it.
+      refreshReview(queryClient);
       await invalidateCampaignTree();
       void navigate({
         to: props.afterDeleteTo.to,

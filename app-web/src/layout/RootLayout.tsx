@@ -15,6 +15,7 @@ import {
   LogOut,
   Menu,
   Images,
+  Inbox,
   Search,
   Shield,
   Swords,
@@ -25,6 +26,7 @@ import { AppSidebar } from "../components/app-sidebar.js";
 import { CampaignSidebar } from "../components/campaign-sidebar.js";
 import { fetchBootstrapState, fetchMe, logout } from "../api/auth.js";
 import { gapInventoryOptions } from "../api/gaps.js";
+import { reviewCountOptions } from "../api/review.js";
 
 const navItemClass = (active: boolean) =>
   `flex items-center gap-1.5 font-display text-xl px-3 py-1 rounded-md transition-colors duration-200 ${
@@ -59,6 +61,7 @@ const SHELL_PAGES = new Set([
   "/search",
   "/gaps",
   "/audit",
+  "/review",
   "/assets",
   "/attribution",
 ]);
@@ -128,6 +131,18 @@ export function RootLayout() {
     gaps.fetchStatus !== "idle" || gaps.isError
       ? 0
       : (gaps.data?.markerCount ?? 0);
+  // The review entry follows the same model, plus a focus refresh (its
+  // query option): proposals arrive from a harness, outside the UI.
+  const review = useQuery({
+    ...reviewCountOptions,
+    enabled: user !== undefined && !isSetupOrLogin,
+  });
+  const reviewCount =
+    review.fetchStatus !== "idle" || review.isError
+      ? 0
+      : (review.data?.proposals ?? 0) + (review.data?.annotations ?? 0);
+  const reviewEntryLabel =
+    reviewCount > 0 ? t("review.count", { count: reviewCount }) : t("review.title");
   const gapEntryLabel =
     gapCount > 0 ? t("gaps.count", { count: gapCount }) : t("gaps.title");
 
@@ -259,6 +274,25 @@ export function RootLayout() {
                     className={iconNavClass(pathname === "/audit")}
                   >
                     <ScanSearch className="size-5" aria-hidden />
+                  </Link>
+                  {/* The review: the proposals awaiting decision and the
+                   * unresolved annotations, one click from every page. */}
+                  <Link
+                    to="/review"
+                    aria-label={reviewEntryLabel}
+                    title={reviewEntryLabel}
+                    aria-current={currentOn(pathname === "/review")}
+                    className={iconNavClass(pathname === "/review")}
+                  >
+                    <Inbox className="size-5" aria-hidden />
+                    {reviewCount > 0 && (
+                      <span
+                        aria-hidden
+                        className="rounded-full bg-accent px-1.5 text-xs font-semibold leading-4 text-background tabular-nums"
+                      >
+                        {reviewCount}
+                      </span>
+                    )}
                   </Link>
                   <Link
                     to="/assets"

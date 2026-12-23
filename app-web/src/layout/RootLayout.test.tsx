@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { QueryClient, useQuery } from "@tanstack/react-query";
+import { QueryClient, focusManager, useQuery } from "@tanstack/react-query";
 import { fireEvent, screen } from "@testing-library/react";
 import { RootLayout } from "./RootLayout";
 import { gapInventoryOptions, refreshGapInventory } from "../api/gaps.js";
@@ -51,6 +51,9 @@ function CountReader() {
 function mockSession(
   role: "admin" | "dm" | null,
   pendingGaps: number | (() => number | "error" | Promise<number>) = 0,
+  reviewCounts:
+    | { proposals: number; annotations: number }
+    | (() => { proposals: number; annotations: number } | "error") = { proposals: 0, annotations: 0 },
 ) {
   const gapCount =
     typeof pendingGaps === "function" ? pendingGaps : () => pendingGaps;
@@ -70,6 +73,13 @@ function mockSession(
           ok: true,
           json: async () => ({ records: [], recordCount: 0, markerCount }),
         };
+      }
+      if (input === "/api/review/counts") {
+        const counts = typeof reviewCounts === "function" ? await reviewCounts() : reviewCounts;
+        if (counts === "error") {
+          return { ok: false, status: 500, json: async () => ({ message: "server_error" }) };
+        }
+        return { ok: true, json: async () => counts };
       }
       if (input === "/api/auth/me") {
         return {
@@ -244,6 +254,64 @@ describe("RootLayout navigation", () => {
     );
   });
 
+  it("shows the review entry with the number of items awaiting review", async () => {
+    mockSession("admin", 0, { proposals: 2, annotations: 1 });
+    renderWithProviders(<RootLayout />);
+    const entry = await screen.findByRole("link", { name: "3 items to review" });
+    expect(entry.textContent).toBe("3");
+  });
+
+  it("keeps the review entry quiet when nothing awaits review", async () => {
+    mockSession("admin");
+    renderWithProviders(<RootLayout />);
+    const entry = await screen.findByRole("link", { name: "Review" });
+    expect(entry.textContent).toBe("");
+  });
+
+  it("hides the review count while its refresh is in flight or has failed", async () => {
+    const counts: { proposals: number; annotations: number } = { proposals: 2, annotations: 0 };
+    let failing = false;
+    mockSession("admin", 0, () => (failing ? "error" : counts));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderWithProviders(<RootLayout />, { client });
+    await screen.findByRole("link", { name: "2 items to review" });
+    // A decision on another page invalidates the counts: the entry
+    // stays reachable and shows no number until the refresh answers.
+    failing = true;
+    await client.invalidateQueries({ queryKey: ["review"] });
+    await vi.waitFor(() =>
+      expect(screen.getByRole("link", { name: "Review" }).textContent).toBe(""),
+    );
+  });
+
+  it("refetches the review count when the window regains focus", async () => {
+    let counts: { proposals: number; annotations: number } = { proposals: 1, annotations: 0 };
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    mockSession("admin", 0, () => counts);
+    const client = new QueryClient();
+    renderWithProviders(<RootLayout />, { client });
+    await screen.findByRole("link", { name: "1 item to review" });
+    // A harness created a proposal while the window was unfocused.
+    counts = { proposals: 2, annotations: 1 };
+    const countCalls = () =>
+      vi.mocked(fetch).mock.calls.filter(([input]) => input === "/api/review/counts").length;
+    const before = countCalls();
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    const entry = await screen.findByRole("link", { name: "3 items to review" });
+    expect(entry.textContent).toBe("3");
+    expect(countCalls()).toBe(before + 1);
+  });
+
+  it("marks the review entry as current on the review page and shows no sidebar there", async () => {
+    mockSession("admin", 0, { proposals: 1, annotations: 0 });
+    routerState.pathname = "/review";
+    renderWithProviders(<RootLayout />);
+    const entry = await screen.findByRole("link", { name: "1 item to review" });
+    expect(entry.getAttribute("aria-current")).toBe("page");
+    expect(screen.queryByRole("navigation", { name: "Records" })).toBeNull();
+  });
+
   it("marks the inventory entry, not the Lore section, as current on the inventory page", async () => {
     mockSession("admin", 2);
     routerState.pathname = "/gaps";
@@ -363,6 +431,8 @@ describe("RootLayout navigation", () => {
       "/calendar",
       "/search",
       "/gaps",
+      "/audit",
+      "/review",
       "/attribution",
       "/assets",
     ]) {
