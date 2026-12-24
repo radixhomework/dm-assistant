@@ -54,14 +54,32 @@ const RESOLVED_ANNOTATION = reviewAnnotation({
   resolvedBy: { id: "30000000-0000-4000-8000-000000000002", displayName: "Benoît" },
 });
 
+/** A POST route answered with a refusal instead of 204. */
+type Refusal = Record<string, { readonly status: number; readonly body: unknown }>;
+
 /** Answers the record's routes: the review route with `review` (read
- * at call time, so a decision can change it), the rest with empty
- * payloads; a POST answers 204. */
-function stubFetch(review: () => ReviewLists, record: () => unknown = () => waterdeep()) {
+ * at call time, so a decision can change it; an Error answers 500), the
+ * rest with empty payloads; a POST answers 204 unless `refusals` names
+ * its route. */
+function stubFetch(
+  review: () => ReviewLists | Error,
+  record: () => unknown = () => waterdeep(),
+  refusals: Refusal = {},
+) {
   vi.stubGlobal("confirm", vi.fn(() => true));
   const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
-    if (init?.method === "POST") return { ok: true, status: 204, json: async () => undefined };
-    if (input === REVIEW) return { ok: true, json: async () => review() };
+    if (init?.method === "POST") {
+      const refusal = refusals[input];
+      return refusal
+        ? { ok: false, status: refusal.status, json: async () => refusal.body }
+        : { ok: true, status: 204, json: async () => undefined };
+    }
+    if (input === REVIEW) {
+      const answer = review();
+      return answer instanceof Error
+        ? { ok: false, status: 500, json: async () => ({ message: "Unavailable" }) }
+        : { ok: true, json: async () => answer };
+    }
     if (input.endsWith("/backlinks")) {
       return { ok: true, json: async () => ({ fields: {}, mentions: [] }) };
     }
@@ -255,6 +273,8 @@ describe("RecordReviewSection — deciding from the record", () => {
     expect(keys).toContainEqual(["review"]);
     expect(keys).toContainEqual(["record", ID]);
     expect(keys).toContainEqual(["record-review", "waterdeep"]);
+    // The reference badges follow: they match the record's title.
+    expect(keys).toContainEqual(["external-refs", "waterdeep"]);
     // The item left the pending items and joined the decided ones.
     await vi.waitFor(() =>
       expect(screen.queryByRole("button", { name: REJECT_NAME })).toBeNull(),
@@ -306,5 +326,94 @@ describe("RecordReviewSection — deciding from the record", () => {
       fetchMock.mock.calls.filter(([input]) => input === `/api/records/${ID}`),
     ).toHaveLength(1);
     invalidate.mockRestore();
+  });
+
+  it("refreshes the record when the proposal was decided elsewhere: another tab may have accepted it", async () => {
+    const fetchMock = stubFetch(
+      () => ({ proposals: [reviewProposal()], annotations: [] }),
+      () => waterdeep(),
+      {
+        [ACCEPT]: {
+          status: 409,
+          body: { code: "proposal_already_decided", message: "proposal_already_decided" },
+        },
+      },
+    );
+    const client = new QueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    renderWithProviders(<ReadingView record={waterdeep()} />, { client });
+    await reviewHeading();
+    const recordReads = () =>
+      fetchMock.mock.calls.filter(([input]) => input === `/api/records/${ID}`).length;
+    expect(recordReads()).toBe(1);
+
+    fireEvent.click(screen.getByRole("button", { name: ACCEPT_NAME }));
+    await vi.waitFor(() => expect(recordReads()).toBe(2));
+    const keys = invalidate.mock.calls.map(([filters]) => (filters as { queryKey: unknown[] }).queryKey);
+    expect(keys).toContainEqual(["record", ID]);
+    expect(keys).toContainEqual(["review"]);
+    // Said on the page, not stored on an item that the refresh takes away.
+    expect(
+      await screen.findByText("This proposal has already been accepted or rejected."),
+    ).toBeDefined();
+    expect(screen.queryByRole("alert")).toBeNull();
+    invalidate.mockRestore();
+  });
+
+  it("keeps the loaded items and the outcome of a decision when a refresh fails", async () => {
+    const UNAVAILABLE = new Error("Unavailable");
+    let review: ReviewLists | Error = { proposals: [reviewProposal()], annotations: [] };
+    stubFetch(() => review);
+    const client = new QueryClient();
+    renderWithProviders(<ReadingView record={waterdeep()} />, { client });
+    await reviewHeading();
+    const outcome = "The proposal is rejected; the record is unchanged.";
+    const decidedLine = `Rejected on ${enDate("2026-12-20T10:00:00.000Z")}`;
+    const rejected: ReviewLists = {
+      proposals: [
+        { ...reviewProposal(), status: "rejected", decidedAt: "2026-12-20T10:00:00.000Z", decidedBy: null },
+      ],
+      annotations: [],
+    };
+    // The stored answer follows the decision before it is taken: the
+    // refresh the decision triggers must read the decided proposal.
+    review = rejected;
+    fireEvent.click(screen.getByRole("button", { name: REJECT_NAME }));
+    expect(await screen.findByText(outcome)).toBeDefined();
+    expect(await screen.findByText(decidedLine)).toBeDefined();
+
+    // The window regains focus and the refresh fails: what was loaded stays.
+    review = UNAVAILABLE;
+    await client.refetchQueries({ queryKey: ["record-review", "waterdeep"] });
+    expect(await screen.findByText("Loading the review failed.")).toBeDefined();
+    expect(screen.getByText(outcome)).toBeDefined();
+    expect(screen.getByText(decidedLine)).toBeDefined();
+    expect(screen.queryByRole("heading", { name: "History" })).toBeNull();
+    expect(screen.queryByRole("button", { name: REJECT_NAME })).toBeNull();
+
+    // Retry recovers, and the failure line goes.
+    review = rejected;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await vi.waitFor(() =>
+      expect(screen.queryByText("Loading the review failed.")).toBeNull(),
+    );
+    expect(screen.getByText(decidedLine)).toBeDefined();
+  });
+
+  it("shows the section with the failure when a record without items fails to refresh", async () => {
+    let review: ReviewLists | Error = emptyReview();
+    stubFetch(() => review);
+    const client = new QueryClient();
+    renderWithProviders(<ReadingView record={waterdeep()} />, { client });
+    await screen.findByRole("heading", { name: "Backlinks", level: 2 });
+    await vi.waitFor(() =>
+      expect(client.getQueryState(["record-review", "waterdeep"])?.status).toBe("success"),
+    );
+    expect(screen.queryByRole("heading", { name: "Review" })).toBeNull();
+
+    review = new Error("Unavailable");
+    await client.refetchQueries({ queryKey: ["record-review", "waterdeep"] });
+    expect(await screen.findByRole("heading", { name: "Review", level: 2 })).toBeDefined();
+    expect(screen.getByText("Loading the review failed.")).toBeDefined();
   });
 });

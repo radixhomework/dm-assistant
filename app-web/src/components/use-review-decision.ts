@@ -64,8 +64,10 @@ export function useReviewDecision(options: {
       const { [target.id]: _dropped, ...rest } = all;
       return rest;
     });
-    // The record an acceptance changed, once its request succeeded.
+    // The record an acceptance changed: this tab's, or another's — a
+    // proposal refused as already decided may have been accepted there.
     let appliedRecordId: string | null = null;
+    let elsewhere = false;
     try {
       if (target.kind === "accept") {
         await acceptProposal(target.id);
@@ -84,6 +86,7 @@ export function useReviewDecision(options: {
         // of the list, and a refusal stored on it would leave with it.
         // Announced on the page instead, where the DM still looks.
         setOutcome(message);
+        elsewhere = true;
       } else {
         setErrors((all) => ({ ...all, [target.id]: message }));
       }
@@ -91,7 +94,8 @@ export function useReviewDecision(options: {
       busyId.current = null;
       setPendingId(null);
       refreshReview(client);
-      if (appliedRecordId !== null) {
+      if (target.kind === "accept" && (appliedRecordId !== null || elsewhere)) {
+        appliedRecordId = target.recordId;
         // The same refreshes a manual save runs: the record, then what
         // its prose and tags feed — the gap count and the tag inventory.
         void client.invalidateQueries({ queryKey: ["record", appliedRecordId] });
