@@ -15,4 +15,4 @@
 
 ## 4. Verification
 
-- [ ] 4.1 `npm run build && npm run lint && npm run typecheck && npm run test` at the root. Verify: green locally; CI green on the PR. *`app-web` locally green: layout tests 24, lint, typecheck, build. The whole-repository run is left to CI.*
+- [x] 4.1 `npm run build && npm run lint && npm run typecheck && npm run test` at the root. Verify: green locally; CI green on the PR. *`app-web` locally green: layout tests 24, lint, typecheck, build. The whole-repository run was left to CI; the PR (#24) is merged.*
