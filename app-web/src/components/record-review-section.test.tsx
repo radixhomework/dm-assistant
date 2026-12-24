@@ -418,6 +418,10 @@ describe("RecordReviewSection — deciding from the record", () => {
     review = UNAVAILABLE;
     await client.refetchQueries({ queryKey: ["record-review", "waterdeep"] });
     expect(await screen.findByText("Loading the review failed.")).toBeDefined();
+    // A failure nobody asked for is announced, not only displayed.
+    expect(
+      screen.getByText("Loading the review failed.").closest("[aria-live='polite']"),
+    ).not.toBeNull();
     expect(screen.getByText(outcome)).toBeDefined();
     expect(screen.getByText(decidedLine)).toBeDefined();
     expect(screen.queryByRole("heading", { name: "History" })).toBeNull();

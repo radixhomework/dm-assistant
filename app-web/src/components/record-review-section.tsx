@@ -37,11 +37,12 @@ function ReviewItems(props: {
   );
 }
 
-/** A failed review request, and the way out of it. */
+/** A failed review request, and the way out of it. The failure arrives
+ * unasked — a refresh, not a click — so it is announced, politely. */
 function Refusal(props: { readonly onRetry: () => void }) {
   const { t } = useTranslation();
   return (
-    <p className="mt-2 text-radish">
+    <p aria-live="polite" className="mt-2 text-radish">
       {t("review.error")}{" "}
       <button
         type="button"
