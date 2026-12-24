@@ -21,7 +21,7 @@ Principle: **a single door**. The reverse proxy only sees the app container; Pos
 | Domain | Choice | Reasons | Rejected alternatives |
 |---|---|---|---|
 | Software architecture | **Modulith** NestJS, light hexagonal boundary | One process, a small circle of DMs; explicit boundaries without network cost | SOA/microservices, tactical DDD (overkill) |
-| Frontend | **React + Vite + TS**, TanStack Query/Router, Tailwind + shadcn/ui | Best editor ecosystem (ProseMirror/TipTap) | Vue/Svelte; CodeMirror 6 = plan B |
+| Frontend | **React + Vite + TS**, TanStack Query/Router, Tailwind with hand-rolled controls (no component library) | Best editor ecosystem (ProseMirror/TipTap) | Vue/Svelte; CodeMirror 6 = plan B |
 | Editor | **TipTap** + official `@tiptap/markdown` | WYSIWYG suited to the virtual keyboard, live-styled mentions | Raw markdown editing |
 | UI i18n | **react-i18next**, fr + en catalogs, no hard-coded label | Ecosystem standard for React/Vite; every label exists in both languages from day 1 | Hard-coded strings, FormatJS, lingui, next-intl (Next.js-only) |
 | Backend | **NestJS**, **Drizzle**, **Zod** as pivot, `@nestjs/schedule` | Bounded modules, SQL-first, one schema = API validation + forms + types | Prisma, bare Fastify, Redis/BullMQ |
@@ -55,17 +55,17 @@ external-refs · assets · search · audit · auth · mcp
 - **Mentions**: parsed on save (strict regex above) → `mentions` table; feeds backlinks, audit, graph.
 - **Thumbnails**: sharp at upload (WebP, longest edge ≤ 1024 px, never upscaled), stored in S3 next to the original. sharp reads no stream (v0.35): the upload streams to S3, then the stored object is read back once and decoded — at most one file of the cap's size in memory per upload.
 - **Assets**: an asset reference is the gateway path `/api/assets/<id>`, stored as a plain string in the fields. The type and dimensions come from decoding the stored bytes, never from what the client declared. The maximum upload size is an instance setting (`settings.max_upload_mb`, MB, 1–4096, default 50), read on every upload. Prose images are read server-side the way the editor reads them: its Markdown lexer (`marked`, behind `@tiptap/markdown`) with the tokenizers the editor registers — the typed-block and reference tokenizers are shared through `packages/schemas`, the table tokenizer comes from `@tiptap/extension-table` — and an HTML5 parser (`parse5`) for block-level HTML images.
-- **Audit**: scheduled (`@nestjs/schedule`) + on demand: dead links, orphans, template violations (Zod schema validated against `fields`), `[TO BE SPECIFIED]` inventory.
+- **Audit**: scheduled (`@nestjs/schedule`) + on demand, report-only — it detects, the DM resolves: dead links, orphans, template violations (Zod schema validated against `fields`), asset anomalies (the `assets` table against the stored S3 objects, both directions), `[TO BE SPECIFIED]` inventory.
 
 ## 5. Data
 
 ```
 users            (id, email UNIQUE, display_name, password_hash, role: admin|dm, status: active|blocked, created_at)
 entities         (id, slug UNIQUE, type, perimeter, title, tags[],
-                  fields JSONB, body TEXT, created_at, updated_at)
+                  fields JSONB, created_by → users NULL, source_id → catalog_sources NULL,
+                  search_vector tsvector, created_at, updated_at)
 relationships    (from_id → entities, to_id → entities, kind)
 mentions         (entity_id → entities, target_slug)
-entity_versions  (entity_id → entities, snapshot JSONB, at, source)
 proposals        (entity_id → entities ON DELETE CASCADE, content JSONB, justification,
                   status: proposed|accepted|rejected, source_token_id → mcp_tokens NULL,
                   created_by → users NULL, created_at, decided_at NULL, decided_by → users NULL)
@@ -87,11 +87,11 @@ settings         (key UNIQUE, value JSONB, updated_at)
 ```
 
 - Indexes: GIN on `fields`, `tags[]`, `mentions.target_slug`, `search_vector`; `pg_trgm` on `title`/`slug` (autocompletion).
-- Full-text search: `search_vector tsvector` on `entities`, trigger-maintained from `title` + `body`, with ONE fixed text-search configuration (no multilingual search — content is whatever language the DM wrote it in); `unaccent` always applied. The exact dictionary is chosen with the search change.
+- Full-text search: `search_vector tsvector` on `entities`, maintained by the application service on every write (no trigger — the indexed field set is template-driven) from the title (weight A) and the text values of the template-declared fields (weight B), with ONE fixed text-search configuration (`simple_unaccent`, no multilingual search — content is whatever language the DM wrote it in; decision of 2026-11-09); `unaccent` always applied.
 - Auto-computed views = SQL queries over `entities` + `fields` (the six templates of that type).
 - Versioned Drizzle migrations, applied by the application at its startup — before it registers the shell, the session or its listener, in one transaction: a failing migration leaves the database as it was and stops the process, naming the migration. `npm run db:migrate -w app` runs them alone. Daily `pg_dump` → S3, **restore tested periodically**.
 - Hierarchy via relationships (child→parent kinds); the children of a record display at the end of its sheet through backlinks; play tracking lives on Scene records, derived upward.
-- The calendar definition lives in `settings`; `entities.slug` is unique per instance and immutable; the filter lives in the repositories — no unfiltered path (access model being finalized); concurrent edits resolve last-write-wins, `entity_versions` keeps the trail.
+- The calendar definition lives in `settings`; `entities.slug` is unique per instance and immutable; the filter lives in the repositories — no unfiltered path (access model being finalized); concurrent edits resolve last-write-wins — records are not versioned (decision of 2026-11-21: no snapshot table keeps the trail).
 
 ## 6. Assets and S3 gateway
 
@@ -113,7 +113,8 @@ settings         (key UNIQUE, value JSONB, updated_at)
 - A proposal's content is the edit form's vocabulary (`{ title?, tags?, fields? }`, only what changes), validated merged over the record as it stands at creation; the review re-validates at accept time.
 - **Review — the session's alone**: `GET /api/review?state=pending|decided` (the items awaiting decision, or the history, capped at 100 per kind), `GET /api/review/counts` (what the header entry shows), `GET /api/records/:slug/review` (one record's items), and three decisions: `POST /api/review/proposals/:id/accept`, `POST /api/review/proposals/:id/reject`, `POST /api/review/annotations/:id/resolve`. Accepting is the manual save of the proposed change — merged over the record as it stands, through the record's own save path, refused with the codes a manual save returns, and the proposal then stays awaiting — with the decision recorded in the same transaction. Rejecting and resolving write nothing but the item. Every route sits behind the session guard and none exists as an MCP tool: a harness never reaches a decision. A decision records the account and the time (`decided_at`, `decided_by`, `resolved_by`); a deleted account clears the reference and keeps the item.
 - Rate limiting is **opt-in** (`@nestjs/throttler` behind an `OptInThrottlerGuard`): a route is limited only where `@Throttle` stands — `/mcp` at 120 requests per minute per client address (`MCP_THROTTLE`), token minting at 10 per minute, plus login, first-startup and upload. The limiter keys a route behind the session guard on its account and a public route on the client address: behind the reverse proxy, set `TRUST_PROXY_HOPS=1`.
-- Import of public datasets (`external_refs`): manual/scheduled script launched by the DM — human action, never triggered by the AI.
+- `external_refs` holds deep links only — one URL per (source, kind, name), no content copied from the external sites: sources registered by an administrator, entries added by hand or imported in bulk from a JSON file, badges at render time and the Reference channel.
+- Catalog imports (`srd-catalog-import`) run from the admin panel on a local JSON file, as a human action launched by the DM — never triggered by the AI, never scheduled.
 
 ## 8. Auth and security
 
