@@ -241,6 +241,7 @@ describe("RecordReviewSection — deciding from the record", () => {
     );
     const client = new QueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");
+    vi.spyOn(client, "cancelQueries");
     renderWithProviders(<ReadingView record={waterdeep()} />, { client });
     await reviewHeading();
     const recordReads = () =>
@@ -275,6 +276,12 @@ describe("RecordReviewSection — deciding from the record", () => {
     expect(keys).toContainEqual(["record-review", "waterdeep"]);
     // The reference badges follow: they match the record's title.
     expect(keys).toContainEqual(["external-refs", "waterdeep"]);
+    // A request read before the decision landed is cancelled, not reused.
+    const cancelled = vi.mocked(client.cancelQueries).mock.calls.map(
+      ([filters]) => (filters as { queryKey: unknown[] }).queryKey,
+    );
+    expect(cancelled).toContainEqual(["record-review", "waterdeep"]);
+    expect(cancelled).toContainEqual(["external-refs", "waterdeep"]);
     // The item left the pending items and joined the decided ones.
     await vi.waitFor(() =>
       expect(screen.queryByRole("button", { name: REJECT_NAME })).toBeNull(),

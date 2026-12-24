@@ -74,10 +74,14 @@ export function RecordReviewSection(props: { readonly slug: string }) {
     // The section's own query: a decided item leaves the pending items
     // and joins the decided ones without a reload. The reference badges
     // follow too: they match the record's title, which an acceptance
-    // may change.
+    // may change. Each request still in flight is cancelled first: read
+    // before the decision landed, its answer would be reused.
     invalidate: (client) => {
-      void client.invalidateQueries({ queryKey: ["record-review", props.slug] });
-      void client.invalidateQueries({ queryKey: ["external-refs", props.slug] });
+      for (const key of [["record-review", props.slug], ["external-refs", props.slug]]) {
+        void client
+          .cancelQueries({ queryKey: key })
+          .then(() => client.invalidateQueries({ queryKey: key }));
+      }
     },
   });
 
