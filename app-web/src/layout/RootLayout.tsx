@@ -334,18 +334,24 @@ export function RootLayout() {
               )}
             </div>
           </header>
-          {/* Below 1700 px the sidebar and the content share the 1000 px
-           * block; from 1700 px the sidebar is pinned against the left
-           * edge, out of the flow, and the 1000 px content is centred
-           * in the window (app-layout decision 3). */}
-          <div className="relative mx-auto flex w-full max-w-[1000px] min-h-0 flex-1 items-stretch wide:max-w-none wide:justify-center">
+          {/* Below wide (1280 px) the sidebar and the content span the
+           * window, 20 % / 80 % (the main takes what the sidebar
+           * leaves); from wide the sidebar is pinned against the left
+           * edge, out of the flow, and the 1000 px content is centred in
+           * the window (app-layout decision 3). Without a sidebar the
+           * row is the centred 1000 px block until wide lifts its cap. */}
+          <div
+            className={`relative mx-auto flex w-full min-h-0 flex-1 items-stretch wide:max-w-none wide:justify-center ${
+              mode.kind === "none" ? "max-w-[1000px]" : ""
+            }`}
+          >
             {mode.kind !== "none" && (
               <aside
                 className={`${
                   sidebarOpen
                     ? "fixed inset-y-0 left-0 z-50 flex w-72 flex-col overflow-y-auto bg-surface shadow-xl"
                     : "hidden"
-                } md:static md:z-auto md:flex md:min-h-0 md:w-[280px] md:shrink-0 md:flex-col md:overflow-hidden md:border-r md:border-border wide:absolute wide:flex wide:inset-y-0 wide:left-0 wide:w-[280px]`}
+                } md:static md:z-auto md:flex md:min-h-0 md:w-[20%] md:shrink-0 md:flex-col md:overflow-hidden md:border-r md:border-border wide:absolute wide:flex wide:inset-y-0 wide:left-0 wide:w-[280px]`}
               >
                 <div className="flex items-center justify-end px-2 pt-3 md:hidden">
                   <button
@@ -382,7 +388,17 @@ export function RootLayout() {
              * container would let content show through the strip above a
              * sticky header (sticky pins below the top padding). Pages
              * pad themselves through this wrapper instead. */}
-            <main className="pane-scroll min-h-0 min-w-0 flex-1 overflow-y-auto wide:w-full wide:max-w-[1000px] wide:shrink-0">
+            {/* From `wide` the content is centred in the window, but a
+             * page with a sidebar never lets it go under the pinned one:
+             * its left margin is the wider of the sidebar and the
+             * centring margin. */}
+            <main
+              className={`pane-scroll min-h-0 min-w-0 flex-1 overflow-y-auto wide:w-full wide:max-w-[1000px] wide:shrink-0 ${
+                mode.kind === "none"
+                  ? ""
+                  : "wide:ml-[max(280px,calc((100%_-_1000px)_/_2))] wide:mr-auto"
+              }`}
+            >
               <div className="px-6 py-8">
                 <Outlet />
               </div>
