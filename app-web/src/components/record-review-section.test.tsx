@@ -314,6 +314,8 @@ describe("RecordReviewSection — deciding from the record", () => {
     expect(
       await screen.findByText(`Rejected on ${enDate("2026-12-20T10:00:00.000Z")}`),
     ).toBeDefined();
+    // Announced through an output element, as the review page does.
+    expect(screen.getByRole("status").tagName).toBe("OUTPUT");
     expect(screen.getByRole("status").textContent).toBe(
       "The proposal is rejected; the record is unchanged.",
     );

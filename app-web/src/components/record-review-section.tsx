@@ -115,9 +115,9 @@ export function RecordReviewSection(props: { readonly slug: string }) {
       {lists.isError && <Refusal onRetry={() => void lists.refetch()} />}
       {/* The outcome of a decision, announced as it lands. */}
       {decision.outcome !== null && (
-        <p role="status" className="mt-2 text-ink">
+        <output aria-atomic="true" className="mt-2 block text-ink">
           {decision.outcome}
-        </p>
+        </output>
       )}
       {awaiting > 0 && (
         <ReviewItems
