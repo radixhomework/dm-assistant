@@ -136,11 +136,12 @@ describe("RecordReviewSection", () => {
 
   it("renders no section on an empty answer", async () => {
     stubFetch(() => emptyReview());
-    renderWithProviders(<RecordSheet record={waterdeep()} />);
-    // The section's siblings have landed: its own answer has too.
-    await screen.findByRole("heading", { name: "Backlinks", level: 2 });
+    const client = new QueryClient();
+    renderWithProviders(<RecordSheet record={waterdeep()} />, { client });
+    // The empty answer is applied before the absence is read: a section
+    // rendered for it would be committed by then.
     await vi.waitFor(() =>
-      expect(vi.mocked(fetch).mock.calls.some(([input]) => input === REVIEW)).toBe(true),
+      expect(client.getQueryState(["record-review", "waterdeep"])?.status).toBe("success"),
     );
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByRole("heading", { name: "Review" })).toBeNull();
@@ -148,16 +149,15 @@ describe("RecordReviewSection", () => {
   });
 
   it("shows the section on an imported record carrying an annotation", async () => {
-    stubFetch(
-      () => ({ proposals: [], annotations: [reviewAnnotation()] }),
-      () =>
-        waterdeep({
-          type: "conditions",
-          title: "Blinded",
-          source: { id: "s1", name: "Open5e (SRD 5.2)", internal: false },
-        }),
-    );
-    renderWithProviders(<RecordSheet record={waterdeep()} />);
+    const imported = waterdeep({
+      type: "conditions",
+      title: "Blinded",
+      source: { id: "s1", name: "Open5e (SRD 5.2)", internal: false },
+    });
+    stubFetch(() => ({ proposals: [], annotations: [reviewAnnotation()] }));
+    // The sheet renders the imported record itself, as a record page does.
+    renderWithProviders(<RecordSheet record={imported} />);
+    expect(screen.getByText("Open5e (SRD 5.2)")).toBeDefined();
     await reviewHeading();
     expect(screen.getByRole("button", { name: RESOLVE_NAME })).toBeDefined();
   });
@@ -281,7 +281,7 @@ describe("RecordReviewSection — deciding from the record", () => {
     );
     // The record now carries a decided item only: the section stays, and
     // the outcome line names the decision.
-    expect(reviewHeading()).toBeDefined();
+    expect(screen.getByRole("heading", { name: "Review", level: 2 })).toBeDefined();
     expect(
       await screen.findByText(`Accepted on ${enDate("2026-12-20T10:00:00.000Z")}`),
     ).toBeDefined();
