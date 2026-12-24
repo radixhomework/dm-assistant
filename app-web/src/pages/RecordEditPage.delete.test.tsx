@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LoreRecordPage } from "./RecordEditPage";
 import { renderWithProviders } from "../testing/render.js";
+import { emptyReview } from "../testing/review-fixtures.js";
 
 vi.mock("@tanstack/react-router", () => ({
   useParams: () => ({ id: "rec-1" }),
@@ -30,6 +31,9 @@ describe("RecordEditPage delete", () => {
         }
         if (_input.endsWith("/backlinks")) {
           return { ok: true, json: async () => ({ fields: {}, mentions: [] }) };
+        }
+        if (_input.endsWith("/review")) {
+          return { ok: true, json: async () => emptyReview() };
         }
         return {
           ok: true,
@@ -62,6 +66,9 @@ describe("RecordEditPage delete", () => {
       }
       if (input.endsWith("/backlinks")) {
         return { ok: true, json: async () => ({ fields: {}, mentions: [] }) };
+      }
+      if (input.endsWith("/review")) {
+        return { ok: true, json: async () => emptyReview() };
       }
       return {
         ok: true,

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen } from "@testing-library/react";
 import { RecordSheet } from "./record-sheet.js";
 import { renderWithProviders } from "../testing/render.js";
+import { emptyReview } from "../testing/review-fixtures.js";
 import type { Entity } from "../types.js";
 
 /**
@@ -36,6 +37,12 @@ beforeEach(() => {
     const slug = /^\/api\/records\/([a-z-]+)\/external-refs$/.exec(input)?.[1];
     if (slug) {
       return { ok: true, json: async () => MATCHES[slug] ?? [] };
+    }
+    if (input.endsWith("/review")) {
+      return { ok: true, json: async () => emptyReview() };
+    }
+    if (input.endsWith("/review")) {
+      return { ok: true, json: async () => emptyReview() };
     }
     return { ok: true, json: async () => ({ fields: {}, mentions: [] }) };
   });

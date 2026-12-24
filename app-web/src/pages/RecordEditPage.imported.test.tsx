@@ -3,6 +3,7 @@ import { fireEvent, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { LoreRecordPage } from "./RecordEditPage";
 import { renderWithProviders } from "../testing/render.js";
+import { emptyReview } from "../testing/review-fixtures.js";
 
 const searchState: { edit?: string | boolean } = {};
 
@@ -47,6 +48,9 @@ function stubRecord(record: unknown) {
       }
       if (input.endsWith("/backlinks")) {
         return { ok: true, json: async () => ({ fields: {}, mentions: [] }) };
+      }
+      if (input.endsWith("/review")) {
+        return { ok: true, json: async () => emptyReview() };
       }
       if (input === "/api/records/rec-1" && init?.method === "PATCH") {
         return { ok: true, json: async () => ({}) };
@@ -101,6 +105,9 @@ describe("Imported record sheet (srd-catalog-import spec)", () => {
         }
         if (input.endsWith("/backlinks")) {
           return { ok: true, json: async () => ({ fields: {}, mentions: [] }) };
+        }
+        if (input.endsWith("/review")) {
+          return { ok: true, json: async () => emptyReview() };
         }
         if (input === "/api/records/rec-1" && init?.method === "PATCH") {
           patchBodies.push(JSON.parse(String(init.body)));

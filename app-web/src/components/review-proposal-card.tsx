@@ -226,7 +226,9 @@ export function ReviewProposalCard(props: {
               recordId: proposal.record.id,
             })
           }
-          onReject={() => void decision.decide({ kind: "reject", id: proposal.id })}
+          onReject={() =>
+            void decision.decide({ kind: "reject", id: proposal.id, recordId: proposal.record.id })
+          }
         />
       )}
     </li>
