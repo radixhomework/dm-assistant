@@ -5,3 +5,5 @@ coverage/
 *.log
 .DS_Store
 .code-review-graph/
+# Impeccable design-tool state (surface briefs, detector cache, review shots)
+app-web/.impeccable/
