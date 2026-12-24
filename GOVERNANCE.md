@@ -35,6 +35,6 @@ The application must provide the mechanisms that make the contract verifiable �
 ## 4. External sources
 
 - **SRD 5.2**: the only embeddable mechanical content — **CC-BY-4.0** licence; implementation obligation: the application displays the Wizards of the Coast attribution (credits page).
-- **Public datasets** (Open5e, SRD 5.2.1 markdown): imported by the DM into `external_refs`, never generated nor completed.
-- **Deep links** (aidedd.org, 5e.tools): we **link**, we don't copy — the non-SRD content of these sites is not redistributable.
+- **Public datasets** (Open5e, SRD 5.2.1 markdown): imported by the DM as catalog records in `entities`, never generated nor completed.
+- **Deep links** (aidedd.org, 5e.tools): added by hand or imported into `external_refs` as links only — we don't copy the non-SRD content of these sites, which is not redistributable.
 - No external source feeds narrative content.

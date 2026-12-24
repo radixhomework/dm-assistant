@@ -43,11 +43,11 @@ The NestJS application SHALL serve three things from one process and one origin:
 - **THEN** the built frontend shell is served by the application process
 
 ### Requirement: Typed instance configuration
-The application SHALL load its configuration from environment variables (`.env` in development) and validate it at startup with a schema shared through `packages/schemas`. Invalid configuration SHALL prevent startup with a clear error naming the offending variable. `UI_LOCALE` and `AUTHORING_LOCALE` SHALL accept only `en` or `fr` and default respectively to `en` and `en`. The storage variables (`S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`) SHALL be part of the same schema, with development defaults, and their validity SHALL not require the storage to be reachable at startup. The repository SHALL provide a `.env.example` documenting every variable.
+The application SHALL load its configuration from environment variables (`.env` in development) and validate it at startup with a schema shared through `packages/schemas`. Invalid configuration SHALL prevent startup with a clear error naming the offending variable. `UI_LOCALE` SHALL accept only `en` or `fr` and default to `en`. The application SHALL have no content-language environment variable (decision of 2026-11-09). The storage variables (`S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`) SHALL be part of the same schema, with development defaults, and their validity SHALL not require the storage to be reachable at startup. The repository SHALL provide a `.env.example` documenting every variable.
 
 #### Scenario: Valid defaults
 - **WHEN** the application starts with only the documented variables set to their defaults
-- **THEN** startup succeeds with UI locale `en` and authoring locale `en`
+- **THEN** startup succeeds with UI locale `en`
 
 #### Scenario: Invalid locale rejected
 - **WHEN** the application starts with `UI_LOCALE=de`

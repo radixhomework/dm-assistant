@@ -70,7 +70,7 @@ Every proposal and annotation SHALL record the account and the token that create
 - **THEN** the proposal is still listed as accepted and no longer names its decider
 
 ### Requirement: Review listing
-The application SHALL let every authenticated account obtain the proposals awaiting decision and the unresolved annotations, the most recent first, each carrying its record (identifier, slug, title, type and perimeter), the account that created it, the token it came through and its creation time; and, separately, the decided proposals and the resolved annotations with, in addition, the account and the time of the decision. The application SHALL provide the same two lists for one record, whatever the state of its items. A proposal or an annotation SHALL be kept, without the missing reference, when the token it came through or the account that created it is deleted; deleting a record deletes its proposals and annotations.
+The application SHALL let every authenticated account obtain the proposals awaiting decision and the unresolved annotations, the most recent first, each carrying its record (identifier, slug, title, type and perimeter), the account that created it, the token it came through and its creation time; and, separately, the decided proposals and the resolved annotations with, in addition, the account and the time of the decision. The global decided lists SHALL contain at most 100 proposals and 100 annotations, each ordered by decision time with the most recent first; older decisions are hidden from the global history. The application SHALL provide complete lists for one record, whatever the state of its items, without the global history limit. A proposal or an annotation SHALL be kept, without the missing reference, when the token it came through or the account that created it is deleted; deleting a record deletes its proposals and annotations.
 
 #### Scenario: Pending items, most recent first
 - **WHEN** two proposals and one annotation await review and the account requests the pending lists
@@ -79,6 +79,10 @@ The application SHALL let every authenticated account obtain the proposals await
 #### Scenario: Decided items are kept
 - **WHEN** a proposal has been accepted and an annotation resolved
 - **THEN** the decided lists carry both, each with the account and the time of the decision
+
+#### Scenario: Global history limit
+- **WHEN** more than 100 proposals have been decided and more than 100 annotations resolved
+- **THEN** the global history lists the 100 most recently decided proposals and the 100 most recently resolved annotations, while each record's lists still include all its items
 
 #### Scenario: Items of one record
 - **WHEN** the account requests the review of one record
@@ -109,7 +113,7 @@ The application SHALL offer a review page listing the proposals awaiting decisio
 
 #### Scenario: History view
 - **WHEN** the DM opens the history view
-- **THEN** the page lists the accepted and rejected proposals and the resolved annotations, each with its outcome, the account and the time of the decision
+- **THEN** the page lists the most recent accepted and rejected proposals and resolved annotations within the global history limit, each with its outcome, the account and the time of the decision
 
 #### Scenario: No bulk action
 - **WHEN** several items await review
