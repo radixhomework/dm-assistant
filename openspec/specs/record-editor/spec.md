@@ -79,7 +79,7 @@ The editor SHALL offer the editorial blocks the DM requested: a **dice node** st
 - **THEN** the stored markdown is byte-identical (canonical form)
 
 ### Requirement: Record sheets in read mode
-Opening a record SHALL show a reading view: fields rendered per the record's template (empty fields hidden, filled fields displayed including `[TO BE SPECIFIED: …]` markers) and the system sections (children, backlinks) at the end. An explicit Edit action SHALL lead to the edit form; saving SHALL return to the reading view of the record.
+Opening a record SHALL show a reading view: fields rendered per the record's template (empty fields hidden, filled fields displayed including `[TO BE SPECIFIED: …]` markers) and the system sections (children, backlinks, then the review section of the proposals-and-annotations capability) at the end. An explicit Edit action SHALL lead to the edit form; saving SHALL return to the reading view of the record.
 
 #### Scenario: Open lands in reading view
 - **WHEN** a record is opened

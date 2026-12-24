@@ -59,7 +59,7 @@ Implementation rounds — one branch per round, merged to main at round end (the
 
 - [x] 11.1 `ARCHITECTURE.md`: the §4 module list gains `review`; the §5 rows of `proposals` and `annotations` gain the decision columns; §7 gains the review endpoints, their session-only guard and the accept rule (the save path, re-validated, one transaction). Verify: the document matches the migration, the controllers and the service.
 - [x] 11.2 `docs/mcp.md`: a "Reviewing proposals and annotations" section — where the DM reviews (the header entry, the record section), what Accept does and when it is refused, that Reject and Resolve keep the item, and that a harness never learns the outcome. *Applied as: the record section is named as not available yet — it arrives with round R3, and the document could not describe it as present before its code (PR #21 review).* Verify: a reader of the document alone can walk propose → accept and annotate → resolve.
-- [ ] 11.3 When the delta specs are synced, extend the Purpose of `openspec/specs/proposals-and-annotations/spec.md` to name the review (a delta cannot change it). Verify: the main spec's Purpose names the listing, the acceptance, the rejection and the resolution.
+- [x] 11.3 When the delta specs are synced, extend the Purpose of `openspec/specs/proposals-and-annotations/spec.md` to name the review (a delta cannot change it). Verify: the main spec's Purpose names the listing, the acceptance, the rejection and the resolution.
 
 ## 12. Documentation sync
 
