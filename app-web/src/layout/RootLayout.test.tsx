@@ -368,16 +368,17 @@ describe("RootLayout navigation", () => {
     expect(headerContainer.className).toMatch(/w-full/);
 
     // The content is limited to 1000 px and centred. Without a sidebar
-    // the row keeps its cap at every width (the fluid split is for pages
-    // with a sidebar).
+    // the row keeps its cap at every width and the content centres in
+    // the window alone (the fluid split and the pinned sidebar are for
+    // pages with a sidebar).
     const main = screen.getByRole("main");
     expect(main.className).toMatch(/wide:max-w-\[1000px\]/);
+    expect(main.className).not.toMatch(/wide:ml-/);
     const row = main.parentElement as HTMLElement;
-    expect(row.className).toMatch(/(?<!xl:)max-w-\[1000px\]/);
-    expect(row.className).not.toMatch(/xl:max-w-\[1000px\]/);
+    expect(row.className).toMatch(/(?<!wide:)max-w-\[1000px\]/);
   });
 
-  it("pins the sidebar against the left edge from 1700 px", async () => {
+  it("pins the sidebar against the left edge from 1280 px", async () => {
     mockSession("admin");
     routerState.pathname = "/lore";
     renderWithProviders(<RootLayout />);
@@ -386,32 +387,37 @@ describe("RootLayout navigation", () => {
     ).closest("aside");
     expect(aside).not.toBeNull();
     const classes = aside!.className;
-    // 20 % of the window from `md` up to `xl` (1280 px), 280 px in the
-    // block from `xl`; pinned out of the flow only from the `wide`
-    // breakpoint (1700 px).
-    // It is a custom variant (a fixed 1700 px query): Tailwind sorts
+    // 20 % of the window from `md` up to the `wide` breakpoint
+    // (1280 px); 280 px and pinned out of the flow from `wide`.
+    // It is a custom variant (a fixed 1280 px query): Tailwind sorts
     // its rules after the `md` ones, where an arbitrary px value would
     // sort first and lose to `md:static`.
     expect(classes).toMatch(/wide:absolute/);
     // Self-sufficient from `wide`: `md` is in rem and starts above
-    // 1700 px on a very large initial font size, so the pinned sidebar
+    // 1280 px on a very large initial font size, so the pinned sidebar
     // shows on its own there, and the drawer's toggle and overlay go.
     expect(classes).toMatch(/wide:flex/);
     expect(classes).toMatch(/wide:left-0/);
     expect(classes).toMatch(/wide:w-\[280px\]/);
-    expect(classes).toMatch(/xl:w-\[280px\]/);
+    expect(classes).not.toMatch(/xl:/);
     expect(classes).toMatch(/md:w-\[20%\]/);
     expect(classes).not.toMatch(/md:w-\[280px\]/);
     expect(classes).toMatch(/md:shrink-0/);
     expect(classes).toMatch(/md:static/);
 
-    // The row that holds the sidebar and the content is capped only from
-    // `xl`: below, it spans the window and the sidebar takes 20 % of it.
-    // It lifts that cap at `wide`, so the content can centre in the window.
+    // The row that holds the sidebar and the content carries no cap:
+    // below `wide` it spans the window and the sidebar takes 20 % of it;
+    // the `wide` variants centre the pinned layout's content.
     const row = aside!.parentElement as HTMLElement;
-    expect(row.className).toMatch(/xl:max-w-\[1000px\]/);
-    expect(row.className).not.toMatch(/(?<!xl:)max-w-\[1000px\]/);
+    expect(row.className).not.toMatch(/max-w-\[1000px\]/);
     expect(row.className).toMatch(/wide:max-w-none/);
+
+    // From `wide` the content is centred in the window but never under
+    // the pinned sidebar: on a window narrower than 1560 px (280 + 1000
+    // + 280) its left margin is the sidebar's width.
+    const main = row.querySelector("main") as HTMLElement;
+    expect(main.className).toMatch(/wide:ml-\[max\(280px,/);
+    expect(main.className).toMatch(/wide:mr-auto/);
   });
 
   it("toggles the narrow-screen drawer with the header button", async () => {
