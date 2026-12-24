@@ -11,11 +11,12 @@ import {
 } from "../api/review.js";
 import { refusalMessage } from "./review-refusal.js";
 
-/** One of the three decisions, on one item. `recordId` is the record a
- * proposal would change: an accepted one refreshes its reading view. */
+/** One of the three decisions, on one item. A proposal carries `recordId`,
+ * the record it would change: its reading view is refreshed when the
+ * proposal is accepted — here, or wherever it was decided first. */
 export type DecisionTarget =
   | { readonly kind: "accept"; readonly id: string; readonly recordId: string }
-  | { readonly kind: "reject"; readonly id: string }
+  | { readonly kind: "reject"; readonly id: string; readonly recordId: string }
   | { readonly kind: "resolve"; readonly id: string };
 
 const STATUS_KEY = {
@@ -64,8 +65,9 @@ export function useReviewDecision(options: {
       const { [target.id]: _dropped, ...rest } = all;
       return rest;
     });
-    // The record an acceptance changed: this tab's, or another's — a
-    // proposal refused as already decided may have been accepted there.
+    // The record a proposal's acceptance changed: this tab's, or another's —
+    // a proposal refused as already decided may have been accepted there,
+    // whichever decision this tab attempted.
     let appliedRecordId: string | null = null;
     let elsewhere = false;
     try {
@@ -94,7 +96,7 @@ export function useReviewDecision(options: {
       busyId.current = null;
       setPendingId(null);
       refreshReview(client);
-      if (target.kind === "accept" && (appliedRecordId !== null || elsewhere)) {
+      if (target.kind !== "resolve" && (appliedRecordId !== null || elsewhere)) {
         appliedRecordId = target.recordId;
         // The same refreshes a manual save runs: the record, then what
         // its prose and tags feed — the gap count and the tag inventory.

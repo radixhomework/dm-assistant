@@ -362,6 +362,36 @@ describe("RecordReviewSection — deciding from the record", () => {
     invalidate.mockRestore();
   });
 
+  it("refreshes the record when a reject is refused as already decided", async () => {
+    // The refusal does not say which decision won: another tab may have
+    // accepted the proposal, and the reading view must not keep stale values.
+    const fetchMock = stubFetch(
+      () => ({ proposals: [reviewProposal()], annotations: [] }),
+      () => waterdeep(),
+      {
+        [REJECT]: {
+          status: 409,
+          body: { code: "proposal_already_decided", message: "proposal_already_decided" },
+        },
+      },
+    );
+    const client = new QueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    renderWithProviders(<ReadingView record={waterdeep()} />, { client });
+    await reviewHeading();
+    const recordReads = () =>
+      fetchMock.mock.calls.filter(([input]) => input === `/api/records/${ID}`).length;
+
+    fireEvent.click(screen.getByRole("button", { name: REJECT_NAME }));
+    await vi.waitFor(() => expect(recordReads()).toBe(2));
+    const keys = invalidate.mock.calls.map(([filters]) => (filters as { queryKey: unknown[] }).queryKey);
+    expect(keys).toContainEqual(["record", ID]);
+    expect(
+      await screen.findByText("This proposal has already been accepted or rejected."),
+    ).toBeDefined();
+    invalidate.mockRestore();
+  });
+
   it("keeps the loaded items and the outcome of a decision when a refresh fails", async () => {
     const UNAVAILABLE = new Error("Unavailable");
     let review: ReviewLists | Error = { proposals: [reviewProposal()], annotations: [] };
