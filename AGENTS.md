@@ -6,7 +6,7 @@ Instructions for any AI agent working in this repository — coding assistant, h
 
 `dm-assistant` (**DM Assistant**) is a self-hosted web application (PWA + MCP server) for Dungeon Masters (DMs): the instance holds **one world**, whose campaigns are records containing chapters and scenes (access and sharing model being finalized). The AI assistant built into the product creates **nothing**: it flags inconsistencies and proposes changes that the DM reviews.
 
-Status: **planning phase** — foundation documents only, no code yet. Development is spec-driven via OpenSpec (`openspec/`).
+Status: **in development** — the application lives in `app/` (NestJS API and MCP server), `app-web/` (the PWA) and `packages/schemas/` (the shared Zod schemas); the phases are planned in `ROADMAP.md`. Development is spec-driven via OpenSpec (`openspec/`).
 
 ## 2. Content charter
 
@@ -32,8 +32,8 @@ Rules 3–5 apply to conversational assistance (chat with a harness). The applic
 ## 4. Language policy
 
 - **All documentation, code, comments, identifiers, and commit messages are written in English.**
-- Product content is another matter: lore records are authored by the DM in their own language; the content language is an instance setting (one world per instance). That is product data, not repository documentation.
-- **UI labels are never hard-coded.** Every user-facing string goes through i18n (`react-i18next`) and is committed with **both its French and English translations** — a label missing one counterpart is an incomplete change. Startup UI default: `en` (from `UI_LOCALE` in `.env`), switchable in the settings screen. Template-derived labels (field names, enum values from `templates/`) are part of the data model, written in English and kept verbatim — not managed by the i18n catalogs.
+- Product content is another matter: lore records are authored by the DM in their own language. The application holds no content-language setting (decision of 2026-11-09): search runs on one fixed text-search configuration, whatever language the DM wrote in. That is product data, not repository documentation.
+- **UI labels are never hard-coded.** Every user-facing string goes through i18n (`react-i18next`) and is committed with **both its French and English translations** — a label missing one counterpart is an incomplete change. Startup UI default: `en` (from `UI_LOCALE` in `.env`); each account picks its own UI language on the account page. Template-derived labels (field names, enum values from `templates/`) are part of the data model, written in English and kept verbatim — not managed by the i18n catalogs.
 
 ## 5. Workflow
 
@@ -41,11 +41,11 @@ Rules 3–5 apply to conversational assistance (chat with a harness). The applic
 - **Structuring decisions are recorded first.** A change that touches a choice listed in `ARCHITECTURE.md` §2 updates that document as part of the change.
 - **UI work goes through the impeccable skills** (`.agents/skills/impeccable/`): any frontend/IHM change — design, build, polish, review — uses them.
 - **Visual theme is inherited**: colors and fonts come from the RadixHomeWork theme (`github.com/radixhomework/radixhomework.github.io`); tokens are recorded in `ARCHITECTURE.md` §3 — do not invent a divergent palette or typography.
-- **Latest stable runtimes and frameworks**: implementation uses the current stable majors at build time — Node.js LTS (26 as of this writing), latest pnpm, NestJS, React, Vite, Tailwind, Drizzle, Zod — pinned by the lockfile once chosen.
+- **Latest stable runtimes and frameworks**: implementation uses the current stable majors at build time — Node.js LTS (26 as of this writing), npm workspaces, NestJS, React, Vite, Tailwind, Drizzle, Zod — pinned by the lockfile once chosen.
 
 ## 6. Non-negotiable constraints (see `ARCHITECTURE.md`)
 
-- **Single door.** The reverse proxy (whichever the operator chose) only reaches the app container. Postgres and MinIO are internal, never exposed, never mentioned in any URL.
+- **Single door.** The reverse proxy (whichever the operator chose) only reaches the app container. Postgres and the S3-compatible store are internal, never exposed, never mentioned in any URL — MinIO in the local development override only, the operator's own store in a deployment, both behind the application.
 - **MCP**: Streamable HTTP stateless under `/mcp`, Bearer token required, scopes read / annotate / propose only.
 - **Markdown round-trip acceptance test from day 1** (TipTap; plan B CodeMirror 6) — an empty diff on a real template is the bar.
 - **Backups**: daily `pg_dump` to S3 with periodically tested restore. Non-negotiable.

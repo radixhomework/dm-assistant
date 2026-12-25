@@ -27,7 +27,7 @@ This document redefines no principle: the product's content principles are those
 
 The application must provide the mechanisms that make the contract verifiable — detailed implementation is in `ARCHITECTURE.md`:
 
-- **Complete traceability**: `entity_versions` keeps every state, every modification is timestamped and attributed.
+- **Attribution**: every record carries its author and creation time (`created_by`, `created_at`) and the time of its last update (`updated_at`); every proposal and annotation records who created it and who decided it. Records are not versioned — no snapshot keeps their previous states (decision of 2026-11-21, see `PRODUCT.md` §4).
 - **Coherence audit**: dead links, orphan records, template violations, `[TO BE SPECIFIED]` inventory — monitoring is automatic, resolution stays human.
 - **A single door**: internal Postgres and S3, mandatory auth, nothing sensitive in the build.
 - **Daily tested backup**: a campaign lore is irreplaceable.
@@ -35,6 +35,6 @@ The application must provide the mechanisms that make the contract verifiable �
 ## 4. External sources
 
 - **SRD 5.2**: the only embeddable mechanical content — **CC-BY-4.0** licence; implementation obligation: the application displays the Wizards of the Coast attribution (credits page).
-- **Public datasets** (Open5e, SRD 5.2.1 markdown): imported by the DM into `external_refs`, never generated nor completed.
-- **Deep links** (aidedd.org, 5e.tools): we **link**, we don't copy — the non-SRD content of these sites is not redistributable.
+- **Public datasets** (Open5e, SRD 5.2.1 markdown): imported by the DM as catalog records in `entities`, never generated nor completed.
+- **Deep links** (aidedd.org, 5e.tools): added by hand or imported into `external_refs` as links only — we don't copy the non-SRD content of these sites, which is not redistributable.
 - No external source feeds narrative content.
