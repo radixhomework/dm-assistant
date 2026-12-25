@@ -32,4 +32,4 @@ Implementation rounds — one branch, `fix/migrate-at-startup`, opened as a PR: 
 
 ## 6. Verification
 
-- [ ] 6.1 `npm run build && npm run lint && npm run typecheck && npm run test` at the root. Verify: all green locally and CI green on the PR. *Locally green: build, lint, typecheck; app-web 548, @dm/schemas 103, app 556 passed with 28 skipped (the S3/MinIO and compose specs need the Docker daemon, which lives in WSL — run through the escape hatch of `docs/testing.md`). CI green on the PR, CodeQL included.*
+- [x] 6.1 `npm run build && npm run lint && npm run typecheck && npm run test` at the root. Verify: all green locally and CI green on the PR. *Locally green: build, lint, typecheck; app-web 548, @dm/schemas 103, app 556 passed with 28 skipped (the S3/MinIO and compose specs need the Docker daemon, which lives in WSL — run through the escape hatch of `docs/testing.md`). CI green on the PR, CodeQL included.*
