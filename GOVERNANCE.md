@@ -27,7 +27,7 @@ This document redefines no principle: the product's content principles are those
 
 The application must provide the mechanisms that make the contract verifiable — detailed implementation is in `ARCHITECTURE.md`:
 
-- **Complete traceability**: `entity_versions` keeps every state, every modification is timestamped and attributed.
+- **Attribution**: every record carries its author and creation time (`created_by`, `created_at`) and the time of its last update (`updated_at`); every proposal and annotation records who created it and who decided it. Records are not versioned — no snapshot keeps their previous states (decision of 2026-11-21, see `PRODUCT.md` §4).
 - **Coherence audit**: dead links, orphan records, template violations, `[TO BE SPECIFIED]` inventory — monitoring is automatic, resolution stays human.
 - **A single door**: internal Postgres and S3, mandatory auth, nothing sensitive in the build.
 - **Daily tested backup**: a campaign lore is irreplaceable.
