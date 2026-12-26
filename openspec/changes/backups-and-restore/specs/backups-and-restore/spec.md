@@ -31,7 +31,7 @@ With no backup bucket configured, the application SHALL start normally, SHALL NO
 - **THEN** it states that backups are not configured
 
 ### Requirement: Asset mirror
-Each run SHALL copy to the backup store every object of the asset bucket that the backup store does not hold yet, under the same key — the assets' objects and the trashed objects alike. The mirror SHALL be append-only: an object deleted from the asset bucket SHALL NOT be deleted from the mirror, and an object already present SHALL NOT be copied again. The copy SHALL be performed by the store itself, without the object's bytes passing through the application.
+Each run SHALL copy to the backup store every object of the asset bucket that the backup store does not hold yet. An asset's object SHALL be copied under its key; an object of the trash area SHALL be copied under the key it was trashed from, when the backup store does not hold that key — so every key a restored database can reference is present in the backup store under that key, whatever became of the asset since. The mirror SHALL be append-only: an object deleted from the asset bucket SHALL NOT be deleted from the mirror, and an object already present SHALL NOT be copied again. The copy SHALL be performed by the store itself, without the object's bytes passing through the application.
 
 #### Scenario: New assets are mirrored
 - **WHEN** assets were uploaded since the last run
@@ -39,7 +39,11 @@ Each run SHALL copy to the backup store every object of the asset bucket that th
 
 #### Scenario: Deleted assets stay in the mirror
 - **WHEN** an asset is deleted from the asset bucket after it was mirrored
-- **THEN** the next run leaves the mirrored object in place
+- **THEN** the next run leaves the mirrored object in place under its key
+
+#### Scenario: An asset trashed before it was ever mirrored
+- **WHEN** an asset was uploaded after the last run and stands in the trash area at the next run
+- **THEN** after that run the backup store holds its objects under their original keys, and under no trash name
 
 #### Scenario: An unchanged bucket copies nothing
 - **WHEN** a run starts and the backup store already holds every object of the asset bucket
@@ -65,18 +69,22 @@ While a backup bucket is configured, deleting an asset SHALL NOT destroy its sto
 - **THEN** the gateway answers that the asset does not exist, trash area or not
 
 ### Requirement: A failed run says so
-A run that fails — the dump cannot be produced, the backup store cannot be reached — SHALL leave the application serving, SHALL NOT delete any existing backup, SHALL destroy no trashed object, and SHALL record the failure and its reason as the last run's outcome. Its own dump, if one was stored, SHALL carry no completion marker.
+A run that fails before its completion marker is written — the dump cannot be produced, the backup store cannot be reached — SHALL leave the application serving, SHALL NOT delete any existing backup, SHALL destroy no trashed object, and SHALL record the failure and its reason as the last run's outcome. Its own dump, if one was stored, SHALL carry no completion marker. A cleanup step that fails after the marker SHALL NOT unmake the backup: the outcome SHALL report the cleanup failure beside a successful backup, and the next run SHALL redo the cleanup.
 
 #### Scenario: Backup store unreachable
 - **WHEN** a run starts while the backup store cannot be reached
 - **THEN** the run ends in failure, the application keeps serving, the previous backups are intact and the last run's outcome names the failure
 
 #### Scenario: A failed run prunes nothing
-- **WHEN** a run ends in failure
+- **WHEN** a run fails before its completion marker is written
 - **THEN** no stored backup is deleted and no trashed object is destroyed
 
+#### Scenario: A cleanup that fails after the marker
+- **WHEN** a run has written its completion marker and its trash purge or its retention then fails
+- **THEN** the backup counts as complete, the last run's outcome reports the cleanup failure beside it, and the next run redoes that cleanup
+
 ### Requirement: Retention of database backups
-At the end of a successful run, the application SHALL delete the database dumps that exceed the configured number to keep, oldest first, each with its completion marker. Unmarked dumps SHALL be deleted whatever their number. A retention of zero SHALL keep every marked dump. The asset mirror SHALL NOT be pruned.
+After its completion marker is written, a run SHALL delete the database dumps that exceed the configured number to keep, oldest first, each with its completion marker. Unmarked dumps — a run's own is marked by then — SHALL be deleted whatever their number. A retention of zero SHALL keep every marked dump. The asset mirror SHALL NOT be pruned.
 
 #### Scenario: Retention keeps the newest dumps
 - **WHEN** a successful run leaves more marked database dumps than the number configured and the retention is not zero
@@ -87,8 +95,8 @@ At the end of a successful run, the application SHALL delete the database dumps 
 - **THEN** no marked database dump is ever deleted
 
 #### Scenario: An unmarked dump goes
-- **WHEN** a successful run ends and the backup store holds a dump without a completion marker
-- **THEN** that dump is deleted
+- **WHEN** a successful run ends and the backup store holds another run's dump without a completion marker
+- **THEN** that dump is deleted, and the successful run's own dump stays with its marker
 
 ### Requirement: Backup state in the admin panel
 Administrators SHALL see, in a **Backups** tab of the admin panel, whether backups are configured and the date and outcome of the last run, with the reason when it failed. Accounts with role `dm` SHALL be denied the backup endpoints.
