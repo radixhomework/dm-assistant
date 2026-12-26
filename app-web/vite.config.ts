@@ -2,6 +2,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 import { defineConfig } from "vite";
+import { APPLICATION_ROUTE } from "./src/pwa/application-route.js";
 
 // The offline shell (offline-shell capability): the build output is
 // precached, the theme's fonts are cached on first load, and a
@@ -49,7 +50,7 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         navigateFallback: "/index.html",
         // Every path but the API and the MCP mount.
-        navigateFallbackAllowlist: [/^(?!\/?(api|mcp)(\/|$))/],
+        navigateFallbackAllowlist: [APPLICATION_ROUTE],
         runtimeCaching: [
           {
             // The theme's fonts, once seen, answer from the cache.
