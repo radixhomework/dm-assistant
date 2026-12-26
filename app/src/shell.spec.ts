@@ -1,6 +1,6 @@
 import type { Server } from "node:http";
 import { createHmac } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -29,6 +29,11 @@ describe("shell before the session", () => {
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
       "base64",
     ));
+    // The service worker's output, as the frontend build emits it.
+    await writeFile(path.join(dist, "sw.js"), "self.addEventListener('install', () => {});");
+    await writeFile(path.join(dist, "manifest.webmanifest"), '{"name": "DM Assistant"}');
+    await mkdir(path.join(dist, "assets"));
+    await writeFile(path.join(dist, "assets", "index-abc123.js"), "console.log('shell');");
     const app = express();
     // The application's own registration: the spec mounts the shell the
     // way the server does.
@@ -99,6 +104,39 @@ describe("shell before the session", () => {
   it("leaves anything that is not a GET to what sits behind the session", async () => {
     const response = await fetch(`${origin}/lore`, { method: "POST" });
     expect(response.status).toBe(418);
+  });
+
+  // The shell's entry files (offline-shell capability): what a
+  // deployment changes is revalidated on every request, so the browser
+  // learns of a new version at the next start of the application.
+  it("serves the page and its deep links with no-cache", async () => {
+    for (const route of ["/", "/index.html", "/lore"]) {
+      const response = await fetch(`${origin}${route}`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-cache");
+    }
+  });
+
+  it("serves the service worker script as JavaScript, with no-cache", async () => {
+    const response = await fetch(`${origin}/sw.js`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toMatch(/^text\/javascript/);
+    expect(response.headers.get("cache-control")).toBe("no-cache");
+    expect(await response.text()).toContain("addEventListener('install'");
+  });
+
+  it("serves the web manifest as JSON, with no-cache", async () => {
+    const response = await fetch(`${origin}/manifest.webmanifest`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toMatch(/json/);
+    expect(response.headers.get("cache-control")).toBe("no-cache");
+    expect(await response.json()).toMatchObject({ name: "DM Assistant" });
+  });
+
+  it("keeps the static server's cache policy on a hashed asset", async () => {
+    const response = await fetch(`${origin}/assets/index-abc123.js`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).not.toBe("no-cache");
   });
 });
 

@@ -92,6 +92,20 @@ describe("cold start on an empty database", () => {
     expect(log).toMatch(/Database migrations are up to date/);
   });
 
+  it("serves the offline shell's entry files from the built frontend", async () => {
+    // The built application serves the frontend build as it is: the
+    // service worker script and the web manifest come out of that build
+    // and must reach the browser with the types it expects.
+    const worker = await fetch(`http://127.0.0.1:${PORT}/sw.js`);
+    expect(worker.status).toBe(200);
+    expect(worker.headers.get("content-type")).toMatch(/javascript/);
+    expect(worker.headers.get("cache-control")).toBe("no-cache");
+    const manifest = await fetch(`http://127.0.0.1:${PORT}/manifest.webmanifest`);
+    expect(manifest.status).toBe(200);
+    expect(manifest.headers.get("content-type")).toMatch(/json/);
+    expect(await manifest.json()).toMatchObject({ name: "DM Assistant", display: "standalone" });
+  });
+
   it("says that no account exists", async () => {
     const response = await fetch(`http://127.0.0.1:${PORT}/api/bootstrap`);
     expect(response.status).toBe(200);

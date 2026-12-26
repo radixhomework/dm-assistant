@@ -40,6 +40,19 @@ S3-compatible store configured outside the compose (`docs/assets.md`).
 internal MinIO so assets work without an S3 account — it is never part
 of a deployment.
 
+### Install and offline
+
+The application is an installable PWA. After one visit, its shell — the
+page, the scripts, the styles, the icons and the fonts — opens without
+a network; it then says that the application is not answering and
+offers to retry. Nothing under `/api` is stored on the device: reading
+and editing need the network. A new version is served the next time
+the application starts with no tab open, never under a tab that is
+open — an edit in progress is not lost to a deployment; restart the
+application to get the new version sooner.
+
+### Reverse proxy
+
 ### Reverse proxy
 
 A deployment puts a reverse proxy in front of the application (see
