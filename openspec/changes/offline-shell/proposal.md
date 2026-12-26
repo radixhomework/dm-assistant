@@ -7,7 +7,7 @@
 - **The application is installable.** The frontend build emits a web manifest (name, icons, standalone display, the theme's colors) and the application process serves it.
 - **The shell is served offline.** After one successful visit, the page, its scripts, styles, icons and fonts are served from the browser's cache when the network is gone. The application then displays that it is not answering and offers Retry — the state it already shows when its API does not answer.
 - **The offline cache holds no world data.** Nothing under `/api` or `/mcp` is stored by the service worker: records, proposals and asset bytes are fetched from the network or not at all. Reading and editing stay online.
-- **A deployed new version never replaces the application under an open tab.** It is served the next time the application starts with no tab open, so an edit in progress is never lost to a reload.
+- **A deployed new version never replaces the application under an open tab.** The version a tab discovers is served at the first start that finds no tab open, so an edit in progress is never lost to a reload; an application closed during the deployment shows the previous version once, then the new one.
 - **Documentation sync** — `PRODUCT.md` §3.14 says "offline reading (shell + cache)" where `ARCHITECTURE.md` §3 says "shell + asset cache". The DM chose the shell-only reading on 2026-12-25: `PRODUCT.md` is reworded to match (the application is installed, its shell works offline, reading and editing are online). `ARCHITECTURE.md` §3's "asset cache" wording is corrected the same way — the service worker caches no asset.
 - **Out of scope**: offline reading of visited records; offline editing; a "new version available" prompt; push notifications; self-hosting the fonts.
 

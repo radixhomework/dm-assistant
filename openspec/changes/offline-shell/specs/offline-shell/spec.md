@@ -42,12 +42,16 @@ The application's offline cache SHALL store nothing from `/api` and `/mcp`. Requ
 - **THEN** it lists no path under `/api` or `/mcp`
 
 ### Requirement: A new version takes effect between sessions
-The application SHALL check for a new deployed version of the shell. A new version SHALL NOT be applied under a tab that is open; it SHALL be served the next time the application starts with no tab of it open.
+The application SHALL check for a new deployed version of the shell. A new version SHALL NOT be applied under a tab that is open; once a tab of the application has discovered it, it SHALL be served at the first start of the application that finds no tab open. When no tab is open while the new version is deployed, the next start SHALL display the version it has, discover the new one, and the new one SHALL be served at the following start.
 
 #### Scenario: An edit survives a deployment
 - **WHEN** a new version is deployed while a tab of the application is open with an edit in progress
 - **THEN** the tab is not reloaded and the edit is not lost
 
 #### Scenario: The next start gets the new version
-- **WHEN** every tab of the application has been closed and it is opened again after a deployment
+- **WHEN** an open tab of the application discovers a new version, every tab is then closed, and the application is opened again
 - **THEN** the new version of the shell is displayed
+
+#### Scenario: The application was closed during the deployment
+- **WHEN** a new version is deployed while no tab of the application is open, and the application is then opened, closed and opened again
+- **THEN** the first start displays the previous version, and the second the new one

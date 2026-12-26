@@ -45,11 +45,13 @@ of a deployment.
 The application is an installable PWA. After one visit, its shell — the
 page, the scripts, the styles, the icons and the fonts — opens without
 a network; it then says that the application is not answering and
-offers to retry. Nothing under `/api` is stored on the device: reading
-and editing need the network. A new version is served the next time
-the application starts with no tab open, never under a tab that is
-open — an edit in progress is not lost to a deployment; restart the
-application to get the new version sooner.
+offers to retry. The service worker's cache stores no API response, so
+reading and editing need the network; the browser's ordinary HTTP
+cache still keeps the asset images already viewed. A deployment never
+reloads an open tab — an edit in progress is not lost. A tab that was
+open during the deployment gets the new version at the next start; an
+application that was closed during it shows the previous version once,
+then the new one at the following start.
 
 ### Reverse proxy
 
