@@ -7,7 +7,7 @@ P6 ends with a production deployment, and two things still stand between the rep
 - **The application sends its security headers itself.** Every response of the application process — shell, API, MCP mount, asset gateway — carries a strict Content Security Policy, `X-Content-Type-Options: nosniff`, a referrer policy, a frame refusal, a permissions policy, HTTP Strict Transport Security and a cross-origin resource policy. An operator's proxy passes them through; it no longer has to produce them.
 - **An Apache reference configuration.** A tested virtual host in the repository — TLS, the redirect from HTTP, the forwarded scheme, `/mcp` unbuffered, uploads up to the instance's maximum — fulfilling every requirement of `ARCHITECTURE.md` §9. The requirements stay generic for any other proxy.
 - **A deploy command.** One script, run on the instance on the checked-out repository: it builds the image, starts the stack, waits until the application answers, and fails loudly with the logs when it does not.
-- **The stack restarts and reports its health.** Both services restart unless stopped; the application container carries a healthcheck.
+- **The stack restarts and reports its health.** Both services restart unless stopped; the application container carries a healthcheck. The health endpoint becomes public: it answers `401` to a request without a session today, and a container's probe carries none.
 - **Documentation sync** — `ARCHITECTURE.md` §8 (headers move from the proxy to the application) and §9 (the deploy command, the restart policy, the healthcheck, the reference proxy), `README.md` (the deployment section moves to a new `docs/deployment.md`), `docs/mcp.md`'s operator pointers, `.env.example`'s comments that still say "P6".
 - **Out of scope**: a registry, a CD pipeline or webhooks (the image is built on the instance, GitOps as decided); zero-downtime deploys; reference configurations for proxies other than Apache; rotating `SESSION_SECRET`.
 
@@ -26,6 +26,7 @@ None. `project-skeleton`'s compose and one-command stack requirements are unchan
 
 - `app/src/main.ts`, `app/src/api/security-headers.ts` (new) — the headers, registered before the shell and the session.
 - `app/package.json` — `helmet`, pinned by the lockfile.
+- `app/src/api/health.controller.ts` — the health route is marked `@Public()`.
 - `app/src/shell.spec.ts`, `app/src/api/health.controller.spec.ts`, `app/src/assets/assets.controller.spec.ts` — the headers asserted on each adapter's responses.
 - `deploy/deploy.sh`, `deploy/apache/dm-assistant.conf` (new).
 - `docker-compose.yml` — `restart:` on both services, `healthcheck:` on `app`.

@@ -30,6 +30,10 @@ The deployment compose SHALL restart both services unless they were stopped by t
 - **WHEN** the stack is up and the application's health endpoint answers
 - **THEN** the application container reports healthy
 
+#### Scenario: The health endpoint answers without a session
+- **WHEN** a client requests the health endpoint carrying no session
+- **THEN** the application answers a success status — a container healthcheck carries none
+
 #### Scenario: Stopped by the operator stays stopped
 - **WHEN** the operator stops the stack
 - **THEN** no container is started again until the stack is started

@@ -5,7 +5,7 @@ Implementation on one branch, `feat/production-deployment`, opened as a PR: **R1
 - [ ] 1.1 Add `helmet` to `app` dependencies; `app/src/api/security-headers.ts` exports the middleware configured with the directives of design.md decision 2 and the HSTS of decision 3; `main.ts` registers it right after `NestFactory.create`, before the body parsers and the shell. Verify: `npm run build -w app` and `npm run typecheck -w app` pass.
 - [ ] 1.2 `app/src/shell.spec.ts`: the page, a static file, a route that does not exist and a non-GET refusal carry every header; the script directive of the policy names only `'self'`, without `unsafe-inline` or `unsafe-eval`. Verify: the spec passes.
 - [ ] 1.3 `app/src/api/health.controller.spec.ts` and the MCP and asset controller specs: an API answer, an MCP answer, an asset download (exact content type kept) and an unauthenticated refusal carry every header. Verify: the specs pass; a shared `expectSecurityHeaders(res)` helper serves them all.
-- [ ] 1.4 A spec reads the middleware's configuration and pins the hosts: the policy names no host but `'self'`, `fonts.googleapis.com` and `fonts.gstatic.com`; HSTS is one year without `includeSubDomains` or `preload`. Verify: the spec fails if a host or a directive is added without editing it.
+- [ ] 1.4 A spec reads the middleware's configuration and pins the hosts: the policy names no host but `'self'`, `fonts.googleapis.com` and `fonts.gstatic.com` — the latter two in `connect-src` too, since the service worker fetches a font file itself on a cache miss (`app-web/src/pwa/theme-fonts.ts`, the worker's cache-first route); HSTS is one year without `includeSubDomains` or `preload`. Verify: the spec fails if a host or a directive is added without editing it.
 
 ## 2. By hand under the policy (R1's exit)
 
@@ -13,8 +13,9 @@ Implementation on one branch, `feat/production-deployment`, opened as a PR: **R1
 
 ## 3. Compose (R2)
 
-- [ ] 3.1 `docker-compose.yml`: `restart: unless-stopped` on `app` and `postgres`; a `healthcheck` on `app` polling `http://127.0.0.1:3000/api/health` with Node's `fetch`, with a start period covering a migration. Verify: `compose.spec.ts` resolves the stack and asserts both; `docker compose ps` reports `healthy` on the local stack.
-- [ ] 3.2 By hand: `docker compose kill app` → the container comes back; `docker compose stop` → nothing restarts; `docker compose down --volumes` then `up -d` on an empty database → healthy and the wizard reachable. Verify: observed, recorded in the PR.
+- [ ] 3.1 `app/src/api/health.controller.ts`: the health route is marked `@Public()` — today it answers `401` to a request without a session (found on 2026-12-26, on the local stack), so a container healthcheck polling it would never report healthy. Verify: `health.controller.spec.ts` asserts an anonymous request gets a success status; a module-level spec pins that `/api/health` is the only route made public besides the ones that already are.
+- [ ] 3.2 `docker-compose.yml`: `restart: unless-stopped` on `app` and `postgres`; a `healthcheck` on `app` polling `http://127.0.0.1:3000/api/health` with Node's `fetch`, failing on a non-2xx answer, with a start period covering a migration. Verify: `compose.spec.ts` resolves the stack and asserts both; `docker compose ps` reports `healthy` on the local stack.
+- [ ] 3.3 By hand: the application process killed from inside the container (`docker compose exec app sh -c "kill -9 1"` — a `docker compose kill` counts as an operator's stop, which the policy must respect) → the container comes back; `docker compose stop` → nothing restarts; `docker compose down --volumes` then `up -d` on an empty database → healthy and the wizard reachable. Verify: observed, recorded in the PR.
 
 ## 4. The deploy command
 

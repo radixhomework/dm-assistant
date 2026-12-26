@@ -24,11 +24,15 @@ Every response of the application process — the shell and its static files, `/
 - **THEN** the refusal carries every header above
 
 ### Requirement: Content Security Policy
-The policy SHALL allow scripts, connections, frames' ancestors and form targets from the application's own origin only, with no inline script and no `eval`. Styles SHALL be allowed from the own origin, inline, and the theme's font stylesheet; fonts from the own origin and the theme's font host; images from the own origin and inline data. Nothing SHALL be allowed from any other host. The application SHALL load and work under this policy with no violation.
+The policy SHALL allow scripts, frames' ancestors and form targets from the application's own origin only, with no inline script and no `eval`. Connections SHALL be allowed from the own origin and from the theme's font hosts — the application's worker fetches a font file itself when its cache has no copy. Styles SHALL be allowed from the own origin, inline, and the theme's font stylesheet; fonts from the own origin and the theme's font host; images from the own origin and inline data. Nothing SHALL be allowed from any other host. The application SHALL load and work under this policy with no violation.
 
 #### Scenario: No inline script
 - **WHEN** the policy of the application page's response is read
 - **THEN** its script directive names only the own origin, without `unsafe-inline` or `unsafe-eval`
+
+#### Scenario: The worker may fetch a missing font
+- **WHEN** the policy of the application page's response is read
+- **THEN** its connections directive names the own origin and the two hosts of the theme's fonts, and no other
 
 #### Scenario: The application works under its policy
 - **WHEN** a browser opens the application with the policy's violations reported

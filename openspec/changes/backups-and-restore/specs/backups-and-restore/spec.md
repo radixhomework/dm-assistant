@@ -5,15 +5,19 @@ Keeps a copy of everything the world is made of outside the instance — the dat
 ## ADDED Requirements
 
 ### Requirement: Scheduled database backup
-When a backup bucket is configured, the application SHALL run a database backup on a fixed daily schedule without any outside trigger. The backup SHALL be a consistent dump of the whole database, produced while the application keeps serving, and SHALL be stored on the configured S3-compatible store under a name carrying its date and time. A run SHALL NOT keep two backups at once, and the scheduled run SHALL NOT start while a previous one is still running.
+When a backup bucket is configured, the application SHALL run a database backup on a fixed daily schedule without any outside trigger. The backup SHALL be a consistent dump of the whole database, produced while the application keeps serving, and SHALL be stored on the configured S3-compatible store under a name carrying its date and time. A dump SHALL count as a backup only once a completion marker, written after the whole run succeeded, stands beside it. A run SHALL NOT keep two backups at once, and the scheduled run SHALL NOT start while a previous one is still running.
 
 #### Scenario: Scheduled run needs no trigger
 - **WHEN** a backup bucket is configured and the schedule elapses
-- **THEN** a database dump is stored on the backup store, dated with the run
+- **THEN** a database dump is stored on the backup store, dated with the run, with its completion marker
 
 #### Scenario: The dump is consistent while the application serves
 - **WHEN** a record is saved during a run
 - **THEN** the dump contains either the state before that save or the state after it, never a mixture
+
+#### Scenario: A dump without its marker is not a backup
+- **WHEN** the backup store holds a dump whose completion marker is absent
+- **THEN** neither the retention nor the documented restore procedure treats it as a backup
 
 ### Requirement: Backups are off until configured
 With no backup bucket configured, the application SHALL start normally, SHALL NOT run the scheduled backup, and SHALL log at startup that backups are not configured. The admin panel's backup state SHALL say that backups are not configured.
@@ -27,7 +31,7 @@ With no backup bucket configured, the application SHALL start normally, SHALL NO
 - **THEN** it states that backups are not configured
 
 ### Requirement: Asset mirror
-Each run SHALL copy to the backup store every object of the asset bucket that the backup store does not hold yet, under the same key. The mirror SHALL be append-only: an object deleted from the asset bucket SHALL NOT be deleted from the mirror, and an object already present SHALL NOT be copied again. The copy SHALL be performed by the store itself, without the object's bytes passing through the application.
+Each run SHALL copy to the backup store every object of the asset bucket that the backup store does not hold yet, under the same key — the assets' objects and the trashed objects alike. The mirror SHALL be append-only: an object deleted from the asset bucket SHALL NOT be deleted from the mirror, and an object already present SHALL NOT be copied again. The copy SHALL be performed by the store itself, without the object's bytes passing through the application.
 
 #### Scenario: New assets are mirrored
 - **WHEN** assets were uploaded since the last run
@@ -41,27 +45,50 @@ Each run SHALL copy to the backup store every object of the asset bucket that th
 - **WHEN** a run starts and the backup store already holds every object of the asset bucket
 - **THEN** no object is copied
 
+### Requirement: Deleted assets are destroyed only after a backup covers their loss
+While a backup bucket is configured, deleting an asset SHALL NOT destroy its stored objects at once: they SHALL move to a trash area of the asset bucket, where the application no longer serves them. A run that completes SHALL destroy the trashed objects that were trashed before its dump began; it SHALL destroy none other. With no backup bucket configured, a deletion SHALL destroy the objects at once, as it does today.
+
+#### Scenario: An asset deleted during a backup
+- **WHEN** an asset is deleted while a backup is running, after its dump was taken
+- **THEN** the asset's objects are in the trash area, and the run's mirror holds a copy of them
+
+#### Scenario: The trash is purged by a later complete run
+- **WHEN** a run completes and the trash area holds objects trashed before that run's dump began
+- **THEN** those objects are destroyed, and none that were trashed later
+
+#### Scenario: An instance without backups keeps its deletions immediate
+- **WHEN** an asset is deleted while no backup bucket is configured
+- **THEN** its objects are destroyed at once, and no trash area is used
+
+#### Scenario: A trashed asset is not served
+- **WHEN** a client requests an asset whose row was deleted
+- **THEN** the gateway answers that the asset does not exist, trash area or not
+
 ### Requirement: A failed run says so
-A run that fails — the dump cannot be produced, the backup store cannot be reached — SHALL leave the application serving, SHALL NOT delete any existing backup, and SHALL record the failure and its reason as the last run's outcome.
+A run that fails — the dump cannot be produced, the backup store cannot be reached — SHALL leave the application serving, SHALL NOT delete any existing backup, SHALL destroy no trashed object, and SHALL record the failure and its reason as the last run's outcome. Its own dump, if one was stored, SHALL carry no completion marker.
 
 #### Scenario: Backup store unreachable
 - **WHEN** a run starts while the backup store cannot be reached
 - **THEN** the run ends in failure, the application keeps serving, the previous backups are intact and the last run's outcome names the failure
 
-#### Scenario: A failed run does not prune
+#### Scenario: A failed run prunes nothing
 - **WHEN** a run ends in failure
-- **THEN** no stored backup is deleted
+- **THEN** no stored backup is deleted and no trashed object is destroyed
 
 ### Requirement: Retention of database backups
-At the end of a successful run, the application SHALL delete the database dumps that exceed the configured number to keep, oldest first. A retention of zero SHALL keep every dump. The asset mirror SHALL NOT be pruned.
+At the end of a successful run, the application SHALL delete the database dumps that exceed the configured number to keep, oldest first, each with its completion marker. Unmarked dumps SHALL be deleted whatever their number. A retention of zero SHALL keep every marked dump. The asset mirror SHALL NOT be pruned.
 
 #### Scenario: Retention keeps the newest dumps
-- **WHEN** a successful run leaves more database dumps than the number configured and the retention is not zero
-- **THEN** only the newest dumps, up to that number, remain
+- **WHEN** a successful run leaves more marked database dumps than the number configured and the retention is not zero
+- **THEN** only the newest marked dumps, up to that number, remain
 
 #### Scenario: Retention disabled
 - **WHEN** the retention is set to zero
-- **THEN** no database dump is ever deleted
+- **THEN** no marked database dump is ever deleted
+
+#### Scenario: An unmarked dump goes
+- **WHEN** a successful run ends and the backup store holds a dump without a completion marker
+- **THEN** that dump is deleted
 
 ### Requirement: Backup state in the admin panel
 Administrators SHALL see, in a **Backups** tab of the admin panel, whether backups are configured and the date and outcome of the last run, with the reason when it failed. Accounts with role `dm` SHALL be denied the backup endpoints.
@@ -90,11 +117,19 @@ An administrator SHALL be able to download, from the Backups tab, a dump of the 
 - **THEN** access is denied
 
 ### Requirement: Restore returns everything
-The repository SHALL document a procedure that restores a database dump and the asset mirror into a fresh stack, and SHALL provide an automated test of it: data and assets written, backed up, then wiped, then restored from the backup store. After a restore, every record SHALL be present with its fields, relationships, proposals, annotations and decisions, every account with its role and status, and every referenced asset SHALL serve the bytes it served before.
+The repository SHALL document a procedure that restores a database dump and the asset mirror into a fresh stack, and SHALL provide an automated test of it: data and assets written, backed up, then wiped, then restored from the backup store. The procedure SHALL restore into an empty database — a dump brings its schema as well as its data — and SHALL select the newest dump that carries its completion marker. After a restore, every record SHALL be present with its fields, relationships, proposals, annotations and decisions, every account with its role and status, and every referenced asset SHALL serve the bytes it served before — an asset deleted after the dump was taken included.
 
 #### Scenario: The round trip
 - **WHEN** a stack holding records, accounts, proposals, annotations and assets is backed up, then the database and the asset bucket are emptied, then the restore procedure is run
 - **THEN** the application serves the same records, the same accounts can sign in with their passwords, the same review items are listed, and each record's images are displayed
+
+#### Scenario: An asset deleted after the dump
+- **WHEN** an asset referenced by a record is deleted after the dump of a run was taken and before the run completes
+- **THEN** restoring that run's dump and mirror brings the asset back, and the record's image is displayed
+
+#### Scenario: The restore selects a complete backup
+- **WHEN** the backup store holds a marked dump older than an unmarked one
+- **THEN** the documented procedure restores the marked one, and says why the other is not a backup
 
 #### Scenario: The restored instance starts on its own
 - **WHEN** the application starts on a database restored from a dump older than the current schema
