@@ -30,4 +30,4 @@ Implementation on one branch, `feat/offline-shell`, opened as a PR.
 
 ## 6. Verification
 
-- [ ] 6.1 `npm run build && npm run lint && npm run typecheck && npm run test` at the root. Verify: green locally and CI green on the PR, CodeQL included.
+- [x] 6.1 `npm run build && npm run lint && npm run typecheck && npm run test` at the root. Verify: green locally and CI green on the PR, CodeQL included. *Locally green on 2026-12-26: build, lint, typecheck; @dm/schemas 103, app 589, app-web 611 passed. CI green on PR #26: `ci`, CodeQL (actions, javascript-typescript), SonarCloud, CodeRabbit.*
