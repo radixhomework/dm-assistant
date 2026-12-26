@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 import { defineConfig } from "vite";
 import { APPLICATION_ROUTE } from "./src/pwa/application-route.js";
+import { THEME_FONT_CACHE } from "./src/pwa/theme-fonts.js";
 
 // The offline shell (offline-shell capability): the build output is
 // precached, the theme's fonts are cached on first load, and a
@@ -58,7 +59,7 @@ export default defineConfig({
               url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com",
             handler: "CacheFirst",
             options: {
-              cacheName: "theme-fonts",
+              cacheName: THEME_FONT_CACHE,
               cacheableResponse: { statuses: [0, 200] },
               expiration: { maxEntries: 30, maxAgeSeconds: 365 * 24 * 60 * 60 },
             },
