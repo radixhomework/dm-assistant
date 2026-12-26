@@ -30,7 +30,7 @@ Existing tools are compromises: hosted wikis (data out of your control, generic 
 11. **Assets**: upload through a backend gateway to internal S3 (maps, illustrations), generated thumbnails, record ↔ asset links, simple viewer (scaled image).
 12. **MCP server** for the AI harness: search, read, coherence **annotations** (flagging) and modification **proposals** — never direct writes.
 13. **Review in the application**: a review page and a section on each record, where the DM accepts or rejects a proposal and resolves an annotation; the harness is never told the outcome.
-14. **Installable PWA**: offline reading (shell + cache), editing online only.
+14. **Installable PWA**: the shell works offline (the page, its scripts, styles and fonts are cached, no world data is); reading and editing are online.
 15. **Account page**: each account's UI language (French / English; instance default configurable in `.env`), Wizards of the Coast attribution (credits page, see `GOVERNANCE.md`).
 16. **Accounts & admin**: first-start wizard (administrator + world), user creation by an administrator only (admin panel), account blocking.
 

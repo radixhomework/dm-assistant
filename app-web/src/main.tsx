@@ -31,8 +31,11 @@ import {
   SceneRecordPage,
 } from "./pages/RecordEditPage";
 import { queryClient } from "./query-client.js";
+import { registerOfflineShell } from "./pwa.js";
 import "./i18n";
 import "./styles.css";
+
+registerOfflineShell();
 
 const rootRoute = createRootRoute({
   component: RootLayout,

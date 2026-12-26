@@ -28,10 +28,11 @@ Containers need the **Docker daemon to be reachable from the Node that runs the 
 
 <!-- coderabbit-ai-generated-section:v1:67fe1e97a28298147a137b642d91dc4c58b76040e1c3e25600bd411b72e7d445 -->
 
-Build the shared schemas and the backend before running either suite below. The tests load the compiled schemas, and the cold-start spec launches `app/dist/main.js` as a separate process. Rebuild after changes to either workspace so the tests use the current code.
+Build the shared schemas, the backend and the frontend before running either suite below. The tests load the compiled schemas, the cold-start spec launches `app/dist/main.js` as a separate process, and the specs on the offline shell (`app-web/src/pwa.output.test.ts`, the cold-start spec's entry files) read the frontend build `app-web/dist`. Rebuild after changes to any of the three workspaces so the tests use the current code.
 
 ```bash
 npm run build -w packages/schemas
+npm run build -w app-web
 npm run build -w app
 npm run test              # the whole repository
 # Or run only the backend tests:
@@ -49,6 +50,7 @@ npm run test -w app
 ```bash
 docker run -d --name dm-test-pg -p 55432:5432 -e POSTGRES_USER=dm -e POSTGRES_PASSWORD=dm -e POSTGRES_DB=dm_assistant postgres:19-alpine
 npm run build -w packages/schemas
+npm run build -w app-web
 npm run build -w app
 DATABASE_URL=postgres://dm:dm@localhost:55432/dm_assistant npm run db:migrate -w app   # once
 DM_TEST_DATABASE_URL=postgres://dm:dm@localhost:55432/dm_assistant npm run test
