@@ -115,6 +115,19 @@ describe("keepThemeFonts", () => {
     );
   });
 
+  it("does not keep a font file the host failed to serve", async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === STYLESHEET) return new Response(STYLESHEET_TEXT);
+      if (url === FONT_FILE) return new Response("unavailable", { status: 503 });
+      return new Response("font-bytes");
+    });
+    await keepThemeFonts([STYLESHEET]);
+    expect(cache.stored.has(FONT_FILE)).toBe(false);
+    // The rest is kept: one failure costs one file.
+    expect(cache.stored.has(STYLESHEET)).toBe(true);
+    expect(cache.stored.has(OTHER_FONT_FILE)).toBe(true);
+  });
+
   it("fetches nothing when there is nothing to keep", async () => {
     await keepThemeFonts([]);
     expect(fetchMock).not.toHaveBeenCalled();

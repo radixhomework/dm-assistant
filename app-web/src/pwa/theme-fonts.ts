@@ -56,7 +56,12 @@ async function keep(url: string): Promise<void> {
   // controls.
   const stylesheet = new URL(url).hostname === STYLESHEET_HOST;
   if (!stylesheet && new URL(url).hostname !== FONT_FILE_HOST) return;
-  await cache.put(url, await fetch(url, { mode: stylesheet ? "no-cors" : "cors" }));
+  const response = await fetch(url, { mode: stylesheet ? "no-cors" : "cors" });
+  // The worker's own rule for that cache: an opaque response (status
+  // 0) or a successful one. A failed one — a font file answering 503 —
+  // is not kept: cached, the worker would serve the failure ever after.
+  if (response.status !== 0 && !response.ok) return;
+  await cache.put(url, response);
 }
 
 /** Keeps the given stylesheets and the font files they declare. */
