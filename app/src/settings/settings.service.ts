@@ -1,18 +1,23 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { eq, sql } from "drizzle-orm";
 import {
+  backupOutcomeSchema,
   calendarSettingsSchema,
   DEFAULT_MAX_UPLOAD_MB,
   distanceUnits,
   maxUploadMbSchema,
   volumeUnits,
   weightUnits,
+  type BackupOutcome,
   type CalendarSettings,
   type UpdateSettingsInput,
 } from "@dm/schemas";
 import type { Db } from "../database/database.module.js";
 import { DB } from "../database/database.module.js";
 import { settings } from "../database/schema.js";
+
+/** The settings row of the last backup run (backups-and-restore). */
+const LAST_BACKUP_KEY = "last_backup";
 
 export type InstanceSettings = {
   worldName: string | null;
@@ -110,5 +115,31 @@ export class SettingsService {
         set: { value: input, updatedAt: new Date() },
       });
     return input;
+  }
+
+  /**
+   * The last backup run's outcome (backups-and-restore, design decision
+   * 7): null when no run was recorded, or when the stored value is not
+   * one — the admin panel then says no run happened rather than fail.
+   */
+  async getLastBackup(): Promise<BackupOutcome | null> {
+    const [row] = await this.db
+      .select({ value: settings.value })
+      .from(settings)
+      .where(eq(settings.key, LAST_BACKUP_KEY))
+      .limit(1);
+    if (row === undefined) return null;
+    const parsed = backupOutcomeSchema.safeParse(row.value);
+    return parsed.success ? parsed.data : null;
+  }
+
+  async recordLastBackup(outcome: BackupOutcome): Promise<void> {
+    await this.db
+      .insert(settings)
+      .values({ key: LAST_BACKUP_KEY, value: outcome })
+      .onConflictDoUpdate({
+        target: settings.key,
+        set: { value: outcome, updatedAt: new Date() },
+      });
   }
 }

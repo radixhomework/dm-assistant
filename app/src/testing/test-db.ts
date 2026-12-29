@@ -71,3 +71,40 @@ export async function seedMcpCaller(
 export async function closeTestClient(): Promise<void> {
   await testClient.end();
 }
+
+/** The database a connection URL names. */
+export function databaseOf(url: string): string {
+  return new URL(url).pathname.slice(1);
+}
+
+/** The same server, another database. */
+export function withDatabase(url: string, name: string): string {
+  const target = new URL(url);
+  target.pathname = `/${name}`;
+  return target.toString();
+}
+
+/** Drops `name`, its connections cut. A missing one is nothing to do. */
+export async function dropDatabase(url: string, name: string): Promise<void> {
+  const admin = postgres(withDatabase(url, "postgres"), { max: 1 });
+  try {
+    await admin`DROP DATABASE IF EXISTS ${admin(name)} WITH (FORCE)`;
+  } finally {
+    await admin.end();
+  }
+}
+
+/**
+ * Drops `name` — its connections cut — and creates it again, empty. A
+ * dump brings its schema: restored into a merely truncated database, it
+ * would collide with the tables still standing there.
+ */
+export async function recreateDatabase(url: string, name: string): Promise<void> {
+  await dropDatabase(url, name);
+  const admin = postgres(withDatabase(url, "postgres"), { max: 1 });
+  try {
+    await admin`CREATE DATABASE ${admin(name)}`;
+  } finally {
+    await admin.end();
+  }
+}

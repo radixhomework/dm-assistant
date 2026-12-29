@@ -22,6 +22,7 @@ import { ReviewModule } from "./review/review.module.js";
 import { ExternalRefsModule } from "./external-refs/external-refs.module.js";
 import { AssetsModule } from "./assets/assets.module.js";
 import { AuditModule } from "./audit/audit.module.js";
+import { BackupsModule } from "./backups/backups.module.js";
 import { ThrottlerModule } from "@nestjs/throttler";
 import { OptInThrottlerGuard, THROTTLER_CONFIGURATION } from "./opt-in-throttler.guard.js";
 
@@ -61,6 +62,7 @@ export class AppModule {
         ExternalRefsModule,
         AssetsModule,
         AuditModule,
+        BackupsModule,
         ThrottlerModule.forRoot(THROTTLER_CONFIGURATION),
       ],
       controllers: [HealthController],

@@ -5,6 +5,7 @@ import { GenericContainer, Wait, type StartedTestContainer } from "testcontainer
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
+import { PG_CONTAINER_VAR } from "./test-postgres.js";
 
 /**
  * The servers the database-backed specs run against (test-databases
@@ -106,7 +107,7 @@ export async function startTestServers(options: {
     secretKey: "minioadmin",
     region: "us-east-1",
   };
-  publish(options.env, { databaseUrl, s3 });
+  publish(options.env, { databaseUrl, s3, pgContainerId: pg.getId() });
 
   return {
     mode: "containers",
@@ -137,13 +138,19 @@ function externalServers(env: TestServersEnv): TestServers {
 }
 
 /** The variables the specs read — the same names the escape hatch uses,
- * so a spec never knows which mode it runs in. */
-function publish(env: NodeJS.ProcessEnv, servers: { databaseUrl: string; s3: NonNullable<TestServers["s3"]> }): void {
+ * so a spec never knows which mode it runs in. `pgContainerId` is set in
+ * container mode only: there, the specs can run the server's own
+ * binaries inside its container (test-postgres.ts). */
+function publish(
+  env: NodeJS.ProcessEnv,
+  servers: { databaseUrl: string; s3: NonNullable<TestServers["s3"]>; pgContainerId?: string },
+): void {
   env[TEST_DATABASE_URL_VAR] = servers.databaseUrl;
   env.S3_TEST_ENDPOINT = servers.s3.endpoint;
   env.S3_TEST_BUCKET = servers.s3.bucket;
   env.S3_TEST_ACCESS_KEY = servers.s3.accessKey;
   env.S3_TEST_SECRET_KEY = servers.s3.secretKey;
+  if (servers.pgContainerId !== undefined) env[PG_CONTAINER_VAR] = servers.pgContainerId;
 }
 
 async function applyMigrations(databaseUrl: string, migrationsFolder: string): Promise<void> {
