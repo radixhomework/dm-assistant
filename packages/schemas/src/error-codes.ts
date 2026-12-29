@@ -59,5 +59,8 @@ export const errorCodes = [
   "proposal_already_decided",
   "annotation_not_found",
   "annotation_already_resolved",
+  // Backups (backups-and-restore): the manual database download could
+  // not produce a dump.
+  "backup_download_failed",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];
