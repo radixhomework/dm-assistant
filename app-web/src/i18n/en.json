@@ -297,6 +297,30 @@
     }
   },
   "admin": {
+    "backups": {
+      "title": "Backups",
+      "configured": "The database and the images are backed up daily, outside the instance.",
+      "notConfigured": "Backups are not configured. Set BACKUP_S3_BUCKET on the server to run them daily.",
+      "lastRun": "Last run",
+      "neverRun": "No backup has run yet.",
+      "statusOk": "Completed",
+      "statusFailed": "Failed",
+      "failedReason": "Reason: {{reason}}",
+      "cleanupFailed": "The backup is complete, but a cleanup step failed: {{reason}}",
+      "dumped": "{{size}} of database dumped",
+      "mirrored_one": "{{count}} image mirrored",
+      "mirrored_other": "{{count}} images mirrored",
+      "schedule": "Schedule",
+      "scheduleValue": "{{expression}}, server time",
+      "retention": "Retention",
+      "kept_one": "{{count}} dump kept",
+      "kept_other": "{{count}} dumps kept",
+      "keepAll": "Every dump is kept",
+      "download": "Download a database dump",
+      "downloadHelp": "A dump of the records as they stand now, in the format the restore procedure accepts. It does not include the images, and it works even when backups are not configured.",
+      "downloadLimit": "Limited to 3 downloads an hour.",
+      "loadError": "The backup state could not be read."
+    },
     "title": "Admin",
     "users": "Users",
     "createUser": "Create user",
@@ -342,6 +366,7 @@
     "emailOptional": "(optional)",
     "worldName": "World name",
     "tabs": {
+      "backups": "Backups",
       "users": "Users",
       "instance": "Instance",
       "calendar": "Calendar",
@@ -873,7 +898,8 @@
     "proposal_not_found": "This proposal does not exist.",
     "proposal_already_decided": "This proposal has already been accepted or rejected.",
     "annotation_not_found": "This annotation does not exist.",
-    "annotation_already_resolved": "This annotation is already resolved."
+    "annotation_already_resolved": "This annotation is already resolved.",
+    "backup_download_failed": "The database dump could not be produced. Check that the application can reach its database, then try again."
 
   },
   "attribution": {

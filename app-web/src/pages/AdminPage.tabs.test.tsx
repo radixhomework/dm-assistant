@@ -58,6 +58,12 @@ function mockAdminApi() {
           ],
         };
       }
+      if (input === "/api/admin/backups") {
+        return {
+          ok: true,
+          json: async () => ({ configured: true, lastRun: null, keep: 14, schedule: "0 3 * * *" }),
+        };
+      }
       return {
         ok: true,
         json: async () => ({ worldName: "W", distanceUnit: "m", weightUnit: "kg", volumeUnit: "L" }),
@@ -71,7 +77,7 @@ describe("AdminPage tabs (accounts-and-admin spec)", () => {
     document.documentElement.lang = "en";
   });
 
-  it("shows the six tabs and opens each surface without leaving the route", async () => {
+  it("shows the eight tabs and opens each surface without leaving the route", async () => {
     mockAdminApi();
     renderWithProviders(<AdminPage />);
     await vi.waitFor(() =>
@@ -85,8 +91,11 @@ describe("AdminPage tabs (accounts-and-admin spec)", () => {
       "Catalogs",
       "External references",
       "Tags",
+      "Backups",
     ];
     for (const name of tabNames) {
+      // Eight tabs, each once.
+      expect(document.querySelectorAll('[role="tab"]')).toHaveLength(tabNames.length);
       expect(screen.getByRole("tab", { name })).toBeDefined();
     }
     // Sources sits between Calendar and Catalogs.
@@ -111,6 +120,9 @@ describe("AdminPage tabs (accounts-and-admin spec)", () => {
     await vi.waitFor(() =>
       expect(screen.getAllByText("Target catalog").length).toBeGreaterThanOrEqual(2),
     );
+    // …and the backups tab reads its state from the admin endpoint.
+    fireEvent.click(screen.getByRole("tab", { name: "Backups" }));
+    await vi.waitFor(() => expect(screen.getByText("No backup has run yet.")).toBeDefined());
   });
 
   it("denies a dm account", async () => {

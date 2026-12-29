@@ -9,3 +9,22 @@ export function formatDate(iso: string, language: string | undefined): string {
     new Date(iso),
   );
 }
+
+const BYTE_UNITS = ["B", "KB", "MB", "GB"] as const;
+
+/**
+ * A byte count in the unit that reads shortest ("38 KB", "1.2 MB"), in
+ * binary steps: one formatter for every size the interface shows, so two
+ * views never disagree on what a size looks like.
+ */
+export function formatBytes(bytes: number): string {
+  let value = Math.max(0, bytes);
+  let unit = 0;
+  while (unit < BYTE_UNITS.length - 1 && value >= 1024) {
+    value /= 1024;
+    unit += 1;
+  }
+  // Bytes and kilobytes round whole: a dump's last byte is noise.
+  const text = unit <= 1 ? String(Math.round(value)) : value.toFixed(1);
+  return `${text} ${BYTE_UNITS[unit]}`;
+}

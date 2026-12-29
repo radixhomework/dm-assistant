@@ -297,6 +297,30 @@
     }
   },
   "admin": {
+    "backups": {
+      "title": "Sauvegardes",
+      "configured": "La base et les images sont sauvegardées chaque jour, hors de l'instance.",
+      "notConfigured": "Les sauvegardes ne sont pas configurées. Réglez BACKUP_S3_BUCKET sur le serveur pour les lancer chaque jour.",
+      "lastRun": "Dernière exécution",
+      "neverRun": "Aucune sauvegarde n'a encore tourné.",
+      "statusOk": "Réussie",
+      "statusFailed": "Échouée",
+      "failedReason": "Motif : {{reason}}",
+      "cleanupFailed": "La sauvegarde est complète, mais un nettoyage a échoué : {{reason}}",
+      "dumped": "{{size}} de base sauvegardés",
+      "mirrored_one": "{{count}} image mise en miroir",
+      "mirrored_other": "{{count}} images mises en miroir",
+      "schedule": "Programme",
+      "scheduleValue": "{{expression}}, heure du serveur",
+      "retention": "Conservation",
+      "kept_one": "{{count}} dump conservé",
+      "kept_other": "{{count}} dumps conservés",
+      "keepAll": "Tous les dumps sont conservés",
+      "download": "Télécharger un dump de la base",
+      "downloadHelp": "Un dump des fiches telles qu'elles sont maintenant, au format que la procédure de restauration accepte. Il n'inclut pas les images, et il fonctionne même si les sauvegardes ne sont pas configurées.",
+      "downloadLimit": "Limité à 3 téléchargements par heure.",
+      "loadError": "L'état des sauvegardes n'a pas pu être lu."
+    },
     "title": "Admin",
     "users": "Utilisateurs",
     "createUser": "Créer un utilisateur",
@@ -342,6 +366,7 @@
     "emailOptional": "(facultatif)",
     "worldName": "Nom du monde",
     "tabs": {
+      "backups": "Sauvegardes",
       "users": "Utilisateurs",
       "instance": "Instance",
       "calendar": "Calendrier",
@@ -873,7 +898,8 @@
     "proposal_not_found": "Cette proposition n'existe pas.",
     "proposal_already_decided": "Cette proposition a déjà été acceptée ou refusée.",
     "annotation_not_found": "Cette annotation n'existe pas.",
-    "annotation_already_resolved": "Cette annotation est déjà résolue."
+    "annotation_already_resolved": "Cette annotation est déjà résolue.",
+    "backup_download_failed": "Le dump de la base n'a pas pu être produit. Vérifiez que l'application atteint sa base, puis réessayez."
 
   },
   "attribution": {

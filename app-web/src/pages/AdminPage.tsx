@@ -8,9 +8,11 @@ import { ImportCatalogsTab } from "../components/admin/import-catalogs-tab.js";
 import { SourcesAdminTab } from "../components/admin/sources-admin-tab.js";
 import { TagsAdminTab } from "../components/admin/tags-admin-tab.js";
 import { ExternalReferencesTab } from "../components/admin/external-references-tab.js";
+import { BackupsTab } from "../components/admin/backups-tab.js";
 
-/** The six tabs of the admin panel (accounts-and-admin spec): Users,
- * Instance, Calendar, Import catalogs, External references, Tags —
+/** The eight tabs of the admin panel (accounts-and-admin spec): Users,
+ * Instance, Calendar, Sources, Import catalogs, External references, Tags,
+ * Backups —
  * client-side navigation on the admin route, admin gating unchanged. */
 const TABS = [
   "users",
@@ -20,6 +22,7 @@ const TABS = [
   "import",
   "externalRefs",
   "tags",
+  "backups",
 ] as const;
 type TabId = (typeof TABS)[number];
 
@@ -73,6 +76,7 @@ export function AdminPage() {
         {tab === "import" && <ImportCatalogsTab />}
         {tab === "externalRefs" && <ExternalReferencesTab />}
         {tab === "tags" && <TagsAdminTab />}
+        {tab === "backups" && <BackupsTab />}
       </div>
     </div>
   );
