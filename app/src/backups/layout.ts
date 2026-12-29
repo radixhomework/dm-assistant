@@ -80,11 +80,9 @@ export function dumpEntries(
   for (const { key } of objects) {
     if (!key.startsWith(layout.db)) continue;
     const name = key.slice(layout.db.length);
-    const stamp = name.endsWith(DUMP_SUFFIX)
-      ? name.slice(0, -DUMP_SUFFIX.length)
-      : name.endsWith(MARKER_SUFFIX)
-        ? name.slice(0, -MARKER_SUFFIX.length)
-        : null;
+    let stamp: string | null = null;
+    if (name.endsWith(DUMP_SUFFIX)) stamp = name.slice(0, -DUMP_SUFFIX.length);
+    else if (name.endsWith(MARKER_SUFFIX)) stamp = name.slice(0, -MARKER_SUFFIX.length);
     if (stamp === null || stampOf(stamp) === null) continue;
     if (name.endsWith(DUMP_SUFFIX)) dumps.set(stamp, key);
     else markers.add(stamp);

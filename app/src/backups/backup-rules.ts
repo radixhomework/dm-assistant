@@ -75,8 +75,9 @@ export function planRetention(
   }
   if (keep > 0) {
     const marked = [...dumps.keys()].filter((stamp) => markers.has(stamp));
-    // The order-preserving stamps sort: the oldest first among the surplus.
-    marked.sort();
+    // The stamps are code-unit ordered, not locale ordered: the oldest
+    // first among the surplus, whatever the runtime's locale.
+    marked.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     for (const stamp of marked.slice(0, Math.max(0, marked.length - keep))) {
       doomed.add(dumps.get(stamp)!);
       doomed.add(layout.marker(stamp));

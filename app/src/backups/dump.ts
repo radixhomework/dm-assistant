@@ -48,7 +48,7 @@ export function connectionEnvironment(
   for (const [name, value] of Object.entries(base)) {
     if (value !== undefined && !CONNECTION_VARIABLES.test(name)) env[name] = value;
   }
-  const decode = (value: string): string => decodeURIComponent(value.replace(/\+/g, "%20"));
+  const decode = (value: string): string => decodeURIComponent(value.replaceAll("+", "%20"));
   // URL keeps IPv6 hosts bracketed; libpq wants the bare address.
   if (url.hostname !== "") env.PGHOST = url.hostname.replace(/^\[|\]$/g, "");
   if (url.port !== "") env.PGPORT = url.port;

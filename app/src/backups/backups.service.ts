@@ -96,13 +96,7 @@ export class BackupsService implements OnModuleInit {
       this.logger.warn("Scheduled backup skipped: the previous run is still going");
       return;
     }
-    const outcome = await this.runBackup();
-    this.logger.log(
-      outcome.status === "ok"
-        ? `Backup complete: ${outcome.dbBytes} bytes dumped, ${outcome.assetsCopied} asset(s) mirrored` +
-            (outcome.cleanupError === undefined ? "" : ` — cleanup failed: ${outcome.cleanupError}`)
-        : `Backup failed: ${outcome.error}`,
-    );
+    this.logger.log(outcomeLine(await this.runBackup()));
   }
 
   /**
@@ -260,4 +254,14 @@ export class BackupsService implements OnModuleInit {
       this.logger.error(`Could not record the last backup's outcome: ${reason(error)}`);
     }
   }
+}
+
+/** One log line for one run: what it did, or why it failed. */
+function outcomeLine(outcome: BackupOutcome): string {
+  if (outcome.status === "failed") return `Backup failed: ${outcome.error}`;
+  const cleanup = outcome.cleanupError === undefined ? "" : ` — cleanup failed: ${outcome.cleanupError}`;
+  return (
+    `Backup complete: ${outcome.dbBytes} bytes dumped, ${outcome.assetsCopied} asset(s) mirrored` +
+    cleanup
+  );
 }

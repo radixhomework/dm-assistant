@@ -58,7 +58,8 @@ export function inPostgresContainer(
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   if (pgContainerId === null) return Promise.reject(new Error(NO_PG_CONTAINER));
   return new Promise((resolve, reject) => {
-    const child = spawn("docker", ["exec", "-i", pgContainerId, ...args], {
+    // The runner's own docker, found on its PATH: a test helper, never shipped.
+    const child = spawn("docker", ["exec", "-i", pgContainerId, ...args], { // NOSONAR
       stdio: ["pipe", "pipe", "pipe"],
     });
     const out: Buffer[] = [];

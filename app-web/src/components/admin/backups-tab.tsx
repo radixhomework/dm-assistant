@@ -5,7 +5,8 @@ import { downloadDatabase, fetchBackupState } from "../../api/backups.js";
 import { formatBytes, formatDate } from "../../i18n/format.js";
 
 /** One ruled row: a muted label at the left, its value beside it. */
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+function Row(props: { readonly label: string; readonly children: React.ReactNode }) {
+  const { label, children } = props;
   return (
     <div className="flex flex-col gap-1 border-b border-border py-3 sm:flex-row sm:gap-6">
       <dt className="shrink-0 text-sm text-muted sm:w-36">{label}</dt>
@@ -15,7 +16,11 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 /** The last run: its date and outcome, then what it did or why it failed. */
-function LastRun({ outcome, language }: { outcome: BackupOutcome; language: string | undefined }) {
+function LastRun(props: {
+  readonly outcome: BackupOutcome;
+  readonly language: string | undefined;
+}) {
+  const { outcome, language } = props;
   const { t } = useTranslation();
   const failed = outcome.status === "failed";
   return (

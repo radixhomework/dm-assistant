@@ -49,7 +49,7 @@ export class BackupsController {
 
   @Get("database")
   @Throttle(DOWNLOAD_THROTTLE)
-  async download(@Res() response: Response): Promise<void> {
+  download(@Res() response: Response): void {
     const name = downloadFileName(new Date());
     // The dump's own type is opaque to browsers; an attachment is never
     // rendered, and is not kept in a cache.
