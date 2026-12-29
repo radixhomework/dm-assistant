@@ -24,6 +24,9 @@ services:
       # only — the deployment file requires both.
       SESSION_SECRET: ${SESSION_SECRET:-dev-only-session-secret}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # The local stack runs the scheduled backup too: on the same MinIO
+      # as the assets, in a bucket of its own (created on first use).
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-dm-assistant-backups}
 
   # The MinIO project stopped publishing public images in 2025 — this
   # is the frozen community build (RELEASE.2025-05-24), pinned by digest.

@@ -1,9 +1,13 @@
 # The deployment stack: the application and its database, nothing else.
 # Storage is the operator's own S3-compatible store, configured outside
 # this file — see docs/assets.md. Every variable comes from the
-# environment (`.env`): none has a default here, so a missing value
+# environment (`.env`): none has a default of its own, so a missing value
 # fails loudly instead of silently starting a stack with credentials
-# nobody chose. `docker compose config` shows the resolved stack.
+# nobody chose. The backup schedule, retention and prefix are the
+# exception in form only — they carry the application's own defaults, so
+# an unset one does not reach the container as an empty string the
+# application would refuse. `docker compose config` shows the resolved
+# stack.
 services:
   app:
     build:
@@ -30,6 +34,16 @@ services:
       # repository. The local override provides the development values.
       SESSION_SECRET: ${SESSION_SECRET}
       COOKIE_SECURE: ${COOKIE_SECURE}
+      # Backups (docs/backup-restore.md). The bucket enables the
+      # scheduled backup: passed as the environment sets it — unset, the
+      # container reads it empty and backups are off. The store is the
+      # assets' own (S3_* above). The three others carry the
+      # application's own defaults, so a retention of "keep everything"
+      # (0) set in .env reaches the container as 0.
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET}
+      BACKUP_CRON: ${BACKUP_CRON:-0 3 * * *}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      BACKUP_S3_PREFIX: ${BACKUP_S3_PREFIX:-dm-assistant}
     ports:
       # Reachable from the reverse proxy only, in a deployment that sets
       # TRUST_PROXY_HOPS: a client coming in here directly chooses the
