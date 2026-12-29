@@ -77,23 +77,41 @@ docker compose -f docker-compose.yml -f docker-compose-local.yml exec -T postgre
 
 ### 2. Restore the database, into an empty one
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:6c7aa17b5225fae7e8bbb89f67aa34574ef6427cad7ccc793e1c137e549a0db6 -->
+
 A dump brings its schema as well as its data: restoring into a database that still has its tables fails on each one. The database is dropped and created again first.
 
+Run the block from the Compose project directory. It checks the database user and name inside the running Postgres container before stopping the app, so the variables do not need to be exported from `.env`. If any command fails, stop here and correct the error before continuing.
+
 ```bash
-docker compose -f docker-compose.yml -f docker-compose-local.yml stop app
+(
+  set -eu
+  compose() { docker compose -f docker-compose.yml -f docker-compose-local.yml "$@"; }
 
-docker compose -f docker-compose.yml -f docker-compose-local.yml exec -T postgres \
-  psql -U "$PG_USERNAME" -d postgres \
-  -c "DROP DATABASE \"$PG_DB\" WITH (FORCE)" \
-  -c "CREATE DATABASE \"$PG_DB\""
+  compose exec -T postgres sh -eu -c '
+    : "${POSTGRES_USER:?POSTGRES_USER must be set}" "${POSTGRES_DB:?POSTGRES_DB must be set}"
+    psql -X -U "$POSTGRES_USER" -d postgres -c "SELECT 1"
+  '
+  compose stop app
 
-docker compose -f docker-compose.yml -f docker-compose-local.yml cp ./restore.dump postgres:/tmp/restore.dump
-docker compose -f docker-compose.yml -f docker-compose-local.yml exec -T postgres \
-  pg_restore -d "$PG_DB" --no-owner --no-privileges /tmp/restore.dump
-echo "exit=$?"    # must be 0
+  compose exec -T postgres sh -eu -c '
+    psql -X -v ON_ERROR_STOP=1 -v target="$POSTGRES_DB" -U "$POSTGRES_USER" -d postgres
+  ' <<'SQL'
+DROP DATABASE :"target" WITH (FORCE);
+CREATE DATABASE :"target";
+SQL
+
+  compose exec -T postgres sh -eu -c '
+    pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-privileges
+  ' < restore.dump
+)
 ```
 
 `pg_restore` exits 0 only when it restored everything: a non-zero status means the database is not what the dump holds. `--no-owner --no-privileges` makes the objects those of the account restoring, as the test runs it.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### 3. Put the images back
 

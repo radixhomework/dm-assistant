@@ -153,6 +153,8 @@ describe("planRetention", () => {
     const objects = [
       ...markedDumps(2),
       stored(layout.dump(stampOfDay(15))),
+      stored(layout.dump("20260230T030000000Z")),
+      stored(layout.dump("20261399T990000000Z")),
       stored(`${layout.db}notes.dump`),
       stored(`${layout.db}README`),
     ];

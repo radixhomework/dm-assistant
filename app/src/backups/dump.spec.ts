@@ -68,6 +68,27 @@ describe("connectionEnvironment", () => {
     expect(env).toEqual({ HOME: "/root", PGHOST: "h", PGUSER: "u", PGPASSWORD: "p", PGDATABASE: "db" });
   });
 
+  it.each(["+", "%2B"])("preserves plus signs written as %s", (plus) => {
+    expect(connectionEnvironment(`postgres://u${plus}r:a${plus}b@h/db${plus}name`, {})).toMatchObject({
+      PGUSER: "u+r",
+      PGPASSWORD: "a+b",
+      PGDATABASE: "db+name",
+    });
+  });
+
+  it("keeps each host paired with its port in a multi-host URL", () => {
+    expect(
+      connectionEnvironment("postgres://u:p@primary:5433,secondary,[::1]:5434/db?sslmode=require", {}),
+    ).toEqual({
+      PGHOST: "primary,secondary,::1",
+      PGPORT: "5433,,5434",
+      PGUSER: "u",
+      PGPASSWORD: "p",
+      PGDATABASE: "db",
+      PGSSLMODE: "require",
+    });
+  });
+
   it("sets only what the URL carries", () => {
     expect(connectionEnvironment("postgres://h", {})).toEqual({ PGHOST: "h" });
     expect(connectionEnvironment("postgresql://[::1]:5433/x", {})).toEqual({

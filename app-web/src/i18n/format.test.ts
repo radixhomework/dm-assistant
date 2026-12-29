@@ -23,6 +23,10 @@ describe("formatDate", () => {
 });
 
 describe("formatBytes", () => {
+  it("localizes the decimal separator and unit", () => {
+    expect(formatBytes(1024 ** 2, "fr")).toBe("1,0\u00a0Mo");
+  });
+
   it("picks the shortest readable unit, in binary steps", () => {
     expect(formatBytes(0)).toBe("0 B");
     expect(formatBytes(512)).toBe("512 B");

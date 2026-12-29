@@ -55,6 +55,9 @@ export const envSchema = z.object({
   BACKUP_CRON: z.string().min(1).default("0 3 * * *"),
   /** Marked database dumps kept; 0 keeps every one. */
   BACKUP_KEEP: z.coerce.number().int().min(0).default(14),
+}).refine((env) => env.BACKUP_S3_BUCKET === "" || env.BACKUP_S3_BUCKET !== env.S3_BUCKET, {
+  path: ["BACKUP_S3_BUCKET"],
+  message: "Must differ from S3_BUCKET",
 });
 
 export type Env = z.infer<typeof envSchema>;

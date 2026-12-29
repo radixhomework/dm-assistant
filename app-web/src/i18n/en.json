@@ -128,6 +128,12 @@
     }
   },
   "common": {
+    "byteSize": {
+      "byte": "{{value}} B",
+      "kilobyte": "{{value}} KB",
+      "megabyte": "{{value}} MB",
+      "gigabyte": "{{value}} GB"
+    },
     "loading": "Loading…",
     "error": "Something went wrong",
     "cancel": "Cancel",
@@ -299,8 +305,8 @@
   "admin": {
     "backups": {
       "title": "Backups",
-      "configured": "The database and the images are backed up daily, outside the instance.",
-      "notConfigured": "Backups are not configured. Set BACKUP_S3_BUCKET on the server to run them daily.",
+      "configured": "The database and images are backed up outside the instance on the configured schedule.",
+      "notConfigured": "Backups are not configured. Set BACKUP_S3_BUCKET on the server to enable scheduled backups.",
       "lastRun": "Last run",
       "neverRun": "No backup has run yet.",
       "statusOk": "Completed",

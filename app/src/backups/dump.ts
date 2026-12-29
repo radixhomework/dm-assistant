@@ -43,15 +43,30 @@ export function connectionEnvironment(
   databaseUrl: string,
   base: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
-  const url = new URL(databaseUrl);
+  // Parse the credentials and tail separately: URL only accepts one host.
+  const authority = /^([a-z][a-z\d+.-]*:\/\/)([^/?#]*)/i.exec(databaseUrl);
+  if (authority === null) throw new TypeError("Invalid database URL");
+  const [, scheme, addresses = ""] = authority;
+  const hostStart = addresses.lastIndexOf("@") + 1;
+  const url = new URL(
+    `${scheme}${addresses.slice(0, hostStart)}localhost${databaseUrl.slice(authority[0].length)}`,
+  );
+  const hosts = addresses.slice(hostStart).split(",").filter(Boolean).map(
+    (address) => new URL(`${scheme}${address}`),
+  );
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(base)) {
     if (value !== undefined && !CONNECTION_VARIABLES.test(name)) env[name] = value;
   }
-  const decode = (value: string): string => decodeURIComponent(value.replaceAll("+", "%20"));
-  // URL keeps IPv6 hosts bracketed; libpq wants the bare address.
-  if (url.hostname !== "") env.PGHOST = url.hostname.replace(/^\[|\]$/g, "");
-  if (url.port !== "") env.PGPORT = url.port;
+  const decode = decodeURIComponent;
+  // URL keeps IPv6 hosts bracketed; libpq wants the bare addresses.
+  if (hosts.some((host) => host.hostname !== "")) {
+    env.PGHOST = hosts.map((host) => decode(host.hostname.replace(/^\[|\]$/g, ""))).join(",");
+  }
+  // Empty positions use libpq's default port, even in a mixed list.
+  if (hosts.some((host) => host.port !== "")) {
+    env.PGPORT = hosts.map((host) => host.port).join(",");
+  }
   if (url.username !== "") env.PGUSER = decode(url.username);
   if (url.password !== "") env.PGPASSWORD = decode(url.password);
   const database = url.pathname.slice(1);

@@ -41,7 +41,7 @@ function LastRun(props: {
         <p className="mt-2 text-sm text-muted">
           {[
             outcome.dbBytes !== undefined &&
-              t("admin.backups.dumped", { size: formatBytes(outcome.dbBytes) }),
+              t("admin.backups.dumped", { size: formatBytes(outcome.dbBytes, language) }),
             outcome.assetsCopied !== undefined && t("admin.backups.mirrored", { count: outcome.assetsCopied }),
           ]
             .filter(Boolean)

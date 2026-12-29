@@ -15,11 +15,16 @@ type State = {
   schedule: string;
 };
 
+const LAST_RUN = "2026-12-26T03:00:00.000Z";
+const LAST_RUN_DATE = new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(
+  new Date(LAST_RUN),
+);
+
 const CONFIGURED: State = {
   configured: true,
   lastRun: null,
   keep: 14,
-  schedule: "0 3 * * *",
+  schedule: "0 3 * * 0",
 };
 
 /** Serves the backup state — or refuses it — and records nothing else. */
@@ -65,14 +70,14 @@ describe("BackupsTab", () => {
     renderWithProviders(<BackupsTab />);
     await tab();
     expect(await screen.findByText("No backup has run yet.")).toBeDefined();
-    expect(screen.getByText("0 3 * * *, server time")).toBeDefined();
+    expect(screen.getByText("0 3 * * 0, server time")).toBeDefined();
     expect(screen.getByText("14 dumps kept")).toBeDefined();
   });
 
   it("shows the date and the work of the last run when it completed", async () => {
     mockState({
       lastRun: {
-        at: "2026-12-26T03:00:00.000Z",
+        at: LAST_RUN,
         status: "ok",
         dbBytes: 38924,
         assetsCopied: 6,
@@ -82,18 +87,18 @@ describe("BackupsTab", () => {
     });
     renderWithProviders(<BackupsTab />);
     await tab();
-    expect(await screen.findByText(/Dec 26, 2026/)).toBeDefined();
+    expect(await screen.findByText(`${LAST_RUN_DATE} ·`)).toBeDefined();
     expect(screen.getByText("Completed")).toBeDefined();
     expect(screen.getByText("38 KB of database dumped · 6 images mirrored")).toBeDefined();
   });
 
   it("shows the date and the reason when the last run failed", async () => {
     mockState({
-      lastRun: { at: "2026-12-26T03:00:00.000Z", status: "failed", error: "store unreachable" },
+      lastRun: { at: LAST_RUN, status: "failed", error: "store unreachable" },
     });
     renderWithProviders(<BackupsTab />);
     await tab();
-    expect(await screen.findByText(/Dec 26, 2026/)).toBeDefined();
+    expect(await screen.findByText(`${LAST_RUN_DATE} ·`)).toBeDefined();
     expect(screen.getByText("Failed")).toBeDefined();
     expect(screen.getByText("Reason: store unreachable")).toBeDefined();
   });
@@ -101,7 +106,7 @@ describe("BackupsTab", () => {
   it("reports a cleanup failure beside a completed backup", async () => {
     mockState({
       lastRun: {
-        at: "2026-12-26T03:00:00.000Z",
+        at: LAST_RUN,
         status: "ok",
         dbBytes: 38924,
         assetsCopied: 0,
@@ -110,7 +115,7 @@ describe("BackupsTab", () => {
     });
     renderWithProviders(<BackupsTab />);
     await tab();
-    expect(await screen.findByText(/Dec 26, 2026/)).toBeDefined();
+    expect(await screen.findByText(`${LAST_RUN_DATE} ·`)).toBeDefined();
     expect(screen.getByText("Completed")).toBeDefined();
     expect(
       screen.getByText("The backup is complete, but a cleanup step failed: trash purge: refused"),
@@ -149,7 +154,7 @@ describe("BackupsTab", () => {
   it("reads in French", async () => {
     await i18n.changeLanguage("fr");
     try {
-      mockState({ lastRun: { at: "2026-12-26T03:00:00.000Z", status: "failed", error: "x" } });
+      mockState({ lastRun: { at: LAST_RUN, status: "failed", error: "x" } });
       renderWithProviders(<BackupsTab />);
       expect(await screen.findByRole("heading", { name: "Sauvegardes" })).toBeDefined();
       expect(await screen.findByText("Motif : x")).toBeDefined();

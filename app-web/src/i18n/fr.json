@@ -128,6 +128,12 @@
     }
   },
   "common": {
+    "byteSize": {
+      "byte": "{{value}} o",
+      "kilobyte": "{{value}} ko",
+      "megabyte": "{{value}} Mo",
+      "gigabyte": "{{value}} Go"
+    },
     "loading": "Chargement…",
     "error": "Une erreur est survenue",
     "cancel": "Annuler",
@@ -299,8 +305,8 @@
   "admin": {
     "backups": {
       "title": "Sauvegardes",
-      "configured": "La base et les images sont sauvegardées chaque jour, hors de l'instance.",
-      "notConfigured": "Les sauvegardes ne sont pas configurées. Réglez BACKUP_S3_BUCKET sur le serveur pour les lancer chaque jour.",
+      "configured": "La base et les images sont sauvegardées hors de l’instance selon la planification configurée.",
+      "notConfigured": "Les sauvegardes ne sont pas configurées. Renseignez BACKUP_S3_BUCKET sur le serveur pour activer les sauvegardes planifiées.",
       "lastRun": "Dernière exécution",
       "neverRun": "Aucune sauvegarde n'a encore tourné.",
       "statusOk": "Réussie",

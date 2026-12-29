@@ -81,6 +81,15 @@ describe("envSchema", () => {
     expect(envSchema.parse({ BACKUP_S3_BUCKET: "" }).BACKUP_S3_BUCKET).toBe("");
   });
 
+  it("requires a backup bucket separate from the asset bucket", () => {
+    const result = envSchema.safeParse({ BACKUP_S3_BUCKET: "dm-assistant", BACKUP_S3_PREFIX: "trash" });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues).toEqual(
+      expect.arrayContaining([expect.objectContaining({ path: ["BACKUP_S3_BUCKET"] })]),
+    );
+    expect(envSchema.safeParse({ BACKUP_S3_BUCKET: "dm-assistant-backups" }).success).toBe(true);
+  });
+
   it("rejects a negative BACKUP_KEEP naming the offending variable", () => {
     const result = envSchema.safeParse({ BACKUP_KEEP: "-1" });
     expect(result.success).toBe(false);

@@ -58,9 +58,9 @@ export function backupStamp(at: Date): string {
 export function stampOf(stamp: string): Date | null {
   const parts = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d{3})Z$/.exec(stamp);
   if (parts === null) return null;
-  const [year, month, day, hour, minute, second, millisecond] = parts.slice(1).map(Number);
-  const at = new Date(Date.UTC(year!, month! - 1, day!, hour!, minute!, second!, millisecond!));
-  return Number.isNaN(at.getTime()) ? null : at;
+  const [, year, month, day, hour, minute, second, millisecond] = parts;
+  const at = new Date(`${year}-${month}-${day}T${hour}:${minute}:${second}.${millisecond}Z`);
+  return Number.isNaN(at.getTime()) || backupStamp(at) !== stamp ? null : at;
 }
 
 const DUMP_SUFFIX = ".dump";
