@@ -8,6 +8,7 @@ import { templateSchemaOf } from "@dm/schemas";
 import type { Env } from "@dm/schemas";
 import { ENV } from "../config/env.js";
 import { StorageService } from "../assets/storage.service.js";
+import { TRASH_PREFIX } from "../assets/trash.js";
 import { detectGapMarkers, type GapMarker } from "./gap-markers.js";
 
 /** One pending marker as the API carries it: the field key (rendered
@@ -344,7 +345,11 @@ export class AuditService {
     }
     const bucket = this.env.S3_BUCKET;
     const storage = this.storage;
-    const stored = new Set(await storage.listKeys(bucket));
+    // The trash area is neither an orphan nor a missing object: a deleted
+    // asset waits there until a backup covers its loss.
+    const stored = new Set(
+      (await storage.listKeys(bucket)).filter((key) => !key.startsWith(TRASH_PREFIX)),
+    );
     const rows = await this.db.select(assetRowColumns).from(assets).orderBy(asc(assets.fileName));
 
     // Candidates: objects a row claims but the listing lacks, and

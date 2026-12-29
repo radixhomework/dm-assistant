@@ -36,6 +36,7 @@ import {
 } from "./asset-errors.js";
 import { ByteLimiter } from "./byte-limiter.js";
 import { StorageService } from "./storage.service.js";
+import { trashedKey } from "./trash.js";
 
 /** The whitelist (ARCHITECTURE §6, DM decision of 2026-12-05): the raster
  * images sharp decodes and can thumbnail. "Map sources" stay parked
@@ -574,7 +575,7 @@ export class AssetsService {
       if (racing.length === 0) throw error;
       throw new AssetInUseError(racing);
     }
-    await this.discard([row.s3Key, row.thumbnailKey]);
+    await this.retire([row.s3Key, row.thumbnailKey]);
   }
 
   async referencingRecords(id: string): Promise<Array<{ slug: string; title: string }>> {
@@ -675,6 +676,45 @@ export class AssetsService {
       .from(assetReferences)
       .where(eq(assetReferences.assetId, id));
     return Number(row?.n ?? 0);
+  }
+
+  /**
+   * What becomes of a deleted asset's objects (backups-and-restore,
+   * design decision 5). While a backup bucket is configured they move to
+   * the trash area — a server-side copy under `trash/<key>`, then the
+   * original's deletion: the gateway no longer serves them, the bytes
+   * stay until a complete backup covers their loss. Without a bucket
+   * there is no backup to cover it, and they are destroyed at once.
+   *
+   * A copy the trash holds already is left as it is: the trash time of
+   * an object is its copy's date, and a second attempt must not make an
+   * old trash look new. A copy that fails stops the move before the
+   * original goes — the bytes are never dropped on the store's word.
+   */
+  private async retire(keys: string[]): Promise<void> {
+    if (this.env.BACKUP_S3_BUCKET === "") {
+      await this.discard(keys);
+      return;
+    }
+    const bucket = this.env.S3_BUCKET;
+    for (const key of keys) {
+      const trashed = trashedKey(key);
+      if (!(await this.storage.exists(bucket, trashed))) {
+        try {
+          await this.storage.copy({ bucket, key }, { bucket, key: trashed });
+        } catch (error) {
+          this.logger.error(`Could not move "${key}" to the trash: ${String(error)}`);
+          throw new ServiceUnavailableException("asset_storage_unavailable");
+        }
+      }
+      // The copy stands: the original's removal is best effort. One that
+      // resists stays as an object without a row — the audit says so.
+      try {
+        await this.storage.delete(bucket, key);
+      } catch (error) {
+        this.logger.error(`Could not remove the original of "${trashed}": ${String(error)}`);
+      }
+    }
   }
 
   /** Best effort: an object that resists deletion is logged, the caller goes on. */
