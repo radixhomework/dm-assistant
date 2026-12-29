@@ -21,7 +21,7 @@ All endpoints require the session cookie and answer with a stable error code (`e
 | `GET` | `/api/assets?page=1&pageSize=60` | The library: newest first, with each asset's reference count and folder. |
 | `GET` | `/api/assets?folder=<id>` / `?folder=none` | Filter by folder, or the uncategorized assets. |
 | `PATCH` | `/api/assets/:id` | Move and/or rename an asset: `{ "folderId": "<uuid> or null" }`, `{ "fileName": "<display name>" }`, or both in one request - they land together or not at all. Metadata only, references keep resolving. A malformed body answers 400. |
-| `DELETE` | `/api/assets/:id` | Delete an unreferenced asset with its objects. |
+| `DELETE` | `/api/assets/:id` | Delete an unreferenced asset. Its objects go to the trash area while backups are configured, and are destroyed otherwise (see below). |
 
 ### Folders
 
@@ -96,6 +96,24 @@ Deleting an asset that records reference is refused:
 ```
 
 Remove the reference from each record first. The guarantee also lives in the database: `asset_references.asset_id` is `ON DELETE RESTRICT`.
+
+### The trash area
+
+While a backup bucket is configured (`BACKUP_S3_BUCKET`, see [backup-restore.md](backup-restore.md)), deleting an asset does not destroy its objects at once: a backup being taken at that moment may still reference them. Each object is copied server-side to the trash area of the asset bucket, then the original is deleted:
+
+| Where | Keys | Served by the gateway |
+|---|---|---|
+| The asset's place | `assets/<id>/original`, `assets/<id>/thumbnail.webp` | Gone once the asset is deleted |
+| The trash area | `trash/assets/<id>/original`, `trash/assets/<id>/thumbnail.webp` | Never: its row is gone, so `GET /api/assets/<id>` answers `asset_not_found` |
+
+- **What goes there**: the two objects of every asset deleted while backups are configured. Nothing else ever lands under `trash/`.
+- **When it is destroyed**: by a backup run that completes, for the objects trashed before its dump began. An asset deleted while a run is going waits for the next run. Nothing is destroyed before a run has written its completion marker, so an instance whose every run fails keeps its trash - and says why in the last run's outcome.
+- **What an operator sees**: `trash/…` objects in the asset bucket between a deletion and the next complete backup, beside the live `assets/…` ones. The mirror of the backup store never holds a trash name: a trashed object is mirrored under the key it was trashed from.
+- **When the store refuses**: a copy to the trash that fails leaves the original where it is and the deletion answers `503` (`asset_storage_unavailable`) - the bytes are never dropped on the store's word. An original that resists its deletion stays beside its trash copy, and the coherence audit lists it as an object without a row.
+
+The coherence audit leaves the trash area out of its cross-check: a deleted asset waiting there is neither an orphan nor a missing object.
+
+Without a backup bucket, a deletion destroys the objects at once and no trash area is used: there is no backup to cover their loss.
 
 ## How an upload works
 

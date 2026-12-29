@@ -84,6 +84,17 @@ Nginx and Caddy forward the scheme by default (`proxy_set_header
 X-Forwarded-Proto $scheme;` is the explicit form under Nginx); either
 way `TRUST_PROXY_HOPS=1` stays required in `.env`.
 
+## Backups
+
+The application backs itself up: a daily dump of the database and a copy
+of every image, stored on the same S3-compatible store as the images, in
+a bucket of its own. It is off until `BACKUP_S3_BUCKET` is set; the local
+stack turns it on by default. An administrator sees the state of the
+backups and downloads a database dump from **Admin → Backups**.
+
+The procedure, the configuration and the monthly drill are in
+[`docs/backup-restore.md`](docs/backup-restore.md).
+
 ## Quality gate
 
 ```bash
