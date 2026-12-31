@@ -54,6 +54,22 @@ describe("DatePickerPanel", () => {
     expect(onInsert).not.toHaveBeenCalled();
   });
 
+  it("lets the year be emptied, and refuses it empty until typed again (issue #38)", () => {
+    const onInsert = vi.fn();
+    renderWithPicker(onInsert);
+    const year = screen.getByLabelText("Year") as HTMLInputElement;
+    expect(year.value).toBe("842");
+    fireEvent.change(year, { target: { value: "" } });
+    // The current year was a default: emptied, the field stays empty.
+    expect(year.value).toBe("");
+    fireEvent.click(screen.getByText("Insert"));
+    expect(screen.getByText("The year is required.")).toBeDefined();
+    expect(onInsert).not.toHaveBeenCalled();
+    fireEvent.change(year, { target: { value: "-120" } });
+    fireEvent.click(screen.getByText("Insert"));
+    expect(onInsert).toHaveBeenCalledWith({ year: -120 });
+  });
+
   it("falls back to generic months without a definition and closes", () => {
     const onInsert = vi.fn();
     const onClose = vi.fn();

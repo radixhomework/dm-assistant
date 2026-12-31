@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { templateSchemaOf, templateSchemas, templateTypes } from "./registry.js";
 import { abilityModifier, statisticsSchema } from "./statistics.js";
 import { calendarDateSchema, moneySchema, recurrenceSchema } from "./vocabulary.js";
+import { events } from "./world/events.js";
 
 // ---------------------------------------------------------------------------
 // Registry coverage — the visible label→key mapping for DM review
@@ -164,6 +165,53 @@ describe("field-type vocabulary", () => {
     expect(recurrenceSchema.safeParse({ unit: "week", interval: 2 }).success).toBe(true);
     expect(recurrenceSchema.safeParse({ unit: "day", interval: 1 }).success).toBe(false);
     expect(recurrenceSchema.safeParse({ unit: "month", interval: 0 }).success).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Events: dates without a year (DM issue #39)
+// ---------------------------------------------------------------------------
+
+describe("events dates without a year", () => {
+  const fields = events.fields;
+
+  it("accepts a recurring event whose start and end go without a year", () => {
+    const recurring = { unit: "year", interval: 1 };
+    expect(fields.safeParse({ start: { month: 3, day: 12 }, recurrence: recurring }).success).toBe(true);
+    expect(
+      fields.safeParse({
+        start: { month: 3, day: 1 },
+        end: { month: 3, day: 7 },
+        recurrence: { unit: "week", interval: 2 },
+      }).success,
+    ).toBe(true);
+    // A month alone is a year-less date too (it marks no day).
+    expect(fields.safeParse({ start: { month: 3 }, recurrence: recurring }).success).toBe(true);
+  });
+
+  it("refuses a date without a year when the event does not recur, naming the date", () => {
+    for (const key of ["start", "end"] as const) {
+      const result = fields.safeParse({ [key]: { month: 3, day: 12 } });
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error.issues.map((issue) => issue.path[0])).toEqual([key]);
+      }
+    }
+  });
+
+  it("refuses a year-less date that is not a month with a day", () => {
+    const recurring = { unit: "year", interval: 1 };
+    // A day without its month, an era, a year 0: none is a year-less date.
+    expect(fields.safeParse({ start: { day: 12 }, recurrence: recurring }).success).toBe(false);
+    expect(fields.safeParse({ start: { era: "Age of Wolves", month: 3 }, recurrence: recurring }).success).toBe(false);
+    expect(fields.safeParse({ start: { year: 0, month: 3 }, recurrence: recurring }).success).toBe(false);
+  });
+
+  it("keeps the dated forms as they were", () => {
+    expect(fields.safeParse({ start: { era: "Age of Wolves", year: -120, month: 7 } }).success).toBe(true);
+    expect(fields.safeParse({ start: { year: 842, month: 3, day: 12 }, end: { year: 842, month: 3 } }).success).toBe(true);
+    // A recurrence without any date marks no day; it is accepted.
+    expect(fields.safeParse({ recurrence: { unit: "month", interval: 3 } }).success).toBe(true);
   });
 });
 

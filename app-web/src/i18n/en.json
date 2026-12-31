@@ -537,7 +537,7 @@
     "classes": "Classes",
     "languages": "Languages",
     "statistics": "Statistics block",
-    "public_description": "Public description",
+    "public_description": "Description",
     "private_description": "Private description",
     "characters": "Characters",
     "beliefs": "Beliefs",
@@ -793,6 +793,8 @@
     "formatDay": "{{month}} {{day}}, {{year}}",
     "formatMonth": "{{month}} {{year}}",
     "formatYear": "{{year}}",
+    "formatDayNoYear": "{{month}} {{day}}",
+    "formatMonthNoYear": "{{month}}",
     "loadError": "Loading the calendar or the events failed."
   },
   "search": {
