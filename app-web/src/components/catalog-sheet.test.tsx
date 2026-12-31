@@ -48,7 +48,7 @@ describe("CatalogSheet", () => {
     renderWithProviders(<CatalogSheet record={catalog} />);
     expect(screen.getByText("Pitch")).toBeDefined();
     expect(screen.getByText("Bretteur inspiré, magicien du verbe.")).toBeDefined();
-    expect(screen.getByText("Public description")).toBeDefined();
+    expect(screen.getByText("Description")).toBeDefined();
   });
 
   it("omits the statistics block for plain catalogs", () => {

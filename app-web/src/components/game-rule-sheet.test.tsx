@@ -19,7 +19,7 @@ const rule: Entity = {
 describe("GameRuleSheet", () => {
   it("renders the rule text as a headed section", () => {
     renderWithProviders(<GameRuleSheet record={rule} />);
-    expect(screen.getByText("Public description")).toBeDefined();
+    expect(screen.getByText("Description")).toBeDefined();
     expect(screen.getByText("Chaque personnage peut porter 10 x Force en livres.")).toBeDefined();
   });
   it("renders nothing else — no chips, no references", () => {

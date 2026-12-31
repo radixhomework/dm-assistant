@@ -6,10 +6,14 @@ import { renderWithProviders } from "../testing/render.js";
 // A callable navigation mock: LorePage.onCreate navigates after the POST
 // and refetch — a non-callable mock made that call throw, and the test
 // passed on the POST assertion alone.
-const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }));
+const { navigate, searchState } = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  // The search the mocked router exposes; a test sets `new` and `type`.
+  searchState: {} as { new?: true; type?: string },
+}));
 
 vi.mock("@tanstack/react-router", () => ({
-  useSearch: () => ({ new: undefined }),
+  useSearch: () => searchState,
   useNavigate: () => navigate,
   Link: (props: { children?: React.ReactNode }) => <a>{props.children}</a>,
 }));
@@ -17,6 +21,8 @@ vi.mock("@tanstack/react-router", () => ({
 describe("LorePage create", () => {
   beforeEach(() => {
     document.documentElement.lang = "en";
+    searchState.new = undefined;
+    searchState.type = undefined;
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
@@ -36,6 +42,27 @@ describe("LorePage create", () => {
         }
         return { ok: true, json: async () => [] };
       }),
+    );
+  });
+
+  it("opens the creation form on the type a record's shortcut names (issue #41)", async () => {
+    searchState.new = true;
+    searchState.type = "places";
+    renderWithProviders(<LorePage />, "/");
+    await vi.waitFor(() => {
+      expect(document.querySelector('select[name="type"]')).not.toBeNull();
+    });
+    expect((document.querySelector('select[name="type"]') as HTMLSelectElement).value).toBe("places");
+  });
+
+  it("opens the creation form on the first type when the URL names none", async () => {
+    searchState.new = true;
+    renderWithProviders(<LorePage />, "/");
+    await vi.waitFor(() => {
+      expect(document.querySelector('select[name="type"]')).not.toBeNull();
+    });
+    expect((document.querySelector('select[name="type"]') as HTMLSelectElement).value).toBe(
+      "characters-and-entities",
     );
   });
 

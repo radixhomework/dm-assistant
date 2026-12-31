@@ -49,6 +49,9 @@ const loreRoute = createRoute({
   component: LorePage,
   validateSearch: (search: Record<string, unknown>) => ({
     new: searchFlagTrue(search, "new"),
+    // The type the creation form opens on (the open record's, from a
+    // record's creation shortcut); a non-string value is ignored.
+    type: typeof search.type === "string" ? search.type : undefined,
   }),
 });
 const campaignsRoute = createRoute({

@@ -21,7 +21,8 @@ export function LorePage() {
   const { ready } = useRequireAuth();
   const slugFields = useSlugAutoFill();
   // A "Nouvelle fiche" button from any record page lands here with
-  // ?new=1 — the creation form opens straight away.
+  // ?new=1 — the creation form opens straight away, on that record's
+  // type when the URL names one (?type=), on the first type otherwise.
   const search = useSearch({ from: "/lore" });
   const records = useQuery({
     queryKey: ["lore-records"],
@@ -118,7 +119,7 @@ export function LorePage() {
         }}>
           <form onSubmit={onCreate} className="flex flex-col gap-3">
             <Field label={t("lore.type")}>
-              <select name="type" className={inputClass}>
+              <select name="type" defaultValue={search.type} className={inputClass}>
                 <optgroup label={t("lore.title")}>
                   {worldTemplates.map((template) => (
                     <option key={template} value={template}>

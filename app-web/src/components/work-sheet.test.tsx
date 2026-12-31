@@ -38,7 +38,7 @@ describe("WorkSheet", () => {
 
   it("renders the associative references below the prose sections", () => {
     renderWithProviders(<WorkSheet record={work} />);
-    const proseHeading = screen.getByText("Public description");
+    const proseHeading = screen.getByText("Description");
     const characters = screen.getByText("Characters");
     expect(
       proseHeading.compareDocumentPosition(characters) &
@@ -50,7 +50,7 @@ describe("WorkSheet", () => {
 
   it("renders the descriptions as headed frameless sections", () => {
     renderWithProviders(<WorkSheet record={work} />);
-    expect(screen.getByText("Public description")).toBeDefined();
+    expect(screen.getByText("Description")).toBeDefined();
     expect(
       screen.getByText("Livre de recette bien connu dans l'empire de Bunala."),
     ).toBeDefined();

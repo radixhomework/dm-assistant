@@ -36,7 +36,7 @@ describe("NaturalLandmarkSheet", () => {
 
   it("renders the descriptions as headed frameless sections", () => {
     renderWithProviders(<NaturalLandmarkSheet record={landmark} />);
-    expect(screen.getByText("Public description")).toBeDefined();
+    expect(screen.getByText("Description")).toBeDefined();
     expect(screen.getByText("Plateaux balayés par les vents.")).toBeDefined();
   });
 

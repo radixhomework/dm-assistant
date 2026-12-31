@@ -49,7 +49,7 @@ describe("BeliefSheet", () => {
 
   it("renders the associative references below the prose sections", () => {
     renderWithProviders(<BeliefSheet record={belief} />);
-    const proseHeading = screen.getByText("Public description");
+    const proseHeading = screen.getByText("Description");
     const events = screen.getByText("Events");
     expect(
       proseHeading.compareDocumentPosition(events) &
@@ -61,7 +61,7 @@ describe("BeliefSheet", () => {
 
   it("renders the descriptions as headed frameless sections", () => {
     renderWithProviders(<BeliefSheet record={belief} />);
-    expect(screen.getByText("Public description")).toBeDefined();
+    expect(screen.getByText("Description")).toBeDefined();
     expect(
       screen.getByText("Les 7 enfers sont administrés par la déesse."),
     ).toBeDefined();

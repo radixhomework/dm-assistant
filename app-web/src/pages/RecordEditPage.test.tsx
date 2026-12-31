@@ -7,6 +7,9 @@ import { QueryClient } from "@tanstack/react-query";
 import { renderWithProviders } from "../testing/render.js";
 import { emptyReview } from "../testing/review-fixtures.js";
 
+// The navigation the mocked router hook returns: a record's creation
+// shortcut is asserted on its calls.
+const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }));
 // Mutable search state the mocked router hook exposes; tests set the edit
 // flag to simulate navigation straight from a creation form.
 const searchState: { edit?: string | boolean } = {};
@@ -19,7 +22,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
     ...actual,
     // Mutable so route-specific tests can set their own params.
     useParams: () => paramState,
-    useNavigate: () => ({ to: vi.fn() }),
+    useNavigate: () => navigate,
     useRouterState: (opts?: { select?: (s: unknown) => unknown }) => {
       const state = {
         location: { pathname: "/records/city-of-glass", search: searchState },
@@ -91,7 +94,20 @@ describe("RecordEditPage", () => {
   beforeEach(() => {
     document.documentElement.lang = "en";
     searchState.edit = undefined;
+    navigate.mockClear();
     stubFetch(recordOf({ population: "1M" }));
+  });
+
+  it("opens the creation form on the open record's type (issue #41)", async () => {
+    renderWithProviders(<LoreRecordPage />, "/lore/rec-1");
+    await vi.waitFor(() =>
+      expect(screen.getByRole("button", { name: "New record" })).toBeDefined(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "New record" }));
+    expect(navigate).toHaveBeenCalledWith({
+      to: "/lore",
+      search: { new: true, type: "places" },
+    });
   });
 
   it("renders the edit form pre-filled and saves via PATCH", async () => {

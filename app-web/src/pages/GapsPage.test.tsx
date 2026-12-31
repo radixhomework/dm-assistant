@@ -78,7 +78,7 @@ describe("GapsPage", () => {
   it("lists the pending markers grouped by record, field label and note", async () => {
     renderWithProviders(<GapsPage />);
     await screen.findByRole("link", { name: "École de magie" });
-    expect(screen.getByText("Public description")).toBeDefined();
+    expect(screen.getByText("Description")).toBeDefined();
     expect(screen.getByText(/— founding date/)).toBeDefined();
     expect(screen.getByText("Pitch")).toBeDefined();
     // The era of a calendar date reads as its date field, then the era.

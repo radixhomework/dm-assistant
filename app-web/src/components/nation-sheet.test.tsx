@@ -48,7 +48,7 @@ describe("NationSheet", () => {
   it("renders the associative references below the prose sections", () => {
     renderWithProviders(<NationSheet record={nation} />);
     // Geography (associative) appears after the prose section heading.
-    const proseHeading = screen.getByText("Public description");
+    const proseHeading = screen.getByText("Description");
     const geography = screen.getByText("Geography");
     expect(proseHeading.compareDocumentPosition(geography) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText("Cercle du Péridot")).toBeDefined();
@@ -56,7 +56,7 @@ describe("NationSheet", () => {
 
   it("renders the descriptions as headed frameless sections", () => {
     renderWithProviders(<NationSheet record={nation} />);
-    expect(screen.getByText("Public description")).toBeDefined();
+    expect(screen.getByText("Description")).toBeDefined();
     expect(screen.getByText("Région méridionale de Fraëweld.")).toBeDefined();
   });
 });
