@@ -34,7 +34,7 @@ Prose fields declared by the record's template SHALL be edited through a TipTap 
 - **THEN** the asset manager opens and no URL prompt is shown
 
 ### Requirement: Mentions with autocompletion
-Typing `@` at a word start (preceded by space, punctuation or line start) SHALL open a debounced autocompletion searching record titles (optionally filtered by target template); selecting a result inserts a mention holding the target's slug and slug-charset typing. Mentions SHALL be parsed on save into the `mentions` table. At render time the mention SHALL display the target's current title — resolved dynamically, so renames follow without rewriting; a deleted target SHALL render as an explicitly marked dead link. Email-like text SHALL NOT become mentions.
+Typing `@` at a word start (preceded by space, punctuation, a single apostrophe or line start) SHALL open a debounced autocompletion searching record titles (optionally filtered by target template); selecting a result inserts a mention holding the target's slug and slug-charset typing. The single apostrophes accepted before the trigger SHALL be `'`, `’`, `‘`, `ʼ` and `´`. Mentions SHALL be parsed on save into the `mentions` table. At render time the mention SHALL display the target's current title — resolved dynamically, so renames follow without rewriting; a deleted target SHALL render as an explicitly marked dead link. Email-like text SHALL NOT become mentions.
 
 #### Scenario: Autocomplete resolves by title
 - **WHEN** the DM types `@gar` in the editor
@@ -56,6 +56,10 @@ Typing `@` at a word start (preceded by space, punctuation or line start) SHALL 
 - **WHEN** a mention trigger directly follows a word character (a digit before `@choice`, a letter inside an address)
 - **THEN** the whole sequence stays plain text at load, at edit and across the round-trip
 
+#### Scenario: A trigger after an apostrophe opens the autocompletion
+- **WHEN** the DM types `@` right after a single apostrophe (`l’@`, `d'@`) in a prose field
+- **THEN** the autocompletion opens as it does after a space, and selecting a result inserts a mention that serializes and loads back with its apostrophe
+
 ### Requirement: Typed blocks
 The editor SHALL offer the `:::attention` fenced-container block (generalizing the spike probe), visually distinct at render time, for the Scene running-notes pattern. The block SHALL round-trip byte-for-byte through the round-trip harness.
 
@@ -71,8 +75,10 @@ The editor SHALL offer the editorial blocks the DM requested: a **dice node** st
 - **THEN** the reading and editing views display the formula with its round-down average (12)
 
 #### Scenario: Dice and dates insert from the keyboard
-- **WHEN** the DM types a dice formula (`&1d10+4`) or a calendar date (`/year-month-day`, partial forms allowed) in a prose field, followed by a space
-- **THEN** the pattern converts into the corresponding node — the terminating space is kept — and an invalid or guarded pattern (a formula at zero, a fraction, a slash preceded by a digit, year 0) stays as typed text
+- **WHEN** the DM types a dice formula (`&1d10+4`) in a prose field, followed by a space
+- **THEN** the pattern converts into the dice node — the terminating space is kept — and an invalid or guarded pattern (a formula at zero, a slash preceded by a digit) stays as typed text
+- **WHEN** the DM types a calendar date in a prose field, followed by a space
+- **THEN** `/year-month-day`, `/year-month` (a negative year) and `/year` insert the date node, and `/month-day` inserts the month and the day in the calendar's current year — the terminating space is kept. The month SHALL be validated against the calendar definition's month count and the day against the month's length (12 and 31 without a definition). Without a known current year, a month beyond the definition, a day beyond its month, a slash preceded by a digit or year 0, the pattern stays as typed text
 
 #### Scenario: Editorial blocks round-trip
 - **WHEN** a document carrying `:::paraphrase` and `:::develop` blocks is loaded and saved without edits
