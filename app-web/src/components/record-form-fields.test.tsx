@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
-import { fireEvent, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { useState } from "react";
 import { RecordFormFields } from "./record-form-fields.js";
 import { renderWithProviders } from "../testing/render.js";
 import { templateSchemaOf, type TemplateSchema } from "@dm/schemas";
+import i18n from "../i18n/index.js";
 
 /** Stateful wrapper: the form's onChange feeds back into its fields so
  * conditional controls (the recurrence checkbox) re-render. */
@@ -412,3 +413,141 @@ describe("RecordFormFields — enums", () => {
   });
 });
 
+
+describe("RecordFormFields — labels and pick-list order (DM issues #43, #44)", () => {
+  afterEach(async () => {
+    cleanup();
+    await i18n.changeLanguage("en");
+  });
+
+  /** The visible labels of a select, its empty "—" option left out. */
+  function optionLabels(select: HTMLSelectElement): string[] {
+    return [...select.options]
+      .filter((option) => option.value !== "")
+      .map((option) => option.textContent ?? "");
+  }
+
+  it("shows a skill through the catalogs and stores its name (issue #43)", async () => {
+    await i18n.changeLanguage("fr");
+    const onChange = vi.fn();
+    renderWithProviders(
+      <StatefulRecordFormFields schema={templateSchemaOf("monsters")!} onFields={onChange} />,
+    );
+    fireEvent.change(screen.getByLabelText("Ajouter une compétence"), {
+      target: { value: "Stealth" },
+    });
+    // The row and the modifier input read in French…
+    expect(screen.getByText("Discrétion")).toBeDefined();
+    expect(screen.getByLabelText("Modificateur de Discrétion")).toBeDefined();
+    // …and the stored value stays the SRD name.
+    expect(lastFields(onChange).statistics).toMatchObject({
+      skills: [{ name: "Stealth", ability: "dexterity" }],
+    });
+    // Every skill of the picker reads through the catalog.
+    expect(screen.getByRole("option", { name: "Escamotage (Dextérité)" })).toBeDefined();
+  });
+
+  it("keeps a skill name outside the SRD list as stored (issue #43)", async () => {
+    await i18n.changeLanguage("fr");
+    renderWithProviders(
+      <RecordFormFields
+        schema={templateSchemaOf("monsters")!}
+        fields={{ statistics: { skills: [{ name: "NavIGATION custom", ability: "wisdom" }] } as never } }
+        onChange={() => undefined}
+      />,
+    );
+    expect(screen.getByText("NavIGATION custom")).toBeDefined();
+  });
+
+  it("sorts the creature types by their French label (issue #44)", async () => {
+    await i18n.changeLanguage("fr");
+    renderWithProviders(
+      <RecordFormFields schema={templateSchemaOf("monsters")!} fields={{}} onChange={() => undefined} />,
+    );
+    const labels = optionLabels(selectWithValue("aberration"));
+    expect(labels.slice(0, 5)).toEqual(["Aberration", "Bête", "Céleste", "Construit", "Dragon"]);
+    // "Élémentaire" sorts with the E's, not after Z.
+    expect(labels.indexOf("Élémentaire")).toBe(labels.indexOf("Dragon") + 1);
+    expect(labels.slice(-3)).toEqual(["Monstruosité", "Mort-vivant", "Plante"]);
+  });
+
+  it("sorts the damage types and conditions wherever they are offered, and keeps the picked order (issue #44)", async () => {
+    await i18n.changeLanguage("fr");
+    renderWithProviders(
+      <RecordFormFields
+        schema={templateSchemaOf("monsters")!}
+        fields={{ statistics: { resistances: ["force", "acid"], immunities: [] } as never }}
+        onChange={() => undefined}
+      />,
+    );
+    // One list, one order: the three pickers that offer the damage
+    // types (resistances, vulnerabilities, immunities) read the same.
+    const pickers = [...document.querySelectorAll("select")].filter((select) =>
+      select.querySelector('option[value="thunder"]'),
+    );
+    expect(pickers).toHaveLength(3);
+    const damage = optionLabels(pickers[1]);
+    expect(damage.slice(0, 6)).toEqual(["Acide", "Contondant", "Feu", "Force", "Foudre", "Froid"]);
+    expect(damage.at(-1)).toBe("Tranchant");
+    expect(optionLabels(pickers[2])).toEqual(damage);
+    // The resistances picker leaves out the two picked values.
+    expect(optionLabels(pickers[0])).toEqual(
+      damage.filter((label) => label !== "Acide" && label !== "Force"),
+    );
+    // "À terre" sorts with the A's: the accent folds.
+    expect(optionLabels(selectWithValue("exhaustion")).slice(0, 3)).toEqual([
+      "À terre",
+      "Agrippé",
+      "Assourdi",
+    ]);
+    // The picked values keep the order they were picked in.
+    const chips = [...document.querySelectorAll("span.rounded-md.border")]
+      .map((chip) => chip.textContent ?? "")
+      .filter((text) => text.includes("Retirer"));
+    expect(chips[0].startsWith("Force")).toBe(true);
+    expect(chips[1].startsWith("Acide")).toBe(true);
+  });
+
+  it("sorts the Place type by its label, in the UI language (issue #44)", async () => {
+    // English first: the catalog starts there.
+    await i18n.changeLanguage("en");
+    const { unmount } = renderWithProviders(
+      <RecordFormFields schema={templateSchemaOf("places")!} fields={{}} onChange={() => undefined} />,
+    );
+    expect(optionLabels(selectWithValue("intangible_place"))).toEqual([
+      "City",
+      "Intangible place",
+      "Locality",
+    ]);
+    unmount();
+    await i18n.changeLanguage("fr");
+    renderWithProviders(
+      <RecordFormFields schema={templateSchemaOf("places")!} fields={{}} onChange={() => undefined} />,
+    );
+    expect(optionLabels(selectWithValue("intangible_place"))).toEqual([
+      "Cité",
+      "Lieu immatériel",
+      "Localité",
+    ]);
+  });
+
+  it("keeps the template order of the ordered lists (issue #44)", async () => {
+    await i18n.changeLanguage("fr");
+    renderWithProviders(
+      <RecordFormFields schema={templateSchemaOf("monsters")!} fields={{}} onChange={() => undefined} />,
+    );
+    expect(optionLabels(selectWithValue("gargantuan"))).toEqual([
+      "Minuscule",
+      "Petite",
+      "Moyenne",
+      "Grande",
+      "Énorme",
+      "Gigantesque",
+    ]);
+    expect(optionLabels(selectWithValue("lawful_good")).slice(0, 3)).toEqual([
+      "Loyal Bon",
+      "Neutre Bon",
+      "Chaotique Bon",
+    ]);
+  });
+});

@@ -315,7 +315,7 @@ export function ProseEditor({
                     .insertContent({
                       type: "calendarDate",
                       attrs: {
-                        year: date.year,
+                        year: date.year ?? null,
                         month: date.month ?? null,
                         day: date.day ?? null,
                       },

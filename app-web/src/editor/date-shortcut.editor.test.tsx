@@ -55,7 +55,14 @@ describe("the mounted editor's /date shortcut", () => {
     typeTrailingSpace(editor);
     expect(editor.getJSON().content?.[0]?.content?.[0]).toMatchObject({
       type: "calendarDate",
-      attrs: { year: 842, month: 13, day: 5 },
+      // Year-less (DM issue #45): the current year is not inherited.
+      attrs: { year: null, month: 13, day: 5 },
     });
+    // The mounted view shows the month and day, no year; the markdown
+    // carries the canonical year-less form.
+    await vi.waitFor(() =>
+      expect(document.querySelector(".date-node")?.textContent).toBe("5 M13"),
+    );
+    expect(editor.getMarkdown()).toBe("[[date:--13-05]] ");
   });
 });

@@ -95,5 +95,13 @@ export function enumOptions(schema: unknown): string[] | null {
   return enumValues(schema);
 }
 
+/**
+ * The enum fields whose pick list carries no intrinsic order and reads
+ * alphabetically (DM issue #44). A list not named here keeps the
+ * template's order — size, rarity, alignment and play status are
+ * ordered scales.
+ */
+export const alphabeticalEnums: ReadonlySet<string> = new Set(["place_type"]);
+
 export { statisticsSchema } from "@dm/schemas";
 

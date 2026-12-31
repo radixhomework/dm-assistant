@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { CalendarSettings } from "@dm/schemas";
 
-export type ProseDate = { year: number; month?: number; day?: number };
+/** An inserted date: a year-less one (`year` absent) carries a month
+ * and an optional day (DM issue #45). */
+export type ProseDate = { year?: number; month?: number; day?: number };
 
 /** Length of the selected month; without a selection, the longest month
  * keeps the day list meaningful. */
@@ -40,7 +42,8 @@ export function DatePickerPanel(props: {
   const [error, setError] = useState<string | null>(null);
   // The current year is a default, not a floor: once the DM has typed in
   // the year field, the field is theirs — emptied, it stays empty (DM
-  // issue #38) and Insert refuses it like any empty year.
+  // issue #38). An empty year with a month inserts a year-less date
+  // (DM issue #45); with neither, Insert refuses.
   const [yearTouched, setYearTouched] = useState(false);
 
   // The definition may arrive after the panel opens: adopt its current
@@ -58,21 +61,25 @@ export function DatePickerPanel(props: {
     : 31;
 
   function onInsert(): void {
+    const date: ProseDate = {};
     if (yearDraft.trim() === "") {
-      setError(t("editor.dateNeedsYear"));
-      return;
+      // No year: a month makes a year-less date, nothing makes none.
+      if (month === null) {
+        setError(t("editor.dateNeedsYearOrMonth"));
+        return;
+      }
+    } else {
+      const year = Number(yearDraft);
+      if (!Number.isFinite(year) || year === 0) {
+        setError(t("editor.dateNoYearZero"));
+        return;
+      }
+      if (!Number.isInteger(year)) {
+        setError(t("editor.dateNoYearZero"));
+        return;
+      }
+      date.year = Math.trunc(year);
     }
-    const year = Number(yearDraft);
-    if (!Number.isFinite(year) || year === 0) {
-      setError(t("editor.dateNoYearZero"));
-      return;
-    }
-    if (!Number.isInteger(year)) {
-      setError(t("editor.dateNoYearZero"));
-      return;
-    }
-    const wholeYear = Math.trunc(year);
-    const date: ProseDate = { year: wholeYear };
     if (month !== null) date.month = month;
     if (month !== null && day !== null) date.day = day;
     props.onInsert(date);
