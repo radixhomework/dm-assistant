@@ -158,7 +158,7 @@ export const CalendarDateNode = Node.create({
     tokenize(src: string): MarkdownToken | undefined {
       // The year-less form first: its leading `--` never matches the
       // dated year part, so `[[date:-120-07]]` stays the year −120.
-      const yearless = /^\[\[date:--(\d{1,2})(?:-(\d{1,2}))?\]\]/.exec(src);
+      const yearless = /^\[\[date:--(\d{1,2})(?:-(\d{1,3}))?\]\]/.exec(src);
       if (yearless) {
         return {
           type: "date",

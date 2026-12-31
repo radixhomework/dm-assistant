@@ -645,9 +645,9 @@ function StatisticsControl(props: {
               );
             })}
             {(() => {
-              const available = SRD_SKILLS.filter(
-                (srd) => !skills.some((skill) => skill.name === srd.name),
-              );
+              const available = SRD_SKILLS
+                .filter((srd) => !skills.some((skill) => skill.name === srd.name))
+                .sort((a, b) => compare(skillLabel(a.name), skillLabel(b.name)));
               if (available.length === 0) return null;
               return (
                 <select

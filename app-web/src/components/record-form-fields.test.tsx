@@ -445,6 +445,10 @@ describe("RecordFormFields — labels and pick-list order (DM issues #43, #44)",
     });
     // Every skill of the picker reads through the catalog.
     expect(screen.getByRole("option", { name: "Escamotage (Dextérité)" })).toBeDefined();
+    const picker = screen.getByLabelText<HTMLSelectElement>("Ajouter une compétence");
+    expect(optionLabels(picker).slice(0, 4).map((label) => label.split(" (")[0])).toEqual([
+      "Acrobatie", "Arcanes", "Athlétisme", "Dressage",
+    ]);
   });
 
   it("keeps a skill name outside the SRD list as stored (issue #43)", async () => {
