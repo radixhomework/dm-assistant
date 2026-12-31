@@ -33,12 +33,16 @@ export const assetField = assetReferenceSchema.optional();
 /**
  * Builds a template schema: strict fields object + reference declarations.
  * All template fields are optional (no required field, PRE-SPEC §5 rule 6).
+ * `refine` adds a rule across several fields of one record (an issue
+ * names the field it concerns).
  */
 export function template(
   fields: Record<string, z.ZodType>,
   references: Record<string, ReferenceDeclaration> = {},
+  refine?: (value: Record<string, unknown>, ctx: z.RefinementCtx) => void,
 ): TemplateSchema {
-  return { fields: z.object(fields).strict(), references };
+  const object = z.object(fields).strict();
+  return { fields: refine ? object.superRefine(refine) : object, references };
 }
 
 const toTargets = (target: string | string[]): string[] =>

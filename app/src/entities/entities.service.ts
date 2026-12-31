@@ -15,6 +15,7 @@ import {
   type CreateEntityInput,
   type PlayStatus,
   type UpdateEntityInput,
+  withSlugPrefix,
 } from "@dm/schemas";
 import { ASSET_REFERENCE_MESSAGE, parseAssetReferences } from "../assets/asset-references.js";
 import type { Db } from "../database/database.module.js";
@@ -73,6 +74,10 @@ export class EntitiesService {
 
   async create(input: CreateEntityInput, createdBy?: string): Promise<EntityRow> {
     const fields = validateFields(input.type, input.fields ?? {});
+    // A campaign, a chapter or a scene lives under `<type>-<slug>` whatever
+    // adapter sends it (records-hierarchy spec): the creation forms pre-fill
+    // the prefix, the service guarantees it.
+    const slug = withSlugPrefix(input.type, input.slug);
     try {
       // The record, its mention set and its search vector commit
       // together: a failed mention insert rolls the record back instead
@@ -89,6 +94,7 @@ export class EntitiesService {
           .insert(entities)
           .values({
             ...input,
+            slug,
             tags: normalizeTags(input.tags),
             fields,
             searchVector: buildSearchVector(input.title, extractSearchableText(fields)),
@@ -102,7 +108,7 @@ export class EntitiesService {
       });
     } catch (error) {
       if (isUniqueViolation(error)) {
-        throw new ConflictException(`Slug '${input.slug}' already exists`);
+        throw new ConflictException(`Slug '${slug}' already exists`);
       }
       throw error;
     }

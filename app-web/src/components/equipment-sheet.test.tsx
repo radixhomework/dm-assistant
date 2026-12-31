@@ -54,7 +54,7 @@ describe("EquipmentSheet", () => {
     const headings = screen
       .getAllByRole("heading", { level: 2 })
       .map((h) => h.textContent);
-    const positions = ["Public description", "Characteristics", "Trade", "Private description"].map(
+    const positions = ["Description", "Characteristics", "Trade", "Private description"].map(
       (label) => headings.indexOf(label),
     );
     expect(positions.every((pos) => pos >= 0)).toBe(true);

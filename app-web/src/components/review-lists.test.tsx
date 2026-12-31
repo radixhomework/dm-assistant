@@ -213,7 +213,7 @@ describe("ReviewLists — a proposal as a change", () => {
     renderWithProviders(<Harness lists={{ proposals: [proposal], annotations: [] }} />);
     await screen.findByRole("table");
     expect(screen.getAllByText("Long text, not shown yet")).toHaveLength(2);
-    const row = screen.getByRole("row", { name: /^Public description/ });
+    const row = screen.getByRole("row", { name: /^Description/ });
     fireEvent.click(within(row).getByRole("button", { name: "Show the full change" }));
     await within(row).findByRole("button", { name: "Hide the full change" });
     // The other prose row keeps its own state.

@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { api } from "../api/client.js";
 import { Dialog } from "../components/dialog.js";
 import { RecordFormFields } from "../components/record-form-fields.js";
+import { SlugTitleFields } from "../components/slug-fields.js";
 import { IllustrationBanner, ProseSections } from "../components/sheet-parts.js";
 import { useSlugAutoFill } from "../slug.js";
 import { useRequireAuth } from "./useRequireAuth.js";
@@ -70,12 +71,14 @@ export function CampaignViewPage() {
   const { ready } = useRequireAuth();
   const search = useSearch({ from: "/campaigns/$id" }) as { edit?: boolean | string };
   const inEdit = search.edit === true;
-  const slugFields = useSlugAutoFill();
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const saveInFlight = useRef(false);
   const [creating, setCreating] = useState<"chapter" | "scene" | null>(null);
+  // The slug of a chapter or a scene carries its type prefix; the popup
+  // derives it from the type being created.
+  const slugFields = useSlugAutoFill(creating ?? undefined);
   const [parentForNew, setParentForNew] = useState<string | null>(null);
   const [parentTitle, setParentTitle] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, unknown> | null>(null);
@@ -304,7 +307,7 @@ export function CampaignViewPage() {
           id="campaign-edit-form"
           onSubmit={onSave}
           inert={saving}
-          className="mt-6 flex max-w-md flex-col gap-4"
+          className="mt-6 flex flex-col gap-4"
         >
           <label className="flex flex-col gap-1 text-sm">
             {t("common.fields.title")}
@@ -529,13 +532,11 @@ export function CampaignViewPage() {
             {creating === "scene" && parentTitle && (
               <p className="text-sm text-muted">{t("campaigns.inParent", { title: parentTitle })}</p>
             )}
-            <label className="flex flex-col gap-1 text-sm">
-              {t("common.fields.title")}
-              <input name="title" required value={slugFields.title}
-                onChange={(event) => slugFields.onTitleChange(event.target.value)}
-                className="rounded-md border border-border bg-background px-3 py-2" />
-            </label>
-            <input type="hidden" name="slug" value={slugFields.slug} />
+            {/* Title and slug as every creation form offers them: the
+             * slug pre-fills from the title, prefix included, and stays
+             * editable until the record exists (a slug is immutable
+             * afterwards). */}
+            <SlugTitleFields fields={slugFields} />
             {error && <p className="text-sm text-radish">{error}</p>}
             <div className="flex gap-2">
               <button type="submit" className="rounded-md bg-primary px-4 py-2 text-sm text-background hover:bg-accent">

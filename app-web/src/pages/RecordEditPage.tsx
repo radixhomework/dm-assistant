@@ -83,7 +83,10 @@ function RecordReadView(props: {
             {props.showCreate && (
               <button
                 type="button"
-                onClick={() => void navigate({ to: "/lore", search: { new: true } })}
+                // The creation form opens on this record's type (issue #41).
+                onClick={() =>
+                  void navigate({ to: "/lore", search: { new: true, type: props.data.type } })
+                }
                 className="rounded-md bg-primary p-2 text-background transition-colors duration-200 hover:bg-accent"
                 title={t("lore.newRecord")}
                 aria-label={t("lore.newRecord")}

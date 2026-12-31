@@ -312,15 +312,17 @@ describe("AuditService coherence checks", () => {
       await createRecord({ slug: "campagne-1", title: "Campagne 1", type: "campaign" });
       await createRecord({ slug: "chapitre-1", title: "Chapitre 1", type: "chapter" });
       await createRecord({ slug: "scene-1", title: "Scène 1", type: "scene" });
+      // The hierarchy types live under `<type>-<slug>` (the service
+      // prefixes a bare slug).
       await new RelationshipsService(testDb).attachReference(
         "scene-1",
         "chapter",
-        (await entitiesService.getBySlug("chapitre-1")).id,
+        (await entitiesService.getBySlug("chapter-chapitre-1")).id,
       );
       const orphans = await auditService.orphans();
       // Placed scene spared (its outgoing hierarchy link), its parent
       // spared (the incoming one); the campaign stays orphaned.
-      expect(orphans.records.map((record) => record.slug)).toEqual(["campagne-1"]);
+      expect(orphans.records.map((record) => record.slug)).toEqual(["campaign-campagne-1"]);
     });
 
     it("keeps an unpointed nation orphaned despite its capital reference", async () => {

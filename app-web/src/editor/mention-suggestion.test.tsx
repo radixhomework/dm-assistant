@@ -10,13 +10,18 @@ import {
 } from "./mention-suggestion.js";
 import { renderWithProviders } from "../testing/render.js";
 
+const { renderItems } = vi.hoisted(() => ({ renderItems: vi.fn() }));
+
 vi.mock("@tiptap/react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tiptap/react")>();
   class FakeRenderer {
     element: HTMLElement = document.createElement("div");
     ref: { onKeyDown?: (event: KeyboardEvent) => boolean } | null = null;
-    updateProps: (next: { props: { clientRect?: () => DOMRect | null } }) => void = () => undefined;
-    constructor(_component: unknown, props: { props: { clientRect?: () => DOMRect | null } }) {
+    updateProps(next: { items?: unknown }) {
+      renderItems(next.items);
+    }
+    constructor(_component: unknown, props: { props: { clientRect?: () => DOMRect | null; items?: unknown } }) {
+      renderItems(props.props.items);
       this.element.className = "mention-list";
       this.element.style.position = "fixed";
       document.body.appendChild(this.element);
@@ -44,6 +49,7 @@ function okResponse(body: unknown) {
 }
 
 afterEach(() => {
+  renderItems.mockClear();
   vi.unstubAllGlobals();
 });
 
@@ -84,6 +90,61 @@ describe("mentionSuggestion", () => {
     const handled = lifecycle.onKeyDown!({ event: new KeyboardEvent("keydown", { key: "Escape" }) } as never);
     expect(handled).toBe(true);
     expect(document.querySelector(".mention-list")).toBeNull();
+  });
+});
+
+describe("the @ trigger after an apostrophe", () => {
+  /** A paragraph holding `prefix`, then `typed` inserted at its end as a
+   * keystroke would — the suggestion plugin reads the transaction. */
+  function typeAfter(prefix: string, typed: string): Editor {
+    const editor = new Editor({ extensions: buildExtensions() });
+    editor.commands.setContent(`<p>${prefix}</p>`);
+    const end = editor.state.doc.content.size - 1;
+    editor.view.dispatch(editor.state.tr.insertText(typed, end));
+    return editor;
+  }
+
+  function stubRecords() {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => okResponse([{ slug: "garde", title: "Garde", type: "places" }])),
+    );
+  }
+
+  it.each(["l’", "d'", "L‘", "lʼ", "l´"])(
+    "opens the popup when the trigger follows the apostrophe of %j",
+    async (prefix) => {
+      document.body.innerHTML = "";
+      stubRecords();
+      const editor = typeAfter(prefix, "@ga");
+      await vi.waitFor(() => {
+        expect(document.querySelector(".mention-list")).not.toBeNull();
+        expect(renderItems).toHaveBeenLastCalledWith([
+          { slug: "garde", title: "Garde", type: "places" },
+        ]);
+      });
+      editor.destroy();
+    },
+  );
+
+  it("opens the popup after a space, as before", async () => {
+    document.body.innerHTML = "";
+    stubRecords();
+    // Typed in one transaction: the HTML parser drops a trailing space.
+    const editor = typeAfter("", "voir @ga");
+    await vi.waitFor(() =>
+      expect(document.querySelector(".mention-list")).not.toBeNull(),
+    );
+    editor.destroy();
+  });
+
+  it("stays closed when the trigger is glued to a word", async () => {
+    document.body.innerHTML = "";
+    stubRecords();
+    const editor = typeAfter("a", "@ga");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(document.querySelector(".mention-list")).toBeNull();
+    editor.destroy();
   });
 });
 

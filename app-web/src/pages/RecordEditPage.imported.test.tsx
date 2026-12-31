@@ -87,7 +87,7 @@ describe("Imported record sheet (srd-catalog-import spec)", () => {
     // edit control; the DM-authored prose editors render.
     expect(screen.queryByLabelText("Title")).toBeNull();
     expect(screen.queryByText("Tags")).toBeNull();
-    expect(screen.queryByText("Public description")).toBeNull();
+    expect(screen.queryByText("Description")).toBeNull();
     expect(screen.getByText("Pitch")).toBeDefined();
     expect(screen.getByText("Private description")).toBeDefined();
   });

@@ -42,7 +42,7 @@ describe("KnowledgeSheet", () => {
 
   it("renders the associative references below the prose sections", () => {
     renderWithProviders(<KnowledgeSheet record={knowledge} />);
-    const proseHeading = screen.getByText("Public description");
+    const proseHeading = screen.getByText("Description");
     const events = screen.getByText("Events");
     expect(
       proseHeading.compareDocumentPosition(events) &

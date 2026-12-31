@@ -45,7 +45,7 @@ describe("EntitiesService", () => {
 
 
   const campaign = {
-    slug: "north-realm",
+    slug: "campaign-north-realm",
     type: "campaign",
     perimeter: "campaign" as const,
     title: "The North Realm",
@@ -65,9 +65,9 @@ describe("EntitiesService", () => {
 
   it("creates and reads a record", async () => {
     const created = await service.create(campaign);
-    expect(created.slug).toBe("north-realm");
+    expect(created.slug).toBe("campaign-north-realm");
     expect(created.tags).toEqual([]);
-    const read = await service.getBySlug("north-realm");
+    const read = await service.getBySlug("campaign-north-realm");
     expect(read.title).toBe("The North Realm");
   });
 
@@ -86,21 +86,43 @@ describe("EntitiesService", () => {
     expect(created.createdBy).toBeNull();
   });
 
+  it("prefixes the slug of a hierarchy record the adapter sends bare", async () => {
+    // The creation forms pre-fill `<type>-<slug>`; the service guarantees
+    // it whatever reaches it (records-hierarchy spec).
+    const bare = await service.create({ ...campaign, slug: "south-realm" });
+    expect(bare.slug).toBe("campaign-south-realm");
+    const prefixed = await service.create({ ...chapter, slug: "chapter-two" });
+    expect(prefixed.slug).toBe("chapter-two");
+    const bareScene = await service.create({ ...scene, slug: "ambush" });
+    expect(bareScene.slug).toBe("scene-ambush");
+  });
+
+  it("leaves the slug of a Lore record untouched", async () => {
+    const place = await service.create({
+      slug: "north-realm",
+      type: "places",
+      perimeter: "world",
+      title: "The North Realm",
+    });
+    expect(place.slug).toBe("north-realm");
+  });
+
   it("refuses a duplicate slug", async () => {
     await service.create(campaign);
-    await expect(service.create(campaign)).rejects.toThrow(
+    // Sent bare, the duplicate lands on the same stored slug.
+    await expect(service.create({ ...campaign, slug: "north-realm" })).rejects.toThrow(
       /already exists/,
     );
   });
 
   it("updates without touching the slug", async () => {
     await service.create(campaign);
-    const updated = await service.update("north-realm", {
+    const updated = await service.update("campaign-north-realm", {
       title: "Renamed",
       fields: {},
     });
     expect(updated.title).toBe("Renamed");
-    expect(updated.slug).toBe("north-realm");
+    expect(updated.slug).toBe("campaign-north-realm");
   });
 
   it("refuses deleting a record that children reference as parent", async () => {
@@ -109,13 +131,13 @@ describe("EntitiesService", () => {
     await service.relationships.attachReference(
       "chapter-one",
       "campaign",
-      "north-realm",
+      "campaign-north-realm",
     );
-    await expect(service.delete("north-realm")).rejects.toThrow(
+    await expect(service.delete("campaign-north-realm")).rejects.toThrow(
       /children attached/,
     );
     await service.delete("chapter-one");
-    await service.delete("north-realm");
+    await service.delete("campaign-north-realm");
   });
 
   it("enforces a single parent and lists children at the parent", async () => {
@@ -126,10 +148,10 @@ describe("EntitiesService", () => {
     await service.relationships.attachReference(
       "chapter-one",
       "campaign",
-      "north-realm",
+      "campaign-north-realm",
     );
     const children = await service.relationships.listChildren(
-      "north-realm",
+      "campaign-north-realm",
       "campaign",
     );
     expect(children.map((c) => c.slug)).toEqual(["chapter-one"]);
@@ -148,10 +170,10 @@ describe("EntitiesService", () => {
       ["chapter-mid", 1],
     ] as const) {
       await service.update(slug, { fields: { order } });
-      await service.relationships.attachReference(slug, "campaign", "north-realm");
+      await service.relationships.attachReference(slug, "campaign", "campaign-north-realm");
     }
-    await service.relationships.attachReference("chapter-none", "campaign", "north-realm");
-    const children = await service.relationships.listChildren("north-realm", "campaign");
+    await service.relationships.attachReference("chapter-none", "campaign", "campaign-north-realm");
+    const children = await service.relationships.listChildren("campaign-north-realm", "campaign");
     expect(children.map((c) => c.slug)).toEqual([
       "chapter-first",
       "chapter-mid",
@@ -178,14 +200,14 @@ describe("EntitiesService", () => {
       fields: { dm_summary: "Prose of C." },
     });
     for (const slug of ["chapter-one", "chapter-b", "chapter-c"]) {
-      await service.relationships.attachReference(slug, "campaign", "north-realm");
+      await service.relationships.attachReference(slug, "campaign", "campaign-north-realm");
     }
     // All without order: title order is B, C, Chapter One.
-    const before = await service.relationships.listChildren("north-realm", "campaign");
+    const before = await service.relationships.listChildren("campaign-north-realm", "campaign");
     expect(before.map((c) => c.slug)).toEqual(["chapter-b", "chapter-c", "chapter-one"]);
 
     await service.relationships.moveChild("chapter-c", "up");
-    const afterUp = await service.relationships.listChildren("north-realm", "campaign");
+    const afterUp = await service.relationships.listChildren("campaign-north-realm", "campaign");
     expect(afterUp.map((c) => c.slug)).toEqual(["chapter-c", "chapter-b", "chapter-one"]);
     // The move writes only the order key: the sibling prose survives the
     // renumbering.
@@ -193,13 +215,13 @@ describe("EntitiesService", () => {
     expect(movedSibling.fields.dm_summary).toBe("Prose of B.");
     expect(movedSibling.fields.order).toBe(1);
     await service.relationships.moveChild("chapter-c", "down");
-    const afterDown = await service.relationships.listChildren("north-realm", "campaign");
+    const afterDown = await service.relationships.listChildren("campaign-north-realm", "campaign");
     expect(afterDown.map((c) => c.slug)).toEqual(["chapter-b", "chapter-c", "chapter-one"]);
     // A uuid-addressed move resolves the same sibling list: the order
     // writes stay scoped to the child's canonical slug.
     const { id } = await service.getBySlug("chapter-c");
     await service.relationships.moveChild(id, "up");
-    const afterUuidMove = await service.relationships.listChildren("north-realm", "campaign");
+    const afterUuidMove = await service.relationships.listChildren("campaign-north-realm", "campaign");
     expect(afterUuidMove.map((c) => c.slug)).toEqual(["chapter-c", "chapter-b", "chapter-one"]);
   });
 
@@ -210,12 +232,12 @@ describe("EntitiesService", () => {
     await service.relationships.attachReference(
       "chapter-one",
       "campaign",
-      "north-realm",
+      "campaign-north-realm",
     );
     await service.relationships.attachReference("scene-one", "chapter", "chapter-one");
-    const campaignRow = await service.getBySlug("north-realm");
-    const owned = { id: campaignRow.id, slug: "north-realm", title: "The North Realm" };
-    expect(await service.campaignOf(await service.getBySlug("north-realm"))).toEqual(owned);
+    const campaignRow = await service.getBySlug("campaign-north-realm");
+    const owned = { id: campaignRow.id, slug: "campaign-north-realm", title: "The North Realm" };
+    expect(await service.campaignOf(await service.getBySlug("campaign-north-realm"))).toEqual(owned);
     expect(await service.campaignOf(await service.getBySlug("chapter-one"))).toEqual(owned);
     expect(await service.campaignOf(await service.getBySlug("scene-one"))).toEqual(owned);
     // The uuid resolves like the slug — routes are uuid-addressed.
@@ -291,23 +313,23 @@ describe("EntitiesService", () => {
     await service.relationships.attachReference(
       "chapter-one",
       "campaign",
-      "north-realm",
+      "campaign-north-realm",
     );
     await service.relationships.attachReference("scene-one", "chapter", "chapter-one");
 
-    const before = await service.tracking("north-realm");
+    const before = await service.tracking("campaign-north-realm");
     expect(before.status).toBe("not_played");
 
     await service.update("scene-one", { fields: { play_status: "in_progress" } });
     const during = await service.tracking("chapter-one");
     expect(during.status).toBe("in_progress");
-    const campaignDuring = await service.tracking("north-realm");
+    const campaignDuring = await service.tracking("campaign-north-realm");
     expect(campaignDuring.status).toBe("in_progress");
 
     await service.update("scene-one", { fields: { play_status: "played" } });
     const after = await service.tracking("chapter-one");
     expect(after.status).toBe("played");
-    const campaignAfter = await service.tracking("north-realm");
+    const campaignAfter = await service.tracking("campaign-north-realm");
     expect(campaignAfter.status).toBe("played");
 
     // A played scene with an untouched sibling keeps the parent in
@@ -321,7 +343,7 @@ describe("EntitiesService", () => {
     await service.relationships.attachReference("scene-two", "chapter", "chapter-one");
     const restarted = await service.tracking("chapter-one");
     expect(restarted.status).toBe("in_progress");
-    expect((await service.tracking("north-realm")).status).toBe("in_progress");
+    expect((await service.tracking("campaign-north-realm")).status).toBe("in_progress");
 
     // The tree is fully recursive: scenes nest under their chapter,
     // and every node carries its title.
@@ -402,7 +424,7 @@ describe("EntitiesService edge cases", () => {
     });
     const results = await service.autocomplete("silver", "campaign");
     expect(results.every((r) => r.type === "campaign")).toBe(true);
-    expect(results.map((r) => r.slug)).toContain("typed-campaign");
+    expect(results.map((r) => r.slug)).toContain("campaign-typed-campaign");
   });
   it("rejects reading an unknown slug", async () => {
     await expect(service.getBySlug("does-not-exist")).rejects.toThrow(
@@ -433,7 +455,7 @@ describe("EntitiesService edge cases", () => {
       perimeter: "campaign",
       type: "campaign",
     });
-    expect(campaigns.map((row) => row.slug)).toEqual(["a-campaign"]);
+    expect(campaigns.map((row) => row.slug)).toEqual(["campaign-a-campaign"]);
   });
   it("validates fields against the template schema", async () => {
     const places = { slug: "validated-place", type: "places", perimeter: "world" as const, title: "Validated Place", fields: { population: "2M" } };
@@ -519,7 +541,7 @@ describe("EntitiesService edge cases", () => {
     await seedAsset(ASSET_A);
     await seedAsset(ASSET_B);
     const created = await service.create({
-      slug: "tracked-scene",
+      slug: "scene-tracked",
       type: "scene",
       perimeter: "campaign" as const,
       title: "Tracked Scene",
@@ -531,12 +553,12 @@ describe("EntitiesService edge cases", () => {
     // Both assets tracked, the one referenced twice only once.
     expect(await referencedAssets(created.id)).toEqual([ASSET_A, ASSET_B].sort());
     // Removing the illustration releases asset A; B stays.
-    await service.update("tracked-scene", {
+    await service.update("scene-tracked", {
       fields: { dm_summary: `![map](/api/assets/${ASSET_B})` },
     });
     expect(await referencedAssets(created.id)).toEqual([ASSET_B]);
     // An update carrying the fields back unchanged keeps the set.
-    await service.update("tracked-scene", {
+    await service.update("scene-tracked", {
       fields: { dm_summary: `![map](/api/assets/${ASSET_B})` },
     });
     expect(await referencedAssets(created.id)).toEqual([ASSET_B]);
@@ -556,24 +578,24 @@ describe("EntitiesService edge cases", () => {
     await expect(service.getBySlug("unknown-asset-place")).rejects.toThrow(/not found/);
     // On update: the stored record keeps its previous fields.
     await service.create({
-      slug: "existing-campaign",
+      slug: "campaign-existing",
       type: "campaign",
       perimeter: "campaign" as const,
       title: "Existing Campaign",
     });
     await expect(
-      service.update("existing-campaign", {
+      service.update("campaign-existing", {
         fields: { illustration: `/api/assets/${ASSET_A}` },
       }),
     ).rejects.toMatchObject({ response: { code: "asset_not_found" } });
-    const stored = await service.getBySlug("existing-campaign");
+    const stored = await service.getBySlug("campaign-existing");
     expect(stored.fields).toEqual({});
   });
 
   it("removes the references with the record, releasing a sole-referenced asset", async () => {
     await seedAsset(ASSET_A);
     const created = await service.create({
-      slug: "doomed-scene",
+      slug: "scene-doomed",
       type: "scene",
       perimeter: "campaign" as const,
       title: "Doomed Scene",
@@ -584,7 +606,7 @@ describe("EntitiesService edge cases", () => {
     await expect(
       testDb.delete(assets).where(eq(assets.id, ASSET_A)),
     ).rejects.toThrow();
-    await service.delete("doomed-scene");
+    await service.delete("scene-doomed");
     expect(await referencedAssets(created.id)).toEqual([]);
     // The cascade released the asset: the row is deletable now.
     await testDb.delete(assets).where(eq(assets.id, ASSET_A));

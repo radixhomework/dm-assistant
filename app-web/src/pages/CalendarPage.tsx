@@ -14,10 +14,10 @@ import { SlugTitleFields } from "../components/slug-fields.js";
 import { useSlugAutoFill } from "../slug.js";
 import { formString } from "../forms.js";
 import { useRequireAuth } from "./useRequireAuth.js";
-import type { CalendarDate, CalendarSettings, Recurrence } from "@dm/schemas";
+import type { CalendarSettings, EventDate, Recurrence } from "@dm/schemas";
 import type { Entity } from "../types.js";
 
-type EventFields = { start?: CalendarDate; end?: CalendarDate; recurrence?: Recurrence };
+type EventFields = { start?: EventDate; end?: EventDate; recurrence?: Recurrence };
 
 /** Navigation skips the missing year 0 (previous of 1 is −1). */
 function stepYear(year: number, direction: 1 | -1): number {

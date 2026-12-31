@@ -7,14 +7,14 @@ import {
   SheetChips,
 } from "./sheet-parts.js";
 import type { Entity } from "../types.js";
-import type { CalendarDate, Recurrence } from "@dm/schemas";
+import type { EventDate, Recurrence } from "@dm/schemas";
 
 /** The date chip text: a period renders both bounds, a punctual event
  * renders the start only, no start means no chip. */
 function dateChipOf(
-  start: CalendarDate | undefined,
-  end: CalendarDate | undefined,
-  dateText: (date: CalendarDate) => string,
+  start: EventDate | undefined,
+  end: EventDate | undefined,
+  dateText: (date: EventDate) => string,
 ): string | undefined {
   if (start === undefined) return undefined;
   if (end === undefined) return dateText(start);
@@ -33,21 +33,27 @@ export function EventSheet(props: { readonly record: Entity }) {
   const { definition } = useCalendarDefinition();
   const fields = (props.record.fields ?? {}) as {
     illustration?: string;
-    start?: CalendarDate;
-    end?: CalendarDate;
+    start?: EventDate;
+    end?: EventDate;
     recurrence?: Recurrence;
     public_description?: string;
     private_description?: string;
   };
   const references = props.record.references ?? {};
 
-  function dateText(date: CalendarDate): string {
+  function dateText(date: EventDate): string {
     const monthName =
       definition && date.month !== undefined
         ? definition.months[date.month - 1]?.name
         : undefined;
-    const params: Record<string, string | number> = { year: date.year };
     const monthValue = monthName ?? date.month;
+    // A date without a year renders at its own granularity too — never
+    // a year it does not carry (a recurring event read in every year).
+    if (date.year === undefined) {
+      if (date.day !== undefined) return t("calendar.formatDayNoYear", { month: monthValue, day: date.day });
+      return t("calendar.formatMonthNoYear", { month: monthValue });
+    }
+    const params: Record<string, string | number> = { year: date.year };
     if (date.day !== undefined) params.day = date.day;
     // Partial dates render at their own granularity — year-only dates
     // keep the month parameter absent — and the era prefixes the whole.

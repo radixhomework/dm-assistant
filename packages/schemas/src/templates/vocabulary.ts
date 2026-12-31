@@ -36,6 +36,27 @@ export const calendarDateSchema = z
   });
 export type CalendarDate = z.infer<typeof calendarDateSchema>;
 
+/**
+ * A date without a year (world-calendar spec, Events template): a month
+ * with an optional day, nothing else — the date of an event that recurs
+ * every year (a season, an annual festival) and therefore belongs to no
+ * year of its own. The year overview reads it in every queried year.
+ */
+export const yearlessDateSchema = z
+  .object({
+    month: z.number().int().positive(),
+    day: z.number().int().positive().optional(),
+  })
+  .strict();
+/** `year?: undefined` lets a `date.year === undefined` test split the
+ * EventDate union (a year-less date never carries a year). */
+export type YearlessDate = z.infer<typeof yearlessDateSchema> & { year?: undefined };
+
+/** The date of an Event's start or end: a calendar date, or one without
+ * a year when the event recurs. */
+export const eventDateSchema = z.union([calendarDateSchema, yearlessDateSchema]);
+export type EventDate = CalendarDate | YearlessDate;
+
 export const recurrenceSchema = z.object({
   unit: z.enum(["week", "month", "year"]),
   interval: z.number().int().positive(),

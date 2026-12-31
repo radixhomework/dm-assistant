@@ -171,14 +171,9 @@ describe("CampaignViewPage child creation", () => {
     });
     const form = document.querySelector("form");
     if (!form) throw new Error("form missing");
-    for (const [name, value] of [
-      ["title", "Child"],
-      ["slug", "child"],
-    ] as Array<[string, string]>) {
-      const field = form.querySelector(`input[name="${name}"]`);
-      if (!field) throw new Error(`${name} missing`);
-      (field as HTMLInputElement).value = value;
-    }
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Child" } });
+    // Read before the submit: the popup closes once the record is created.
+    const slugField = (screen.getByLabelText("Slug") as HTMLInputElement).value;
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     let calls: Array<[string, RequestInit]> = [];
     await vi.waitFor(() => {
@@ -190,6 +185,7 @@ describe("CampaignViewPage child creation", () => {
     const created = calls.find(([path, init]) => path === "/api/records" && init?.method === "POST");
     const attached = calls.find(([path, init]) => path === "/api/records/uuid-new-child/parent" && init?.method === "POST");
     return {
+      slugField,
       created: JSON.parse(created![1]!.body as string) as Record<string, unknown>,
       attached: JSON.parse(attached![1]!.body as string) as Record<string, unknown>,
     };
@@ -202,9 +198,12 @@ describe("CampaignViewPage child creation", () => {
       expect(screen.getByText("New scene")).toBeDefined(),
     );
     screen.getByText("New scene").click();
-    const { created, attached } = await submitChildForm(fetchMock);
+    const { slugField, created, attached } = await submitChildForm(fetchMock);
+    // The slug field is visible in the popup, pre-filled with the prefix
+    // of the type being created (issue #29).
+    expect(slugField).toBe("scene-child");
     expect(created).toEqual(
-      expect.objectContaining({ type: "scene", perimeter: "campaign" }),
+      expect.objectContaining({ type: "scene", perimeter: "campaign", slug: "scene-child" }),
     );
     expect(attached).toEqual({ parentSlug: "uuid-chapter-one", kind: "chapter" });
   });
@@ -216,13 +215,37 @@ describe("CampaignViewPage child creation", () => {
       expect(screen.getByRole("button", { name: "New chapter" })).toBeDefined(),
     );
     screen.getByRole("button", { name: "New chapter" }).click();
-    const { created, attached } = await submitChildForm(fetchMock);
+    const { slugField, created, attached } = await submitChildForm(fetchMock);
+    expect(slugField).toBe("chapter-child");
     expect(created).toEqual(
-      expect.objectContaining({ type: "chapter", perimeter: "campaign" }),
+      expect.objectContaining({ type: "chapter", perimeter: "campaign", slug: "chapter-child" }),
     );
     // The kind is the child's reference field, never its type: a wrong
     // kind left orphaned chapters behind (slug taken on the retry).
     expect(attached).toEqual({ parentSlug: "uuid-north-realm", kind: "campaign" });
+  });
+
+  it("lets the DM edit the slug before the chapter exists", async () => {
+    const fetchMock = stubCampaignFetch();
+    renderWithProviders(<CampaignViewPage />, "/campaigns/north-realm");
+    await vi.waitFor(() =>
+      expect(screen.getByRole("button", { name: "New chapter" })).toBeDefined(),
+    );
+    screen.getByRole("button", { name: "New chapter" }).click();
+    await vi.waitFor(() => {
+      expect(document.querySelector("form")).not.toBeNull();
+    });
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Child" } });
+    fireEvent.change(screen.getByLabelText("Slug"), { target: { value: "chapter-my-own-slug" } });
+    document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => {
+      const calls = fetchMock.mock.calls as Array<[string, RequestInit]>;
+      expect(calls.find(([path]) => path === "/api/records/uuid-new-child/parent")).toBeDefined();
+    });
+    const created = (fetchMock.mock.calls as Array<[string, RequestInit]>).find(
+      ([path, init]) => path === "/api/records" && init?.method === "POST",
+    );
+    expect(JSON.parse(created![1]!.body as string)).toMatchObject({ slug: "chapter-my-own-slug" });
   });
 });
 
@@ -246,6 +269,20 @@ describe("CampaignViewPage edit navigation", () => {
         search: { edit: true },
       }),
     );
+  });
+
+  it("the edit form spans the content block, as the reading view does", async () => {
+    useSearch.mockReturnValue({ edit: true });
+    try {
+      renderWithProviders(<CampaignViewPage />);
+      const title = await screen.findByRole("textbox", { name: "Title" });
+      const form = title.closest("form")!;
+      // No width cap of its own (issue #30): the form takes the width of
+      // the page's content block.
+      expect([...form.classList].filter((name) => name.startsWith("max-w"))).toEqual([]);
+    } finally {
+      useSearch.mockReturnValue({});
+    }
   });
 
   it("blocks duplicate saves and keeps the draft editable after a failed PATCH", async () => {

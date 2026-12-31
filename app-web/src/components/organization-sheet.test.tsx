@@ -46,7 +46,7 @@ describe("OrganizationSheet", () => {
 
   it("renders the descriptions as headed frameless sections", () => {
     renderWithProviders(<OrganizationSheet record={organization} />);
-    expect(screen.getByText("Public description")).toBeDefined();
+    expect(screen.getByText("Description")).toBeDefined();
     expect(screen.getByText("Groupement secret œuvrant dans l'ombre.")).toBeDefined();
   });
 

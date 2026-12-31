@@ -1,6 +1,6 @@
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   BookOpen,
@@ -23,6 +23,7 @@ import { buildExtensions } from "./extensions.js";
 import { DatePickerPanel } from "./date-picker.js";
 import { ReferencePanel } from "./reference-panel.js";
 import { useCalendarDefinition } from "../calendar/use-calendar.js";
+import type { CalendarSettings } from "@dm/schemas";
 
 const toolButton =
   "rounded-md border border-border px-2 py-0.5 text-sm text-ink transition-colors duration-200 hover:bg-surface";
@@ -160,8 +161,12 @@ export function ProseEditor({
   // The Reference channel: lookup-only panel over the deep-link
   // catalogue — activating an entry never inserts into the content.
   const [referencePanel, setReferencePanel] = useState(false);
+  // The calendar definition as the date shortcut reads it: a getter, so
+  // a definition arriving after the editor mounts is seen all the same.
+  const calendarRef = useRef<CalendarSettings | null>(null);
+  calendarRef.current = definition;
   const editor = useEditor({
-    extensions: buildExtensions(),
+    extensions: buildExtensions({ calendar: () => calendarRef.current }),
     content: markdown,
     contentType: "markdown",
     editable: !readonly,

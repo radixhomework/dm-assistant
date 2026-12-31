@@ -42,6 +42,22 @@ describe("EventSheet", () => {
     expect(periodChip?.textContent).toBe("Period 1 5, 3812 → 1 8, 3812");
   });
 
+  it("renders a period without a year at its own granularity, never inventing a year", () => {
+    const season: Entity = {
+      ...event,
+      fields: {
+        start: { month: 1, day: 29 },
+        end: { month: 2, day: 2 },
+        recurrence: { unit: "year", interval: 1 },
+      },
+    };
+    renderWithProviders(<EventSheet record={season} />);
+    const periodChip = screen
+      .getByText("Period")
+      .closest('span[class*="rounded-md"]');
+    expect(periodChip?.textContent).toBe("Period 1 29 → 2 2");
+  });
+
   it("renders the recurrence chip in the world unit", () => {
     renderWithProviders(<EventSheet record={event} />);
     const recurrenceChip = screen
@@ -58,7 +74,7 @@ describe("EventSheet", () => {
 
   it("renders the associative references below the prose sections", () => {
     renderWithProviders(<EventSheet record={event} />);
-    const proseHeading = screen.getByText("Public description");
+    const proseHeading = screen.getByText("Description");
     const characters = screen.getByText("Characters");
     expect(
       proseHeading.compareDocumentPosition(characters) &

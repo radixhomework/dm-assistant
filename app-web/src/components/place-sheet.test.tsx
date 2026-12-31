@@ -48,7 +48,7 @@ describe("PlaceSheet", () => {
     {
       name: "renders the descriptions as headed frameless sections",
       assert: () => {
-        expect(screen.getByText("Public description")).toBeDefined();
+        expect(screen.getByText("Description")).toBeDefined();
         expect(screen.getByText("A coastal city.")).toBeDefined();
       },
     },

@@ -19,7 +19,9 @@ import { fold } from "../components/ref-grouping.js";
  * invented content) — but only once the catalogue has answered. While
  * it loads, or if it fails, the token reads as its bare name: an
  * unanswered question is not a dead reference. The editable editor
- * shows the `$name` chip.
+ * shows the name alone — no `$` (issue #33): the trigger is a way to
+ * type the token, not part of its name, and the chip's style tells the
+ * token apart from the prose, as a record mention's style does.
  */
 export function ReferenceTokenView(props: Readonly<NodeViewProps>) {
   const name = String(props.node.attrs.id ?? "");
@@ -35,7 +37,7 @@ export function ReferenceTokenView(props: Readonly<NodeViewProps>) {
   if (props.editor.isEditable) {
     return (
       <NodeViewWrapper as="span" data-type="reference" data-name={name} className="reference-token">
-        ${name}
+        {name}
       </NodeViewWrapper>
     );
   }

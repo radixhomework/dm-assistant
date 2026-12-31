@@ -60,7 +60,7 @@ export const RefList = forwardRef<RefListHandle, { readonly items: RefCandidate[
             className={index === selectedIndex ? "mention-list-item selected" : "mention-list-item"}
             onClick={() => props.command(item)}
           >
-            <span className="font-display">${item.name}</span>
+            <span className="font-display">{item.name}</span>
             <span className="text-muted text-sm">{item.sourceName} · {item.kind}</span>
           </button>
         ))}

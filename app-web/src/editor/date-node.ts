@@ -1,7 +1,58 @@
 import { InputRule, Node, mergeAttributes } from "@tiptap/core";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import type { MarkdownToken } from "@tiptap/core";
+import type { CalendarSettings } from "@dm/schemas";
 import { DateView } from "./date-view.js";
+
+/** The date a keyboard shortcut stands for. */
+export type DateShortcut = { year: number; month: number | null; day: number | null };
+
+/**
+ * The date a `/…` shortcut stands for, by the shape of its parts (DM
+ * issue #37), or null when it stands for none:
+ * - three parts: year, month, day;
+ * - two parts with a leading minus sign: year and month (a negative year
+ *   cannot be a month);
+ * - two parts without one: month and day, in the calendar's current year
+ *   — the same default the date picker gives its year field; without a
+ *   known current year the form stands for no date;
+ * - one part: a year.
+ *
+ * The month is bounded by the calendar definition's month count and the
+ * day by its month's length (12 and 31 without a definition); year 0
+ * never exists, and the Markdown tokenizer supports up to six year digits.
+ */
+export function parseDateShortcut(
+  parts: { first: string; second?: string; third?: string },
+  calendar: CalendarSettings | null,
+): DateShortcut | null {
+  const first = parts.first;
+  const second = parts.second;
+  const third = parts.third;
+  const monthCount = calendar?.months.length ?? 12;
+  const monthLength = (month: number) => calendar?.months[month - 1]?.days ?? 31;
+
+  let date: DateShortcut;
+  if (third !== undefined) {
+    date = { year: Number(first), month: Number(second), day: Number(third) };
+  } else if (first.startsWith("-")) {
+    date = { year: Number(first), month: second === undefined ? null : Number(second), day: null };
+  } else if (second !== undefined) {
+    const currentYear = calendar?.currentYear;
+    if (currentYear === undefined) return null;
+    date = { year: currentYear, month: Number(first), day: Number(second) };
+  } else {
+    date = { year: Number(first), month: null, day: null };
+  }
+
+  if (date.year === 0 || Math.abs(date.year) > 999_999) return null;
+  if (date.month !== null && (date.month < 1 || date.month > monthCount)) return null;
+  if (date.day !== null) {
+    const limit = date.month === null ? 31 : monthLength(date.month);
+    if (date.day < 1 || date.day > limit) return null;
+  }
+  return date;
+}
 
 /**
  * Inline calendar date node (records-editor decision 7): an atom storing
@@ -50,35 +101,38 @@ export const CalendarDateNode = Node.create({
     return ReactNodeViewRenderer(DateView);
   },
 
-  // Keyboard shortcut: typing `/year[-month[-day]]` followed by a space
-  // inserts the date node — partial dates are allowed (year only, or
-  // year and month), mirroring the canonical `[[date:Y-M-D]]` form. The
-  // trailing space terminates the pattern so it never fires mid-typing
-  // and is kept after the node. A digit right before the slash (as in
-  // the fractions "1/2" or "10/12") blocks the rule; invalid values
-  // (month > 12, day > 31, year 0) stay as plain text. The handler
-  // mutates state.tr — the machinery dispatches it once the typed text
-  // is part of the transaction (dispatching through commands would race
-  // the not-yet-applied typed text).
+  addOptions() {
+    return {
+      /** The world calendar definition, read when the rule fires (it may
+       * arrive after the editor mounts); null without one. */
+      calendar: null as (() => CalendarSettings | null) | null,
+    };
+  },
+
+  // Keyboard shortcut: typing a date as `/…` followed by a space inserts
+  // the date node, by the shape of what was typed (parseDateShortcut):
+  // `/year-month-day`, `/year-month` (a negative year), `/year`, and
+  // `/month-day` in the calendar's current year. The trailing space
+  // terminates the pattern so it never fires mid-typing and is kept after
+  // the node. A digit right before the slash (as in the fractions "1/2"
+  // or "10/12") blocks the rule; an invalid date stays plain text. The
+  // handler mutates state.tr — the machinery dispatches it once the typed
+  // text is part of the transaction (dispatching through commands would
+  // race the not-yet-applied typed text).
   addInputRules() {
     return [
       new InputRule({
         find: /(?<!\d)\/(-?\d{1,6})(?:-(\d{1,2}))?(?:-(\d{1,2}))?\s$/,
         handler: ({ state, range, match }) => {
-          const year = Number(match[1]);
-          const month = match[2] !== undefined ? Number(match[2]) : null;
-          const day = match[3] !== undefined ? Number(match[3]) : null;
-          const monthOk = month === null || (month >= 1 && month <= 12);
-          const dayOk = day === null || (day >= 1 && day <= 31);
-          if (year === 0 || !monthOk || !dayOk) {
+          const date = parseDateShortcut(
+            { first: match[1], second: match[2], third: match[3] },
+            this.options.calendar?.() ?? null,
+          );
+          if (date === null) {
             return;
           }
           const { tr } = state;
-          const node = state.schema.nodes.calendarDate.create({
-            year,
-            month,
-            day,
-          });
+          const node = state.schema.nodes.calendarDate.create(date);
           const space = state.schema.text(" ");
           tr.replaceWith(range.from, range.to, [node, space]);
         },

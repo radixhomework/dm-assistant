@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { withSlugPrefix } from "@dm/schemas";
 
 /**
  * Deterministic slug from a title: Unicode diacritics folded to ASCII,
@@ -20,11 +21,19 @@ export function slugify(title: string): string {
  * Create-form slug pairing: the slug pre-fills from the title as it is
  * typed; a manual slug edit pauses auto-fill, and editing the slug back to
  * the title-derived form (or a title change while unedited) resumes it.
+ *
+ * `type` is the record type being created: a campaign, a chapter or a
+ * scene derives a slug carrying its type prefix (the server guarantees
+ * the same rule), every other type the bare form.
  */
-export function useSlugAutoFill() {
+export function useSlugAutoFill(type?: string) {
   const [title, setTitle] = useState("");
   const [slug, setSlug] = useState("");
   const [slugEdited, setSlugEdited] = useState(false);
+
+  // Read at call time, never stored: a form that switches the type it
+  // creates (chapter, then scene) derives from the type of the moment.
+  const derive = (value: string) => withSlugPrefix(type ?? "", slugify(value));
 
   return {
     title,
@@ -36,10 +45,10 @@ export function useSlugAutoFill() {
     },
     onTitleChange: (value: string) => {
       setTitle(value);
-      if (!slugEdited) setSlug(slugify(value));
+      if (!slugEdited) setSlug(derive(value));
     },
     onSlugChange: (value: string) => {
-      setSlugEdited(value !== slugify(title));
+      setSlugEdited(value !== derive(title));
       setSlug(value);
     },
   };

@@ -537,7 +537,7 @@
     "classes": "Classes",
     "languages": "Langues",
     "statistics": "Bloc de statistiques",
-    "public_description": "Description publique",
+    "public_description": "Description",
     "private_description": "Description privée",
     "characters": "Personnages",
     "beliefs": "Croyances",
@@ -793,6 +793,8 @@
     "formatDay": "{{day}} {{month}} {{year}}",
     "formatMonth": "{{month}} {{year}}",
     "formatYear": "{{year}}",
+    "formatDayNoYear": "{{day}} {{month}}",
+    "formatMonthNoYear": "{{month}}",
     "loadError": "Échec du chargement du calendrier ou des événements."
   },
   "search": {

@@ -38,14 +38,18 @@ export function DatePickerPanel(props: {
   const [month, setMonth] = useState<number | null>(null);
   const [day, setDay] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The current year is a default, not a floor: once the DM has typed in
+  // the year field, the field is theirs — emptied, it stays empty (DM
+  // issue #38) and Insert refuses it like any empty year.
+  const [yearTouched, setYearTouched] = useState(false);
 
   // The definition may arrive after the panel opens: adopt its current
   // year as the default while the field is still untouched.
   useEffect(() => {
-    if (props.definition && yearDraft === "") {
+    if (props.definition && !yearTouched) {
       setYearDraft(String(props.definition.currentYear));
     }
-  }, [props.definition, yearDraft]);
+  }, [props.definition, yearTouched]);
 
   // The length of the selected month; without a selection, the longest
   // month keeps the day list meaningful. Generic 31 without a definition.
@@ -87,7 +91,10 @@ export function DatePickerPanel(props: {
             type="number"
             aria-label={t("editor.dateYear")}
             value={yearDraft}
-            onChange={(event) => setYearDraft(event.target.value)}
+            onChange={(event) => {
+              setYearTouched(true);
+              setYearDraft(event.target.value);
+            }}
             className={`${inputClass} w-24`}
           />
         </Field>

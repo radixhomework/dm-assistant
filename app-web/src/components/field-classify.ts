@@ -40,6 +40,13 @@ function enumValues(schema: unknown): string[] | null {
   return Object.keys(def.entries);
 }
 
+/** The members of a union schema, or null for any other shape. */
+function unionOptions(schema: unknown): unknown[] | null {
+  const inner = unwrap(schema);
+  const def = (inner as { def?: { type?: string; options?: unknown[] } }).def;
+  return def?.type === "union" && Array.isArray(def.options) ? def.options : null;
+}
+
 /**
  * Classifies an object-shaped field by its keys (the structured
  * vocabularies): money, calendar date, recurrence, statistics.
@@ -63,6 +70,16 @@ function objectFieldKind(keys: string[]): FieldKind | null {
 export function classifyField(key: string, schema: unknown): FieldKind {
   const keys = objectKeys(schema);
   if (keys) return objectFieldKind(keys) ?? "text";
+  // A union of shapes renders as its first structured member: an Event
+  // date is a calendar date, or the same without its year.
+  const options = unionOptions(schema);
+  if (options) {
+    for (const option of options) {
+      const optionKeys = objectKeys(option);
+      const kind = optionKeys ? objectFieldKind(optionKeys) : null;
+      if (kind) return kind;
+    }
+  }
   if (enumValues(schema)) return "enum";
   const inner = unwrap(schema);
   const def = (inner as { def?: { type?: string } }).def;

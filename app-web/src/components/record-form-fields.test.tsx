@@ -106,6 +106,25 @@ describe("RecordFormFields", () => {
     });
     expect(lastFields(onChange).start).toMatchObject({ day: 12 });
   });
+
+  it("keeps a start without its year as a month and a day (a recurring event)", () => {
+    // The Events start is a calendar date or the same without its year
+    // (DM issue #39): the date control renders both, and emptying the
+    // year leaves the month and the day — no year is invented.
+    const onChange = vi.fn();
+    renderWithProviders(
+      <RecordFormFields
+        schema={templateSchemaOf("events")!}
+        fields={{ start: { year: 842, month: 3, day: 12 }, recurrence: { unit: "year", interval: 1 } }}
+        onChange={onChange}
+      />,
+    );
+    expect((document.querySelector('input[placeholder="Year"]') as HTMLInputElement).value).toBe("842");
+    fireEvent.input(document.querySelector('input[placeholder="Year"]')!, {
+      target: { value: "" },
+    });
+    expect(lastFields(onChange).start).toEqual({ month: 3, day: 12 });
+  });
 });
 
 describe("RecordFormFields — clearing optional fields", () => {

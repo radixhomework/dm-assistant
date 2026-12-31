@@ -72,15 +72,27 @@ export const MentionList = forwardRef<MentionListHandle, { readonly items: Menti
   },
 );
 
+/** The single apostrophes an elided trigger may follow (issue #32): the
+ * ASCII quote, the typographic right and left single quotes, the modifier
+ * letter apostrophe and the acute accent — the forms a keyboard or an
+ * autocorrect produces for `l’@garde`, `d'@aquilon`. */
+const APOSTROPHES = ["'", "\u2019", "\u2018", "\u02BC", "\u00B4"];
+
 /**
  * Suggestion config for the mention node (PRE-SPEC.md §6): items come
  * from the trigram autocomplete endpoint (GET /api/records?q=&type=),
  * the popup is a ReactRenderer-mounted MentionList positioned under the
  * caret, and the command inserts the mention node carrying the record's
  * slug. Keyboard: arrows navigate, Enter inserts, Escape dismisses.
+ *
+ * The trigger opens at a word start: after a space or one of the single
+ * apostrophes (a French elision). The mention tokenizer accepts any
+ * non-slug character there, so the popup follows it; any other character
+ * before the `@` keeps it text.
  */
 export const mentionSuggestion: Omit<SuggestionOptions<MentionCandidate>, "editor"> = {
   char: "@",
+  allowedPrefixes: [" ", ...APOSTROPHES],
   debounce: 200,
   items: async ({ query }) => {
     return api<MentionCandidate[]>(`/api/records?q=${encodeURIComponent(query)}`);
