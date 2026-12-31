@@ -44,7 +44,7 @@ describe("DatePickerPanel", () => {
     renderWithPicker(onInsert, undefined, null);
     const year = screen.getByLabelText("Year");
     fireEvent.click(screen.getByText("Insert"));
-    expect(screen.getByText("The year is required.")).toBeDefined();
+    expect(screen.getByText("Type a year or pick a month.")).toBeDefined();
     fireEvent.change(year, { target: { value: "0" } });
     fireEvent.click(screen.getByText("Insert"));
     expect(screen.getByText("Year 0 does not exist.")).toBeDefined();
@@ -63,11 +63,30 @@ describe("DatePickerPanel", () => {
     // The current year was a default: emptied, the field stays empty.
     expect(year.value).toBe("");
     fireEvent.click(screen.getByText("Insert"));
-    expect(screen.getByText("The year is required.")).toBeDefined();
+    expect(screen.getByText("Type a year or pick a month.")).toBeDefined();
     expect(onInsert).not.toHaveBeenCalled();
     fireEvent.change(year, { target: { value: "-120" } });
     fireEvent.click(screen.getByText("Insert"));
     expect(onInsert).toHaveBeenCalledWith({ year: -120 });
+  });
+
+  it("inserts a year-less date on an empty year and a month (issue #45)", () => {
+    const onInsert = vi.fn();
+    renderWithPicker(onInsert);
+    fireEvent.change(screen.getByLabelText("Year"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Month"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Day"), { target: { value: "27" } });
+    fireEvent.click(screen.getByText("Insert"));
+    expect(onInsert).toHaveBeenCalledWith({ month: 2, day: 27 });
+  });
+
+  it("inserts a year-less month alone on an empty year (issue #45)", () => {
+    const onInsert = vi.fn();
+    renderWithPicker(onInsert);
+    fireEvent.change(screen.getByLabelText("Year"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Month"), { target: { value: "1" } });
+    fireEvent.click(screen.getByText("Insert"));
+    expect(onInsert).toHaveBeenCalledWith({ month: 1 });
   });
 
   it("falls back to generic months without a definition and closes", () => {

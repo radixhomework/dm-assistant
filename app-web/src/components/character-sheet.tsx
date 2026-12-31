@@ -4,6 +4,7 @@ import { abilityModifier } from "@dm/schemas";
 import { ActionsBlock } from "./actions-block.js";
 import { ProseSections, ReferenceGroups } from "./sheet-parts.js";
 import { useDistanceUnit } from "../stats/use-distance-unit.js";
+import { skillKey } from "../stats/srd-skills.js";
 import type { Entity } from "../types.js";
 import type { Statistics } from "@dm/schemas";
 
@@ -20,6 +21,12 @@ import type { Statistics } from "@dm/schemas";
 export function StatisticsBlock(props: { readonly statistics: Statistics }) {
   const { t } = useTranslation();
   const stats = props.statistics;
+  // A skill shows its catalog label; a name outside the SRD list shows
+  // as stored.
+  const skillLabel = (name: string): string => {
+    const key = skillKey(name);
+    return key === null ? name : t(`enums.skills.${key}`, { defaultValue: name });
+  };
   // An absent proficiency bonus is a gap the sheet never fills: mastery
   // then renders as unknown instead of silently adding zero.
   const prof = typeof stats.proficiencyBonus === "number" ? stats.proficiencyBonus : null;
@@ -194,7 +201,7 @@ export function StatisticsBlock(props: { readonly statistics: Statistics }) {
                 const total =
                   skill.modifier ??
                   (base !== null && prof !== null ? base + prof : "?");
-                return `${skill.name} ${signed(total)}`;
+                return `${skillLabel(skill.name)} ${signed(total)}`;
               })
               .join(", ")}
           </p>

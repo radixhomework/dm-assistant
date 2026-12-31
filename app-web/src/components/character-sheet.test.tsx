@@ -5,6 +5,7 @@ import { RecordSheet } from "./record-sheet.js";
 import { renderWithProviders } from "../testing/render.js";
 import { emptyReview } from "../testing/review-fixtures.js";
 import type { Entity } from "../types.js";
+import i18n from "../i18n/index.js";
 
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
@@ -123,6 +124,25 @@ describe("CharacterSheet", () => {
   ])("$name", ({ record, expected }) => {
     renderWithProviders(<CharacterSheet record={record} />);
     expect(screen.getByText(expected)).toBeDefined();
+  });
+
+  it("shows a skill through the catalogs in the UI language (DM issue #43)", async () => {
+    // A lone mastered skill, so the line reads exactly.
+    const rogue: Entity = {
+      ...character,
+      fields: {
+        ...character.fields,
+        statistics: { ...(character.fields.statistics as Record<string, unknown>), skills: [{ name: "Stealth", ability: "dexterity" }] } as never,
+      },
+    };
+    await i18n.changeLanguage("fr");
+    const { unmount } = renderWithProviders(<CharacterSheet record={rogue} />);
+    // Dexterity 14 (+2) + proficiency 3: the label reads in French.
+    expect(screen.getByText("Discrétion +5")).toBeDefined();
+    unmount();
+    await i18n.changeLanguage("en");
+    renderWithProviders(<CharacterSheet record={rogue} />);
+    expect(screen.getByText("Stealth +5")).toBeDefined();
   });
 
   it("renders the typed references as links", () => {

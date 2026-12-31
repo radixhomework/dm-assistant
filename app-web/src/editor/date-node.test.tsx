@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Editor } from "@tiptap/core";
 import { buildExtensions } from "./extensions.js";
 import { parseDateShortcut } from "./date-node.js";
+import { roundTrip } from "./round-trip/round-trip.js";
 import type { CalendarSettings } from "@dm/schemas";
 
 /** The shape of an editor JSON node we assert on. */
@@ -76,47 +77,36 @@ describe("the /date input rule", () => {
   });
 });
 
-describe("the /date shortcut by the shape of its parts (DM issue #37)", () => {
-  it("reads two positive parts as month and day in the current year", () => {
+describe("the /date shortcut by the shape of its parts (DM issues #37, #45)", () => {
+  it("reads two positive parts as a year-less month and day", () => {
     const editor = editorWith("/3-12", calendar);
     typeTrailingSpace(editor);
     const [node] = childrenOf(editor);
     expect(node?.type).toBe("calendarDate");
-    expect(node?.attrs).toMatchObject({ year: 842, month: 3, day: 12 });
+    // No year is inherited from the calendar's current year (842).
+    expect(node?.attrs).toMatchObject({ year: null, month: 3, day: 12 });
     editor.destroy();
     // Not a year and a month: 12 is the month, 5 the day.
     const second = editorWith("/12-05", calendar);
     typeTrailingSpace(second);
-    expect(childrenOf(second)[0]?.attrs).toMatchObject({ year: 842, month: 12, day: 5 });
+    expect(childrenOf(second)[0]?.attrs).toMatchObject({ year: null, month: 12, day: 5 });
     second.destroy();
   });
 
-  it("keeps the two-part form as text without a known current year", () => {
+  it("reads the two-part form without a calendar definition", () => {
     const editor = editorWith("/3-12");
     typeTrailingSpace(editor);
-    expect(childrenOf(editor)[0]?.type).toBe("text");
+    expect(childrenOf(editor)[0]).toMatchObject({
+      type: "calendarDate",
+      attrs: { year: null, month: 3, day: 12 },
+    });
     editor.destroy();
-    expect(parseDateShortcut({ first: "3", second: "12" }, null)).toBeNull();
-    expect(
-      parseDateShortcut({ first: "3", second: "12" }, { ...calendar, currentYear: undefined as never }),
-    ).toBeNull();
+    expect(parseDateShortcut({ first: "3", second: "12" }, null)).toEqual({
+      year: null,
+      month: 3,
+      day: 12,
+    });
   });
-
-  it.each([999_999, -999_999, 1_000_000, -1_000_000])(
-    "only inserts an inherited year %i if Markdown can represent it",
-    (currentYear) => {
-      const editor = editorWith("/3-12", { ...calendar, currentYear });
-      typeTrailingSpace(editor);
-      const [node] = childrenOf(editor);
-      if (Math.abs(currentYear) === 999_999) {
-        expect(node?.type).toBe("calendarDate");
-        expect(node?.attrs?.year).toBe(currentYear);
-      } else {
-        expect(node).toMatchObject({ type: "text", text: "/3-12" });
-      }
-      editor.destroy();
-    },
-  );
 
   it("reads a leading minus sign as a year and a month", () => {
     const editor = editorWith("/-5-12", calendar);
@@ -130,7 +120,7 @@ describe("the /date shortcut by the shape of its parts (DM issue #37)", () => {
     typeTrailingSpace(accepted);
     expect(childrenOf(accepted)[0]?.attrs).toMatchObject({ year: 842, month: 13, day: 20 });
     accepted.destroy();
-    for (const text of ["/842-16-1", "/842-1-31", "/13-32", "/0-3"]) {
+    for (const text of ["/842-16-1", "/842-1-31", "/13-32", "/0-3", "/1-31"]) {
       const editor = editorWith(text, calendar);
       typeTrailingSpace(editor);
       expect(childrenOf(editor)[0]?.type, text).toBe("text");
@@ -140,6 +130,24 @@ describe("the /date shortcut by the shape of its parts (DM issue #37)", () => {
     typeTrailingSpace(lastDay);
     expect(childrenOf(lastDay)[0]?.type).toBe("calendarDate");
     lastDay.destroy();
+    const yearlessLastDay = editorWith("/1-30", calendar);
+    typeTrailingSpace(yearlessLastDay);
+    expect(childrenOf(yearlessLastDay)[0]?.attrs).toMatchObject({ year: null, month: 1, day: 30 });
+    yearlessLastDay.destroy();
+  });
+
+  it("bounds the year-less form by the generic month count and day without a definition", () => {
+    for (const text of ["/13-1", "/2-32"]) {
+      const editor = editorWith(text);
+      typeTrailingSpace(editor);
+      expect(childrenOf(editor)[0]?.type, text).toBe("text");
+      editor.destroy();
+    }
+    expect(parseDateShortcut({ first: "12", second: "31" }, null)).toEqual({
+      year: null,
+      month: 12,
+      day: 31,
+    });
   });
 
   it("reads the dated forms as before, whatever the calendar", () => {
@@ -156,5 +164,48 @@ describe("the /date shortcut by the shape of its parts (DM issue #37)", () => {
       expect(childrenOf(editor)[0]?.attrs, c.text).toMatchObject(c.attrs);
       editor.destroy();
     }
+  });
+});
+
+describe("the year-less date node in markdown (DM issue #45)", () => {
+  it("round-trips the canonical year-less form byte-for-byte", () => {
+    const markdown =
+      "Le [[date:--03-12]] de chaque année ; le mois [[date:--07]] ; datée [[date:-120-07]].";
+    expect(roundTrip(markdown)).toBe(markdown);
+  });
+
+  it("reads a dated node with a negative year as dated, never as year-less", () => {
+    expect(
+      roundTrip("[[date:-120-07]]", buildExtensions({ calendar: () => calendar })),
+    ).toBe("[[date:-120-07]]");
+  });
+
+  it("serializes a year-less node in its canonical form, month and day padded", () => {
+    expect(roundTrip("Le [[date:--3-7]] et le [[date:--7]].")).toBe(
+      "Le [[date:--03-07]] et le [[date:--07]].",
+    );
+  });
+
+  it("keeps a three-digit day on reload, year-less or dated", () => {
+    // A month may last up to 400 days (calendar settings): day 100 must
+    // not turn back into text on the next load.
+    expect(roundTrip("[[date:--01-100]] [[date:842-01-100]]")).toBe(
+      "[[date:--01-100]] [[date:842-01-100]]",
+    );
+    const longMonth: CalendarSettings = { ...calendar, months: [{ name: "Long", days: 400 }] };
+    for (const [text, attrs] of [
+      ["/1-100", { year: null, month: 1, day: 100 }],
+      ["/842-1-400", { year: 842, month: 1, day: 400 }],
+    ] as const) {
+      const editor = editorWith(text, longMonth);
+      typeTrailingSpace(editor);
+      expect(childrenOf(editor)[0], text).toMatchObject({ type: "calendarDate", attrs });
+      editor.destroy();
+    }
+    // Beyond the month's length, the pattern stays text.
+    const over = editorWith("/842-1-401", longMonth);
+    typeTrailingSpace(over);
+    expect(childrenOf(over)[0]?.type).toBe("text");
+    over.destroy();
   });
 });

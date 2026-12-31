@@ -17,6 +17,7 @@ import {
 } from "../../api/sources.js";
 import { Dialog } from "../dialog.js";
 import { Field, inputClass } from "../form.js";
+import { useLabelCompare } from "../../i18n/sort.js";
 import { catalogTemplates, type CatalogTemplate } from "../../types.js";
 
 /**
@@ -31,6 +32,12 @@ import { catalogTemplates, type CatalogTemplate } from "../../types.js";
 export function ImportCatalogsTab() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  // The target catalogs are found by name: the pick lists read
+  // alphabetically in the UI language (DM issue #44).
+  const compare = useLabelCompare();
+  const sortedCatalogs = [...catalogTemplates].sort((a, b) =>
+    compare(t(`lore.categories.${a}`), t(`lore.categories.${b}`)),
+  );
   const [catalog, setCatalog] = useState<CatalogTemplate>("classes");
   const [sourceId, setSourceId] = useState<string>("");
   const [document, setDocument] = useState("srd-2024");
@@ -256,7 +263,7 @@ export function ImportCatalogsTab() {
               onChange={(event) => setCatalog(event.target.value as CatalogTemplate)}
               className={inputClass}
             >
-              {catalogTemplates.map((type) => (
+              {sortedCatalogs.map((type) => (
                 <option key={type} value={type}>
                   {t(`lore.categories.${type}`)}
                 </option>
@@ -455,7 +462,7 @@ export function ImportCatalogsTab() {
                 onChange={(event) => setPurgeCatalog(event.target.value as CatalogTemplate)}
                 className={inputClass}
               >
-                {catalogTemplates.map((type) => (
+                {sortedCatalogs.map((type) => (
                   <option key={type} value={type}>
                     {t(`lore.categories.${type}`)}
                   </option>

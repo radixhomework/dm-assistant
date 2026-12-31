@@ -105,6 +105,39 @@ describe("ImportCatalogsTab", () => {
     );
   }
 
+  it("lists the target catalogs alphabetically by label (DM issue #44)", async () => {
+    renderWithProviders(<ImportCatalogsTab />);
+    // The import and the purge sections each carry a Target catalog select.
+    await vi.waitFor(() =>
+      expect(screen.getAllByRole("option", { name: "Classes" }).length).toBeGreaterThanOrEqual(2),
+    );
+    const catalogSelects = [...document.querySelectorAll("select")].filter((select) =>
+      select.querySelector('option[value="classes"]'),
+    );
+    expect(catalogSelects).toHaveLength(2);
+    const labels = [...catalogSelects[0].options]
+      .filter((option) => option.value !== "")
+      .map((option) => option.textContent);
+    // The eight catalogs, by name: not the template order (Classes,
+    // Species, Conditions, Fauna, Flora, Languages, Damage types, …).
+    expect(labels).toEqual([
+      "Classes",
+      "Conditions",
+      "Damage types",
+      "Fauna",
+      "Flora",
+      "Languages",
+      "Species",
+      "Treasure types",
+    ]);
+    // One order everywhere: the purge select offers the same list.
+    expect(
+      [...catalogSelects[1].options].filter((option) => option.value !== "").map((option) => option.textContent),
+    ).toEqual(labels);
+    // The default value stays the first catalog of the template list.
+    expect(catalogSelects[0].value).toBe("classes");
+  });
+
   it("renders the preview classes: new rows without a checkbox, overwrites pre-checked, conflicts unchecked, skips with their reason", async () => {
     await openPreview();
     // New element: no checkbox of its own.

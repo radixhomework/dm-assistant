@@ -1,16 +1,17 @@
 import { useTranslation } from "react-i18next";
 import { useRef, useState } from "react";
 import { Field, inputClass } from "./form.js";
-import { classifyField, enumOptions } from "./field-classify.js";
+import { alphabeticalEnums, classifyField, enumOptions } from "./field-classify.js";
 import { ProseEditor } from "../editor/prose-editor.js";
 import { ReferenceInput } from "./reference-input.js";
 import { AssetField } from "./asset-field.js";
 import { AssetManager, type PickedAsset } from "./assets-manager.js";
 import { diceAverage } from "../editor/dice.js";
-import { SRD_SKILLS } from "../stats/srd-skills.js";
+import { SRD_SKILLS, skillKey } from "../stats/srd-skills.js";
 import { CONDITIONS, DAMAGE_TYPES } from "../stats/srd-lists.js";
 import { useDistanceUnit } from "../stats/use-distance-unit.js";
 import { useCalendarDefinition } from "../calendar/use-calendar.js";
+import { useLabelCompare } from "../i18n/sort.js";
 import {
   abilityModifier,
   alignmentValues,
@@ -326,6 +327,22 @@ function StatisticsControl(props: {
     t(`enums.damageTypes.${entry}`, {
       defaultValue: t(`enums.conditions.${entry}`, { defaultValue: entry }),
     });
+  // A skill shows its catalog label; its stored name is the stored value.
+  const skillLabel = (name: string): string => {
+    const key = skillKey(name);
+    return key === null ? name : t(`enums.skills.${key}`, { defaultValue: name });
+  };
+  // The pick lists without an intrinsic order read alphabetically in
+  // the UI language; size, rarity and alignment keep theirs. Only the
+  // pick lists sort — the picked values keep the order they were picked in.
+  const compare = useLabelCompare();
+  const byLabel =
+    (label: (value: string) => string) =>
+    (a: { key: string }, b: { key: string }): number =>
+      compare(label(a.key), label(b.key));
+  const sortedCreatureTypes = [...creatureTypeValues].sort((a, b) =>
+    compare(t(`enums.creatureType.${a}`), t(`enums.creatureType.${b}`)),
+  );
 
 
 
@@ -550,7 +567,7 @@ function StatisticsControl(props: {
               className={inputClass}
             >
               <option value="">—</option>
-              {creatureTypeValues.map((value) => (
+              {sortedCreatureTypes.map((value) => (
                 <option key={value} value={value}>
                   {t(`enums.creatureType.${value}`)}
                 </option>
@@ -590,14 +607,14 @@ function StatisticsControl(props: {
                 typeof skill.modifier === "number" ? skill.modifier : base + prof;
               return (
                 <div key={skill.rowId} className="flex items-center gap-2 text-sm">
-                  <span className="flex-1 text-ink">{skill.name}</span>
+                  <span className="flex-1 text-ink">{skillLabel(skill.name)}</span>
                   <span className="text-muted">
                     {t(`stats.${skill.ability}`)} · {t("stats.proficiencyBonus")}{" "}
                     {prof}
                   </span>
                   <input
                     type="number"
-                    aria-label={`${t("stats.skillModifierOf", { skill: skill.name })}`}
+                    aria-label={`${t("stats.skillModifierOf", { skill: skillLabel(skill.name) })}`}
                     value={total}
                     onChange={(event) => {
                       const raw = event.target.value;
@@ -628,9 +645,9 @@ function StatisticsControl(props: {
               );
             })}
             {(() => {
-              const available = SRD_SKILLS.filter(
-                (srd) => !skills.some((skill) => skill.name === srd.name),
-              );
+              const available = SRD_SKILLS
+                .filter((srd) => !skills.some((skill) => skill.name === srd.name))
+                .sort((a, b) => compare(skillLabel(a.name), skillLabel(b.name)));
               if (available.length === 0) return null;
               return (
                 <select
@@ -653,7 +670,7 @@ function StatisticsControl(props: {
                   <option value="">{t("stats.addSkill")}</option>
                   {available.map((srd) => (
                     <option key={srd.name} value={srd.name}>
-                      {srd.name} ({t(`stats.${srd.ability}`)})
+                      {skillLabel(srd.name)} ({t(`stats.${srd.ability}`)})
                     </option>
                   ))}
                 </select>
@@ -693,9 +710,13 @@ function StatisticsControl(props: {
               ))}
               {(() => {
                 const current = (props.value[key] ?? []) as string[];
-                const available = entries.filter(
-                  (candidate) => !current.includes(candidate.key),
-                );
+                const available = entries
+                  .filter((candidate) => !current.includes(candidate.key))
+                  .sort(
+                    byLabel((value) =>
+                      t(`enums.damageTypes.${value}`, { defaultValue: value }),
+                    ),
+                  );
                 if (available.length === 0) return null;
                 return (
                   <select
@@ -749,12 +770,18 @@ function StatisticsControl(props: {
                 [DAMAGE_TYPES, "damageTypes", t("stats.damageTypeAdd")],
                 [CONDITIONS, "conditions", t("stats.conditionAdd")],
               ] as const).map(([entries, namespace, listLabel]) => {
-                const available = entries.filter(
-                  (candidate) =>
-                    !((props.value.immunities ?? []) as string[]).includes(
-                      candidate.key,
+                const available = entries
+                  .filter(
+                    (candidate) =>
+                      !((props.value.immunities ?? []) as string[]).includes(
+                        candidate.key,
+                      ),
+                  )
+                  .sort(
+                    byLabel((value) =>
+                      t(`enums.${namespace}.${value}`, { defaultValue: value }),
                     ),
-                );
+                  );
                 if (available.length === 0) return null;
                 return (
                   <select
@@ -809,6 +836,7 @@ export function RecordFormFields(props: {
   readonly onDetachReference?: (field: string, targetSlug: string) => void;
 }) {
   const { t } = useTranslation();
+  const compare = useLabelCompare();
   const shape = (props.schema.fields as unknown as {
     shape: Record<string, unknown>;
   }).shape;
@@ -879,6 +907,13 @@ export function RecordFormFields(props: {
         break;
       case "enum": {
         const options = enumOptions(schema) ?? [];
+        // Only the lists named here sort alphabetically; the others keep
+        // the template's order until the DM asks.
+        const listed = alphabeticalEnums.has(key)
+          ? [...options].sort((a, b) =>
+              compare(t(`enums.${key}.${a}`, { defaultValue: a }), t(`enums.${key}.${b}`, { defaultValue: b })),
+            )
+          : options;
         controls.push(
           <Field key={key} label={label}>
             <select
@@ -888,7 +923,7 @@ export function RecordFormFields(props: {
               className={inputClass}
             >
               <option value="">—</option>
-              {options.map((option) => (
+              {listed.map((option) => (
                 <option key={option} value={option}>
                   {t(`enums.${key}.${option}`, {
                     defaultValue: option.replaceAll("_", " "),

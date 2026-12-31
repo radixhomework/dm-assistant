@@ -109,7 +109,10 @@ describe("ProseEditor toolbar", () => {
     prompt.mockRestore();
   });
 
-  it("inserts a date node through the calendar picker", async () => {
+  it.each([
+    { year: "842", day: "12", expected: "[[date:842-01-12]]" },
+    { year: "", day: "100", expected: "[[date:--01-100]]" },
+  ])("round-trips $expected through the calendar picker", async ({ year, day, expected }) => {
     // The world definition feeds the picker; the fallback covers the
     // generic months without one.
     vi.stubGlobal(
@@ -119,7 +122,7 @@ describe("ProseEditor toolbar", () => {
           return {
             ok: true,
             json: async () => ({
-              months: [{ name: "M1", days: 30 }, { name: "M2", days: 31 }],
+              months: [{ name: "M1", days: 400 }, { name: "M2", days: 31 }],
               week: { days: 8 },
               dayNames: ["d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8"],
               moon: { name: "Lune", cycleDays: 29 },
@@ -131,7 +134,7 @@ describe("ProseEditor toolbar", () => {
       }),
     );
     const onChange = vi.fn();
-    renderWithProviders(<ProseEditor markdown="" onChange={onChange} />);
+    const { unmount } = renderWithProviders(<ProseEditor markdown="" onChange={onChange} />);
     const dateButton = [...document.querySelectorAll('button[title^="Date"]')][0] as HTMLButtonElement;
     if (!dateButton) throw new Error("date button missing");
     fireEvent.click(dateButton);
@@ -142,19 +145,31 @@ describe("ProseEditor toolbar", () => {
     // the definition arrives.
     const yearInput = document.querySelector('input[type="number"]') as HTMLInputElement;
     await vi.waitFor(() => expect(yearInput.value).toBe("842"));
+    fireEvent.change(yearInput, { target: { value: year } });
     const monthSelect = document.querySelector('select[aria-label="Month"]') as HTMLSelectElement;
     const monthOption = [...monthSelect.options].find((o) => o.textContent === "M1")!;
     fireEvent.change(monthSelect, { target: { value: monthOption.value } });
     const daySelect = document.querySelector('select[aria-label="Day"]') as HTMLSelectElement;
-    fireEvent.change(daySelect, { target: { value: "12" } });
+    fireEvent.change(daySelect, { target: { value: day } });
     const insert = [...document.querySelectorAll("button")].find((b) => b.textContent === "Insert") as HTMLButtonElement;
     insert.click();
     await vi.waitFor(() => {
       expect(document.querySelector(".date-node")).not.toBeNull();
-      expect(onChange.mock.calls.at(-1)![0] as string).toContain("[[date:842-01-12]]");
+      expect(onChange.mock.lastCall?.[0]).toBe(expected);
     });
     // The picker closed after inserting.
     expect(document.querySelectorAll('select[aria-label="Month"]')).toHaveLength(0);
+
+    const markdown = onChange.mock.lastCall![0] as string;
+    unmount();
+    renderWithProviders(<ProseEditor markdown={markdown} />);
+    await vi.waitFor(() => {
+      const node = document.querySelector(".date-node");
+      expect(node).not.toBeNull();
+      expect(node?.getAttribute("data-year")).toBe(year || null);
+      expect(node?.getAttribute("data-month")).toBe("1");
+      expect(node?.getAttribute("data-day")).toBe(day);
+    });
   });
 
   it("inserts a dice node through the toolbar prompt", async () => {
