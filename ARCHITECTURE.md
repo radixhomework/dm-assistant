@@ -92,6 +92,7 @@ settings         (key UNIQUE, value JSONB, updated_at)
 - Versioned Drizzle migrations, applied by the application at its startup — before it registers the shell, the session or its listener, in one transaction: a failing migration leaves the database as it was and stops the process, naming the migration. `npm run db:migrate -w app` runs them alone. Daily `pg_dump` → S3, **restore tested periodically**.
 - Hierarchy via relationships (child→parent kinds); the children of a record display at the end of its sheet through backlinks; play tracking lives on Scene records, derived upward.
 - The calendar definition lives in `settings`; `entities.slug` is unique per instance and immutable; the filter lives in the repositories — no unfiltered path (access model being finalized); concurrent edits resolve last-write-wins — records are not versioned (decision of 2026-11-21: no snapshot table keeps the trail).
+- **Slugs of the hierarchy types** (decision of 2026-12-31): a campaign, a chapter and a scene carry their type as a prefix (`campaign-…`, `chapter-…`, `scene-…`), so they never compete with a Lore record of the same title. The creation forms pre-fill the prefix and the application service guarantees it on every creation (`withSlugPrefix`, in `packages/schemas`); migration 0018 brought the existing records under the rule and rewrote the mentions of the renamed ones — the mention table, the `@slug` text of the referencing prose and the pending proposals — so none became a dead link.
 
 ## 6. Assets and S3 gateway
 

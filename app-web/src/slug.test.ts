@@ -31,6 +31,25 @@ describe("useSlugAutoFill", () => {
     expect(result.current.slug).toBe("ma-tour");
   });
 
+  it("pre-fills a hierarchy slug with its type prefix", () => {
+    const { result } = renderHook(() => useSlugAutoFill("chapter"));
+    act(() => result.current.onTitleChange("La Chute"));
+    expect(result.current.slug).toBe("chapter-la-chute");
+    // Editing the slug back to the prefixed derived form resumes auto-fill.
+    act(() => result.current.onSlugChange("ma-chute"));
+    act(() => result.current.onTitleChange("La Chute II"));
+    expect(result.current.slug).toBe("ma-chute");
+    act(() => result.current.onSlugChange("chapter-la-chute-ii"));
+    act(() => result.current.onTitleChange("La Chute III"));
+    expect(result.current.slug).toBe("chapter-la-chute-iii");
+  });
+
+  it("leaves the slug of another type bare", () => {
+    const { result } = renderHook(() => useSlugAutoFill("places"));
+    act(() => result.current.onTitleChange("La Chute"));
+    expect(result.current.slug).toBe("la-chute");
+  });
+
   it("clears both fields on reset", () => {
     const { result } = renderHook(() => useSlugAutoFill());
     act(() => result.current.onTitleChange("Tour de Garde"));

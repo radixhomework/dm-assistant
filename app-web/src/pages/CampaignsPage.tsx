@@ -18,7 +18,8 @@ export function CampaignsPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { ready } = useRequireAuth();
-  const slugFields = useSlugAutoFill();
+  // A campaign's slug carries its type prefix (records-hierarchy spec).
+  const slugFields = useSlugAutoFill("campaign");
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const campaigns = useQuery({

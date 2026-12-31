@@ -7,6 +7,25 @@ export const slugSchema = z
 export const perimeters = ["world", "campaign"] as const;
 export type Perimeter = (typeof perimeters)[number];
 
+/** The hierarchy types, whose slugs carry their type as a prefix
+ * (records-hierarchy spec): each type gets a namespace of its own, so a
+ * campaign, a chapter or a scene never competes with a Lore record of the
+ * same title. */
+export const hierarchyTypes = ["campaign", "chapter", "scene"] as const;
+export type HierarchyType = (typeof hierarchyTypes)[number];
+
+/**
+ * The slug a record of a hierarchy type is stored under: `<type>-<slug>`
+ * unless the slug already starts with `<type>-`. Every other type is
+ * returned unchanged. Shared by the creation forms (the pre-filled slug)
+ * and the application service (the guarantee on every creation).
+ */
+export function withSlugPrefix(type: string, slug: string): string {
+  if (!(hierarchyTypes as readonly string[]).includes(type)) return slug;
+  const prefix = `${type}-`;
+  return slug.startsWith(prefix) ? slug : `${prefix}${slug}`;
+}
+
 export const createEntitySchema = z.object({
   slug: slugSchema,
   type: z.string().min(1).max(80),
