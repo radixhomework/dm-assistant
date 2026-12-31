@@ -128,7 +128,10 @@ export const CalendarDateNode = Node.create({
   addInputRules() {
     return [
       new InputRule({
-        find: /(?<!\d)\/(-?\d{1,6})(?:-(\d{1,2}))?(?:-(\d{1,2}))?\s$/,
+        // Month and day groups take up to three digits so a day of a long
+        // month (up to 400 days) can be typed; parseDateShortcut bounds
+        // them by the calendar definition.
+        find: /(?<!\d)\/(-?\d{1,6})(?:-(\d{1,3}))?(?:-(\d{1,3}))?\s$/,
         handler: ({ state, range, match }) => {
           const date = parseDateShortcut(
             { first: match[1], second: match[2], third: match[3] },
@@ -169,7 +172,8 @@ export const CalendarDateNode = Node.create({
           day: yearless[2] === undefined ? undefined : Number(yearless[2]),
         };
       }
-      const match = /^\[\[date:(-?\d{1,6})(?:-(\d{1,2}))?(?:-(\d{1,2}))?\]\]/.exec(src);
+      // A day may hold three digits: a month lasts up to 400 days.
+      const match = /^\[\[date:(-?\d{1,6})(?:-(\d{1,2}))?(?:-(\d{1,3}))?\]\]/.exec(src);
       if (!match) return undefined;
       return {
         type: "date",

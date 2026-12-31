@@ -185,4 +185,27 @@ describe("the year-less date node in markdown (DM issue #45)", () => {
       "Le [[date:--03-07]] et le [[date:--07]].",
     );
   });
+
+  it("keeps a three-digit day on reload, year-less or dated", () => {
+    // A month may last up to 400 days (calendar settings): day 100 must
+    // not turn back into text on the next load.
+    expect(roundTrip("[[date:--01-100]] [[date:842-01-100]]")).toBe(
+      "[[date:--01-100]] [[date:842-01-100]]",
+    );
+    const longMonth: CalendarSettings = { ...calendar, months: [{ name: "Long", days: 400 }] };
+    for (const [text, attrs] of [
+      ["/1-100", { year: null, month: 1, day: 100 }],
+      ["/842-1-400", { year: 842, month: 1, day: 400 }],
+    ] as const) {
+      const editor = editorWith(text, longMonth);
+      typeTrailingSpace(editor);
+      expect(childrenOf(editor)[0], text).toMatchObject({ type: "calendarDate", attrs });
+      editor.destroy();
+    }
+    // Beyond the month's length, the pattern stays text.
+    const over = editorWith("/842-1-401", longMonth);
+    typeTrailingSpace(over);
+    expect(childrenOf(over)[0]?.type).toBe("text");
+    over.destroy();
+  });
 });

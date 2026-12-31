@@ -14,12 +14,14 @@ export function DateView(props: Readonly<{ node: { attrs: Record<string, unknown
   const day = props.node.attrs.day as number | null;
   const { definition } = useCalendarDefinition();
   const monthName = definition && month ? definition.months[month - 1]?.name : undefined;
-  const text =
-    year === null || year === undefined
-      ? month === null || month === undefined
-        ? ""
-        : [day, monthName ?? month].filter(Boolean).join(" ")
-      : [day, monthName ?? month, year].filter(Boolean).join(" ");
+  const monthText = monthName ?? month;
+  let text = "";
+  if (year !== null && year !== undefined) {
+    text = [day, monthText, year].filter(Boolean).join(" ");
+  } else if (month !== null && month !== undefined) {
+    // A year-less node: the month (and day) alone.
+    text = [day, monthText].filter(Boolean).join(" ");
+  }
   return (
     <NodeViewWrapper
       as="span"
