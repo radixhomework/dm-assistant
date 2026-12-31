@@ -10,13 +10,18 @@ import {
 } from "./mention-suggestion.js";
 import { renderWithProviders } from "../testing/render.js";
 
+const { renderItems } = vi.hoisted(() => ({ renderItems: vi.fn() }));
+
 vi.mock("@tiptap/react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tiptap/react")>();
   class FakeRenderer {
     element: HTMLElement = document.createElement("div");
     ref: { onKeyDown?: (event: KeyboardEvent) => boolean } | null = null;
-    updateProps: (next: { props: { clientRect?: () => DOMRect | null } }) => void = () => undefined;
-    constructor(_component: unknown, props: { props: { clientRect?: () => DOMRect | null } }) {
+    updateProps(next: { items?: unknown }) {
+      renderItems(next.items);
+    }
+    constructor(_component: unknown, props: { props: { clientRect?: () => DOMRect | null; items?: unknown } }) {
+      renderItems(props.props.items);
       this.element.className = "mention-list";
       this.element.style.position = "fixed";
       document.body.appendChild(this.element);
@@ -44,6 +49,7 @@ function okResponse(body: unknown) {
 }
 
 afterEach(() => {
+  renderItems.mockClear();
   vi.unstubAllGlobals();
 });
 
@@ -111,9 +117,12 @@ describe("the @ trigger after an apostrophe", () => {
       document.body.innerHTML = "";
       stubRecords();
       const editor = typeAfter(prefix, "@ga");
-      await vi.waitFor(() =>
-        expect(document.querySelector(".mention-list")).not.toBeNull(),
-      );
+      await vi.waitFor(() => {
+        expect(document.querySelector(".mention-list")).not.toBeNull();
+        expect(renderItems).toHaveBeenLastCalledWith([
+          { slug: "garde", title: "Garde", type: "places" },
+        ]);
+      });
       editor.destroy();
     },
   );

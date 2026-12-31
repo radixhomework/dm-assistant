@@ -8,8 +8,7 @@ import type { CalendarSettings, EventDate, Recurrence, YearlessDate } from "@dm/
  * recorded limitation.
  *
  * A date without a year (an Event's month and optional day, DM issue
- * #39) belongs to no year: it is read in the year it is resolved for, so
- * a recurring event anchored on one repeats in every year.
+ * #39) is read relative to the queried year and the recurrence interval.
  */
 
 /** A day-resolvable calendar point: 1-based month/day into the definition. */
@@ -130,17 +129,22 @@ function mod(value: number, divisor: number): number {
 }
 
 /**
- * The span of a period, in days, from an occurrence's anchor to its end:
- * the end resolves in the year of the occurrence (a year-less end
- * follows a dated start into every year it recurs). No end, or an end
- * that resolves to no day, spans nothing.
+ * A missing year resolves next to the dated endpoint (or in the anchor's
+ * year if both are year-less), crossing a year boundary if needed to keep
+ * the end on or after the start. A reversed fully dated period has no span.
  */
-function spanOf(anchor: Point, end: EventDate | undefined, calendar: CalendarSettings): number {
+function spanOf(
+  anchor: Point,
+  end: EventDate | undefined,
+  calendar: CalendarSettings,
+  yearlessStart = false,
+): number {
   if (!end) return 0;
   const endPoint = dateToPoint(end, calendar, end.year ?? anchor.year);
-  return endPoint
-    ? Math.max(0, absoluteDay(endPoint, calendar) - absoluteDay(anchor, calendar))
-    : 0;
+  if (!endPoint) return 0;
+  const startPoint = yearlessStart ? { ...anchor, year: endPoint.year } : anchor;
+  const span = absoluteDay(endPoint, calendar) - absoluteDay(startPoint, calendar);
+  return span < 0 && (yearlessStart || isYearless(end)) ? span + yearLength(calendar) : span;
 }
 
 export type EventRef = { id: string; slug: string; title: string };
@@ -177,6 +181,7 @@ function collectEvent(
   const anchor = dateToPoint(start, calendar, start.year);
   if (!anchor) return;
   const span = spanOf(anchor, end, calendar);
+  if (span < 0) return;
   if (!recurrence) {
     addRange(anchor, span, ref, calendar, add);
     return;
@@ -202,9 +207,8 @@ function collectEvent(
 
 /**
  * A recurring event anchored on a date without a year (DM issue #39): the
- * anchor is read in the queried year, so the event repeats in every
- * year. Only a year-less end spans against it; a dated one names a year
- * of its own and gives a year-less start no period.
+ * anchor is read in the queried year. A dated end gives the span a
+ * reference year without changing the recurrence's phase.
  */
 function collectYearless(input: {
   anchor: EventDate;
@@ -221,23 +225,29 @@ function collectYearless(input: {
   if (!recurrence) return;
   const point = dateToPoint(anchor, calendar, window.year);
   if (!point) return;
-  const span = isYearless(end) ? spanOf(point, end, calendar) : 0;
+  const span = spanOf(point, end, calendar, true);
 
   if (recurrence.unit === "year") {
     // The anchor is re-read in every year, so stepping by years from it
     // means nothing: the interval phases the years, counted from year 1.
-    if (mod(yearCoord(window.year), recurrence.interval) === 0) {
+    const previous = advance(point, "year", -1, calendar);
+    if (mod(yearCoord(previous.year), recurrence.interval) === 0 &&
+        absoluteDay(previous, calendar) + span >= window.startAbs) {
+      addRange(previous, span, ref, calendar, add);
+    }
+    if (mod(yearCoord(point.year), recurrence.interval) === 0) {
       addRange(point, span, ref, calendar, add);
     }
     return;
   }
   // Weeks and months: the walk covers the whole year — the occurrences
   // before the anchor's date included, so a monthly recurrence marks the
-  // first months too. Bounded by the year's length in days: two
+  // first months too. Include starts before the window that overlap it.
+  // Bounded by the year's length plus the span in days: two
   // occurrences are at least one day apart.
   const stepDays =
     recurrence.unit === "week" ? calendar.week.days * recurrence.interval : recurrence.interval;
-  const reach = Math.ceil(yearLength(calendar) / stepDays) + 1;
+  const reach = Math.ceil((yearLength(calendar) + span) / stepDays) + 1;
   for (let step = -reach; step <= reach; step += 1) {
     const occurrence = advance(point, recurrence.unit, recurrence.interval * step, calendar);
     const occurrenceStart = absoluteDay(occurrence, calendar);

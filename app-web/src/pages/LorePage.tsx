@@ -31,6 +31,7 @@ export function LorePage() {
     retry: false,
   });
   const [creating, setCreating] = useState(search.new === true);
+  const [defaultType, setDefaultType] = useState(search.new ? search.type : undefined);
   // Categories start collapsed; the set tracks the expanded ones.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
@@ -90,7 +91,10 @@ export function LorePage() {
         <button
           type="button"
           onClick={() => {
-            if (!creating) slugFields.reset();
+            if (!creating) {
+              slugFields.reset();
+              setDefaultType(undefined);
+            }
             setCreating((value) => !value);
           }}
           className="shrink-0 rounded-md bg-primary p-2 text-background transition-colors duration-200 hover:bg-accent"
@@ -119,7 +123,7 @@ export function LorePage() {
         }}>
           <form onSubmit={onCreate} className="flex flex-col gap-3">
             <Field label={t("lore.type")}>
-              <select name="type" defaultValue={search.type} className={inputClass}>
+              <select name="type" defaultValue={defaultType} className={inputClass}>
                 <optgroup label={t("lore.title")}>
                   {worldTemplates.map((template) => (
                     <option key={template} value={template}>

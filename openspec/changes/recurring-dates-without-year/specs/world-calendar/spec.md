@@ -15,8 +15,22 @@ A date SHALL be an optional era, a signed year (negatives allowed, no year 0), a
 - **WHEN** a date is entered with year 0
 - **THEN** it is rejected — the calendar counts from 1 (and −1) with no intervening zero
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:fb994e4cd0093231c20f01721ecc36a379176f57fb0db0915c2c52a992fb7f59 -->
+
 ### Requirement: Events periods and recurrence
-The Events template SHALL carry optional start and end dates and an optional recurrence `{unit: week | month | year, interval}` anchored on the start date. Start only SHALL mean a punctual event; start plus end SHALL mean a period. The start and the end MAY omit the year — a month with an optional day, no era — when the Event carries a recurrence; a year-less date without a recurrence, a month without a day outside a year-less date, an invalid unit and a non-positive interval SHALL be rejected. A recurrence without any date SHALL be accepted and mark no day.
+Events SHALL accept optional start and end dates and an optional recurrence anchored on the start. Start alone defines a punctual event; start plus end defines a period. A date MAY omit its year only with a recurrence, and then requires a month and forbids an era. A day requires a month. Recurrence SHALL use week, month or year and a positive interval.
+
+#### Scenario: Recurrence without dates
+- **WHEN** an Event carries a recurrence but no dates
+- **THEN** it is accepted and marks no day
+
+#### Scenario: Dated month without a day
+- **WHEN** an Event carries a date with a year and month but no day
+- **THEN** the date is valid
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 #### Scenario: Period and punctual events
 - **WHEN** an Event has a start only, or a start and an end
@@ -38,8 +52,29 @@ The Events template SHALL carry optional start and end dates and an optional rec
 - **WHEN** an Event carries a start `{day: 12}` without a month, or a year-less start with an era
 - **THEN** the data is rejected
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:9cfb04bda2afaa1e2924d2b09f7eaa67389bdabcc1724300e86594b21fe65ee3 -->
+
 ### Requirement: Event occurrence computation
-The application SHALL compute the days covered by Events for a given world year, respecting the calendar definition's month lengths: punctual events (start), periods (inclusive start-to-end), and recurring events expanded from their start anchor by the recurrence interval, recurring periods repeating the period's day span at each occurrence. Only events resolvable to specific days SHALL mark days — an event whose dates lack day granularity (year or month alone) SHALL NOT mark days. A year-less start SHALL be read in the queried year: the recurrence SHALL expand from that anchor in both directions within the year, and a year-less end SHALL resolve in the year of each occurrence, so such an event marks the same days in every year. Computation SHALL be access-filtered like any record read.
+The application SHALL report the days in the queried year covered by Events, using the calendar's month lengths and the access rules for record reads. Punctual events mark their start day, periods include both endpoints, and recurrences repeat the start or period span at each interval. An event without day granularity SHALL NOT mark days.
+
+#### Scenario: Recurrence anchored on a start without a year
+- **WHEN** the start has no year
+- **THEN** week and month recurrences expand in both directions from the start in the queried year; year recurrences follow their interval counted from year 1, skipping year 0
+
+#### Scenario: Period with an endpoint without a year
+- **WHEN** a day-resolvable period has an end without a year
+- **THEN** resolve the end in the start year or, if it would precede the start, the next year
+- **WHEN** only the start has no year
+- **THEN** resolve the start in the end year or, if it would follow the end, the previous year
+- **AND** in either case the recurrence repeats the resulting span, including any part of an earlier occurrence still in the queried year
+
+#### Scenario: Reversed fully dated period
+- **WHEN** the fully dated end precedes the fully dated start
+- **THEN** the event marks no days
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 #### Scenario: Period marks every day
 - **WHEN** an Event spans a start and an end with day granularity

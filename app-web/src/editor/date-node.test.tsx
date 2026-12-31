@@ -102,6 +102,22 @@ describe("the /date shortcut by the shape of its parts (DM issue #37)", () => {
     ).toBeNull();
   });
 
+  it.each([999_999, -999_999, 1_000_000, -1_000_000])(
+    "only inserts an inherited year %i if Markdown can represent it",
+    (currentYear) => {
+      const editor = editorWith("/3-12", { ...calendar, currentYear });
+      typeTrailingSpace(editor);
+      const [node] = childrenOf(editor);
+      if (Math.abs(currentYear) === 999_999) {
+        expect(node?.type).toBe("calendarDate");
+        expect(node?.attrs?.year).toBe(currentYear);
+      } else {
+        expect(node).toMatchObject({ type: "text", text: "/3-12" });
+      }
+      editor.destroy();
+    },
+  );
+
   it("reads a leading minus sign as a year and a month", () => {
     const editor = editorWith("/-5-12", calendar);
     typeTrailingSpace(editor);

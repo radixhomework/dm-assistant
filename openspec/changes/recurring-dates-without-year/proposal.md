@@ -8,7 +8,13 @@ The keyboard shortcut of the prose editor reads a two-part `/a-b` as a year and 
 
 - **Two parts mean month and day.** `/month-day` followed by a space inserts the date in the calendar's current year; `/year-month-day`, `/year-month` and `/year` keep their meaning (a leading minus sign marks a year form). The month is validated against the calendar definition's month count and the day against the month's length — generic 12 and 31 without a definition. Without a known current year the two-part form stays text.
 - **The year field of the date picker can be emptied.** The current year is a default, adopted while the field is untouched; once the DM empties it, it stays empty until they type, and Insert refuses the empty field as before.
-- **An Event's dates can go without a year.** The start and the end of an Event accept a month and an optional day without a year; such a date requires a recurrence (the template refuses the one without the other). A year-less date repeats in every year: the year overview reads it in the queried year, a recurrence expands from that anchor in both directions so a monthly recurrence marks the whole year, and a year-less end resolves in the year of each occurrence. The event sheet shows a year-less date at its own granularity.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8e92db479f98c7e0f5e0b2e8b91d2464a5d97e2e92ccd24c15132451348459c2 -->
+
+- **An Event's dates can go without a year.** The start and end accept a month and optional day without a year when the Event has a recurrence. The overview reads a year-less start in the queried year and applies the recurrence interval. A period with a year-less endpoint can cross into the next year; the overview shows the part that falls in the queried year. The event sheet shows a year-less date at its own granularity.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - **Documentation sync** — the spec statement that a recurrence without a start date is rejected goes: the code accepts it (it marks no day) and the DM raised no objection; the spec now says what the application does.
 - **Out of scope**: a year-less date outside the Events template (prose date nodes keep their year); event types (#40).
 
@@ -21,7 +27,13 @@ None.
 ### Modified Capabilities
 
 - `record-editor`: the keyboard-insertion scenario of the "Editorial blocks" requirement reads two parts as month and day, validates against the calendar definition and names the current-year rule.
-- `world-calendar`: the "Events periods and recurrence" requirement accepts year-less dates bound to a recurrence and drops the no-start refusal; the "Event occurrence computation" requirement resolves a year-less anchor in every year.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:df45c1730902de6340ef4765b2f8918cde8c8e31f31a49239c56b338b2cd7b78 -->
+
+- `world-calendar`: the "Events periods and recurrence" requirement accepts year-less dates bound to a recurrence and drops the no-start refusal; the "Event occurrence computation" requirement applies the recurrence interval to a year-less anchor and covers periods that cross into the next year.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Impact
 

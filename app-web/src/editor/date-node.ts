@@ -20,7 +20,7 @@ export type DateShortcut = { year: number; month: number | null; day: number | n
  *
  * The month is bounded by the calendar definition's month count and the
  * day by its month's length (12 and 31 without a definition); year 0
- * never exists.
+ * never exists, and the Markdown tokenizer supports up to six year digits.
  */
 export function parseDateShortcut(
   parts: { first: string; second?: string; third?: string },
@@ -45,7 +45,7 @@ export function parseDateShortcut(
     date = { year: Number(first), month: null, day: null };
   }
 
-  if (date.year === 0) return null;
+  if (date.year === 0 || Math.abs(date.year) > 999_999) return null;
   if (date.month !== null && (date.month < 1 || date.month > monthCount)) return null;
   if (date.day !== null) {
     const limit = date.month === null ? 31 : monthLength(date.month);

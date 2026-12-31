@@ -126,6 +126,18 @@ describe("dayOccurrences", () => {
     expect([...result.keys()].sort()).toEqual(["1-1", "1-2"]);
   });
 
+  it("does not turn a reversed fully dated period into a punctual event", () => {
+    const result = dayOccurrences(
+      [event("hiver", {
+        start: { year: 842, month: 2, day: 29 },
+        end: { year: 842, month: 1, day: 2 },
+      })],
+      calendar,
+      842,
+    );
+    expect(result.size).toBe(0);
+  });
+
   it("keeps continuous spans across the missing year 0", () => {
     // −1-02-30 → 1-01-01 spans exactly two days (no year 0 between them).
     const result = dayOccurrences(
@@ -231,17 +243,25 @@ describe("dayOccurrences with dates without a year (DM issue #39)", () => {
     ]);
   });
 
-  it("gives a year-less start no period when its end names a year", () => {
-    const result = dayOccurrences(
-      [event("saison", {
-        start: { month: 1, day: 29 },
-        end: { year: 842, month: 2, day: 2 },
-        recurrence: { unit: "year", interval: 1 },
-      })],
-      calendar,
-      842,
-    );
-    expect(slugs(result)).toEqual(["1-29"]);
+  it("carries a year-less period into the next year without shifting its recurrence", () => {
+    const events = [event("saison", {
+      start: { month: 2, day: 29 },
+      end: { month: 1, day: 2 },
+      recurrence: { unit: "year", interval: 2 },
+    })];
+    expect(slugs(dayOccurrences(events, calendar, 1))).toEqual(["2-29", "2-30", "2-31"]);
+    expect(slugs(dayOccurrences(events, calendar, 2))).toEqual(["1-1", "1-2"]);
+  });
+
+  it("uses a dated end to measure and repeat a year-less start's period", () => {
+    const events = [event("saison", {
+      start: { month: 1, day: 29 },
+      end: { year: 842, month: 2, day: 2 },
+      recurrence: { unit: "year", interval: 1 },
+    })];
+    for (const year of [842, 843]) {
+      expect(slugs(dayOccurrences(events, calendar, year))).toEqual(["1-29", "1-30", "2-1", "2-2"]);
+    }
   });
 
   it("marks no day for a year-less month without a day, or without a recurrence", () => {

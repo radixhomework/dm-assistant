@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { LorePage } from "./LorePage";
 import { renderWithProviders } from "../testing/render.js";
 
@@ -45,14 +45,16 @@ describe("LorePage create", () => {
     );
   });
 
-  it("opens the creation form on the type a record's shortcut names (issue #41)", async () => {
+  it("uses the record's type for the shortcut and the first type when reopened from Lore", async () => {
     searchState.new = true;
     searchState.type = "places";
     renderWithProviders(<LorePage />, "/");
-    await vi.waitFor(() => {
-      expect(document.querySelector('select[name="type"]')).not.toBeNull();
-    });
-    expect((document.querySelector('select[name="type"]') as HTMLSelectElement).value).toBe("places");
+    const type = await screen.findByRole<HTMLSelectElement>("combobox");
+    expect(type.value).toBe("places");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "New record" }));
+    expect(screen.getByRole<HTMLSelectElement>("combobox").value).toBe("characters-and-entities");
   });
 
   it("opens the creation form on the first type when the URL names none", async () => {
