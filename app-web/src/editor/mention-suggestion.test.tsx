@@ -87,6 +87,58 @@ describe("mentionSuggestion", () => {
   });
 });
 
+describe("the @ trigger after an apostrophe", () => {
+  /** A paragraph holding `prefix`, then `typed` inserted at its end as a
+   * keystroke would — the suggestion plugin reads the transaction. */
+  function typeAfter(prefix: string, typed: string): Editor {
+    const editor = new Editor({ extensions: buildExtensions() });
+    editor.commands.setContent(`<p>${prefix}</p>`);
+    const end = editor.state.doc.content.size - 1;
+    editor.view.dispatch(editor.state.tr.insertText(typed, end));
+    return editor;
+  }
+
+  function stubRecords() {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => okResponse([{ slug: "garde", title: "Garde", type: "places" }])),
+    );
+  }
+
+  it.each(["l’", "d'", "L‘", "lʼ", "l´"])(
+    "opens the popup when the trigger follows the apostrophe of %j",
+    async (prefix) => {
+      document.body.innerHTML = "";
+      stubRecords();
+      const editor = typeAfter(prefix, "@ga");
+      await vi.waitFor(() =>
+        expect(document.querySelector(".mention-list")).not.toBeNull(),
+      );
+      editor.destroy();
+    },
+  );
+
+  it("opens the popup after a space, as before", async () => {
+    document.body.innerHTML = "";
+    stubRecords();
+    // Typed in one transaction: the HTML parser drops a trailing space.
+    const editor = typeAfter("", "voir @ga");
+    await vi.waitFor(() =>
+      expect(document.querySelector(".mention-list")).not.toBeNull(),
+    );
+    editor.destroy();
+  });
+
+  it("stays closed when the trigger is glued to a word", async () => {
+    document.body.innerHTML = "";
+    stubRecords();
+    const editor = typeAfter("a", "@ga");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(document.querySelector(".mention-list")).toBeNull();
+    editor.destroy();
+  });
+});
+
 describe("MentionList", () => {
   const twoItems = [
     { slug: "osgwirond", title: "Osgwirond", type: "places" },

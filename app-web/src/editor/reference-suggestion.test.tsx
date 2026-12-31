@@ -103,10 +103,11 @@ describe("RefList", () => {
   it("renders candidates with their source and inserts on click", () => {
     const command = vi.fn();
     renderWithProviders(<RefList items={twoItems} command={command} />);
-    expect(screen.getByText("$Goblin")).toBeDefined();
+    // The entry reads by its name alone in the list, as in the editor.
+    expect(screen.getByText("Goblin")).toBeDefined();
     expect(screen.getByText("5e.tools · monster")).toBeDefined();
     expect(document.querySelector(".mention-list-item")?.className).toContain("selected");
-    fireEvent.click(screen.getByText("$Goblin"));
+    fireEvent.click(screen.getByText("Goblin"));
     expect(command).toHaveBeenCalledWith(CATALOGUE[0]);
   });
 

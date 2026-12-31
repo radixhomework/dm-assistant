@@ -129,10 +129,13 @@ describe("Reference token in reading view (external-references spec)", () => {
     expect(links()).toHaveLength(0);
   });
 
-  it("keeps the $name chip in the editable editor", async () => {
+  it("shows the chip without its $ in the editable editor", async () => {
     renderWithProviders(<ProseEditor markdown="Un $Goblin rôde." frame={false} />);
     await vi.waitFor(() => expect(token()).not.toBeNull());
-    expect(token()?.textContent).toBe("$Goblin");
+    // The trigger is not part of the name (issue #33); the chip keeps
+    // its class, so its style tells the token apart from the prose.
+    expect(token()?.textContent).toBe("Goblin");
+    expect(token()?.classList.contains("reference-token")).toBe(true);
     // No link in the editable chip: the editor is the authoring surface.
     expect(links()).toHaveLength(0);
   });
