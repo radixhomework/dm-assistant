@@ -99,7 +99,7 @@ Run the block from the Compose project directory. It checks the database user an
   compose exec -T postgres sh -eu -c '
     psql -X -v ON_ERROR_STOP=1 -v target="$POSTGRES_DB" -U "$POSTGRES_USER" -d postgres
   ' <<'SQL'
-DROP DATABASE :"target" WITH (FORCE);
+DROP DATABASE IF EXISTS :"target" WITH (FORCE);
 CREATE DATABASE :"target";
 SQL
 
@@ -109,7 +109,7 @@ SQL
 )
 ```
 
-`pg_restore` exits 0 only when it restored everything: a non-zero status means the database is not what the dump holds. `--no-owner --no-privileges` makes the objects those of the account restoring, as the test runs it.
+`pg_restore` exits 0 only when it restored everything: a non-zero status means the database is not what the dump holds. `--no-owner --no-privileges` makes the objects those of the account restoring, as the test runs it. The block can be run again from the start after a failure: the drop tolerates a database that is already gone.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
