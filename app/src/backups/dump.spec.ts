@@ -97,6 +97,50 @@ describe("connectionEnvironment", () => {
       PGDATABASE: "x",
     });
   });
+
+  it.each([
+    // The authority ends at `/` or `?`, as for the driver: a `#` is the password's.
+    ["postgres://dm:a#b@db/dm_assistant", "a#b"],
+    ["postgres://dm:p%23w@db/dm_assistant", "p#w"],
+    ["postgres://dm:a%3Fb@db/dm_assistant", "a?b"],
+  ])("reads the password of %s as the application's driver does", (url, password) => {
+    expect(connectionEnvironment(url, {})).toMatchObject({
+      PGUSER: "dm",
+      PGPASSWORD: password,
+      PGHOST: "db",
+      PGDATABASE: "dm_assistant",
+    });
+  });
+
+  it("goes to localhost over TCP when the URL names no host, as the driver does", () => {
+    // libpq alone would look for a Unix socket there.
+    expect(connectionEnvironment("postgres:///dm_assistant", {})).toEqual({
+      PGHOST: "localhost",
+      PGDATABASE: "dm_assistant",
+    });
+    expect(connectionEnvironment("postgres://", {})).toEqual({ PGHOST: "localhost" });
+  });
+
+  it("names the options as libpq does, and keeps the driver's own to itself", () => {
+    const env = connectionEnvironment(
+      "postgres://h/db?application_name=dm-assistant&target_session_attrs=read-write" +
+        "&channel_binding=require&ssl=true&search_path=app&sslmode=disable" +
+        "&fetch_types=false&prepare=false&max=3",
+      {},
+    );
+    expect(env).toMatchObject({
+      PGAPPNAME: "dm-assistant",
+      PGTARGETSESSIONATTRS: "read-write",
+      PGCHANNELBINDING: "require",
+      // `ssl` is the driver's alias of sslmode: the explicit one, last, wins.
+      PGSSLMODE: "disable",
+      PGSEARCH_PATH: "app",
+    });
+    // The driver's pool and statement options are not the server's.
+    expect(Object.keys(env).filter((name) => /PGFETCH|PGPREPARE|PGMAX/.test(name))).toEqual([]);
+    expect(connectionEnvironment("postgres://h/db?ssl=true", {}).PGSSLMODE).toBe("require");
+    expect(connectionEnvironment("postgres://h/db?ssl=false", {}).PGSSLMODE).toBe("disable");
+  });
 });
 
 describe("dumpDatabase", () => {

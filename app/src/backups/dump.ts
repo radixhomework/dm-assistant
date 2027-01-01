@@ -34,44 +34,115 @@ export class DumpFailedError extends Error {
 const CONNECTION_VARIABLES = /^PG[A-Z0-9_]+$/;
 
 /**
+ * The connection options libpq names otherwise than the URL does. The
+ * application's driver reads each under the URL's name and sends libpq's
+ * own; uppercased as it is, pg_dump would ignore every one of them.
+ */
+const LIBPQ_NAMES: Readonly<Record<string, string>> = {
+  ssl: "PGSSLMODE",
+  application_name: "PGAPPNAME",
+  target_session_attrs: "PGTARGETSESSIONATTRS",
+  channel_binding: "PGCHANNELBINDING",
+  sslnegotiation: "PGSSLSNEGOTIATION",
+};
+
+/**
+ * The options that configure the application's driver alone: its pool,
+ * its timeouts, its statements. They say nothing of the server, and
+ * libpq has no variable for them — pg_dump gets none.
+ */
+const DRIVER_ONLY_OPTIONS: ReadonlySet<string> = new Set([
+  "max",
+  "min",
+  "idle_timeout",
+  "queue_timeout",
+  "query_timeout",
+  "cancel_timeout",
+  "max_lifetime",
+  "max_pipeline",
+  "scheduler",
+  "backoff",
+  "keep_alive",
+  "prepare",
+  "debug",
+  "fetch_types",
+  "infer",
+  "publications",
+  "slot",
+]);
+
+/** A `[host], [host]:port` or `[host]:port` list, as the driver reads it. */
+function splitHosts(addresses: string): Array<[string, string | null]> {
+  return addresses
+    .split(",")
+    .filter(Boolean)
+    .map((address) => {
+      const parts =
+        address.match(/^\[([^\]]*)\](?::(\d*))?$/) ?? address.match(/^([^:]*)(?::(\d*))?$/);
+      return [decode(parts![1]!), parts![2] ? parts![2] : null];
+    });
+}
+
+/** The driver's decoding: percent-decoded, or kept as written when malformed. */
+function decode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/** The driver's `ssl` as the mode libpq knows it. */
+function sslMode(value: string): string {
+  if (value === "true" || value === "1") return "require";
+  if (value === "false" || value === "0" || value === "disable") return "disable";
+  return value;
+}
+
+/**
  * The environment of the dump's process: the caller's, without any libpq
  * variable it may carry, plus the connection parsed from `DATABASE_URL`.
  * The password travels here — never on the command line, where `ps`
  * would show it.
+ *
+ * The URL is cut as the application's driver cuts it, so that pg_dump
+ * connects where the application does: the authority ends at the first
+ * `/` or `?` — a password may hold a `#` — and without a host the driver
+ * goes to localhost over TCP, where libpq alone would look for a socket.
  */
 export function connectionEnvironment(
   databaseUrl: string,
   base: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
-  // Parse the credentials and tail separately: URL only accepts one host.
-  const authority = /^([a-z][a-z\d+.-]*:\/\/)([^/?#]*)/i.exec(databaseUrl);
-  if (authority === null) throw new TypeError("Invalid database URL");
-  const [, scheme, addresses = ""] = authority;
-  const hostStart = addresses.lastIndexOf("@") + 1;
-  const url = new URL(
-    `${scheme}${addresses.slice(0, hostStart)}localhost${databaseUrl.slice(authority[0].length)}`,
-  );
-  const hosts = addresses.slice(hostStart).split(",").filter(Boolean).map(
-    (address) => new URL(`${scheme}${address}`),
-  );
+  const scheme = databaseUrl.indexOf("://");
+  if (scheme === -1) throw new TypeError("Invalid database URL");
+  const rest = databaseUrl.slice(scheme + 3);
+  const end = rest.search(/[/?]/);
+  const authority = end === -1 ? rest : rest.slice(0, end);
+  const at = authority.lastIndexOf("@");
+  const userinfo = at === -1 ? "" : authority.slice(0, at);
+  const colon = userinfo.indexOf(":");
+  const tail = new URL("postgres://x" + (end === -1 ? "" : rest.slice(end)));
+
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(base)) {
     if (value !== undefined && !CONNECTION_VARIABLES.test(name)) env[name] = value;
   }
-  const decode = decodeURIComponent;
-  // URL keeps IPv6 hosts bracketed; libpq wants the bare addresses.
-  if (hosts.some((host) => host.hostname !== "")) {
-    env.PGHOST = hosts.map((host) => decode(host.hostname.replace(/^\[|\]$/g, ""))).join(",");
-  }
+  const targets = splitHosts(authority.slice(at + 1));
+  env.PGHOST = targets.map(([host]) => host).join(",") || "localhost";
   // Empty positions use libpq's default port, even in a mixed list.
-  if (hosts.some((host) => host.port !== "")) {
-    env.PGPORT = hosts.map((host) => host.port).join(",");
+  if (targets.some(([, port]) => port !== null)) {
+    env.PGPORT = targets.map(([, port]) => port ?? "").join(",");
   }
-  if (url.username !== "") env.PGUSER = decode(url.username);
-  if (url.password !== "") env.PGPASSWORD = decode(url.password);
-  const database = url.pathname.slice(1);
+  const user = colon === -1 ? userinfo : userinfo.slice(0, colon);
+  if (user !== "") env.PGUSER = decode(user);
+  if (colon !== -1 && userinfo.slice(colon + 1) !== "") env.PGPASSWORD = decode(userinfo.slice(colon + 1));
+  const database = tail.pathname.slice(1);
   if (database !== "") env.PGDATABASE = decode(database);
-  for (const [name, value] of url.searchParams) env[`PG${name.toUpperCase()}`] = value;
+  for (const [name, value] of tail.searchParams) {
+    if (DRIVER_ONLY_OPTIONS.has(name)) continue;
+    env[LIBPQ_NAMES[name] ?? `PG${name.toUpperCase()}`] = name === "ssl" ? sslMode(value) : value;
+  }
   return env;
 }
 
