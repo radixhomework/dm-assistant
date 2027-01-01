@@ -389,6 +389,9 @@ suite("Restore round trip (integration)", () => {
   }, 120_000);
 
   it("selects the marked dump over an unmarked newer one", async () => {
+    // A backup of its own: the test stands alone, an earlier failure of
+    // the suite leaves it nothing to select.
+    expect((await backups.runBackup()).status).toBe("ok");
     const marked = await backups.selectLatestBackup();
     expect(marked).not.toBeNull();
     const orphan = Buffer.from("PGDMP-a-run-that-failed-before-its-marker");
