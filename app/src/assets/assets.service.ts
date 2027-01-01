@@ -222,6 +222,8 @@ async function liveAssetIds(tx: Tx, wantedIds: string[]): Promise<Set<string>> {
 @Injectable()
 export class AssetsService {
   private readonly logger = new Logger(AssetsService.name);
+  /** The deletions under way, by asset id: the chain each one waits on. */
+  private readonly deletions = new Map<string, Promise<void>>();
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -563,7 +565,32 @@ export class AssetsService {
    * The in-use guard lives here for the useful answer (the records)
    * and in the database for the guarantee (RESTRICT).
    */
+  /**
+   * The deletions of one asset run one at a time. Two in flight on the
+   * same id shared the trash copies: the second relied on the copy the
+   * first had made, and the first, failing later, rolled its copy back
+   * — leaving the asset deleted without its original in the trash (PR
+   * #27 review). In-process: the instance is one.
+   */
   async delete(id: string): Promise<void> {
+    const ahead = this.deletions.get(id) ?? Promise.resolve();
+    let leave!: () => void;
+    const turn = new Promise<void>((resolve) => {
+      leave = resolve;
+    });
+    const mine = ahead.then(() => turn);
+    this.deletions.set(id, mine);
+    await ahead;
+    try {
+      await this.deleteOne(id);
+    } finally {
+      leave();
+      // A later deletion keeps the chain; the last one takes it away.
+      if (this.deletions.get(id) === mine) this.deletions.delete(id);
+    }
+  }
+
+  private async deleteOne(id: string): Promise<void> {
     const row = await this.rowById(id);
     const records = await this.referencingRecords(id);
     if (records.length > 0) throw new AssetInUseError(records);
@@ -706,17 +733,26 @@ export class AssetsService {
    * writes — and both keep what they hold. A second asset under the same
    * identifier would be mirrored as the first: a dump referencing the
    * new one would restore the old bytes (PR #27 review). The reuse is
-   * refused here; nothing is overwritten there.
+   * refused here; nothing is overwritten there. A store that cannot
+   * answer refuses the upload as well: an identifier is not declared
+   * free on silence.
    */
   private async assertIdIsPreservedNowhere(id: string): Promise<void> {
     if (this.env.BACKUP_S3_BUCKET === "") return;
     const layout = new BackupLayout(this.env.BACKUP_S3_PREFIX);
     const keys = [originalKey(id), thumbnailKey(id)];
-    const [inTrash, inMirror] = await Promise.all([
-      Promise.all(keys.map((key) => this.storage.exists(this.env.S3_BUCKET, trashedKey(key)))),
-      Promise.all(keys.map((key) => this.storage.exists(this.env.BACKUP_S3_BUCKET, layout.mirror(key)))),
-    ]);
-    if ([...inTrash, ...inMirror].some(Boolean)) throw new AssetIdTakenError();
+    let preserved: boolean;
+    try {
+      const [inTrash, inMirror] = await Promise.all([
+        Promise.all(keys.map((key) => this.storage.exists(this.env.S3_BUCKET, trashedKey(key)))),
+        Promise.all(keys.map((key) => this.storage.exists(this.env.BACKUP_S3_BUCKET, layout.mirror(key)))),
+      ]);
+      preserved = [...inTrash, ...inMirror].some(Boolean);
+    } catch (error) {
+      this.logger.error(`Could not check the identifier "${id}" against the trash and the mirror: ${String(error)}`);
+      throw new ServiceUnavailableException("asset_storage_unavailable");
+    }
+    if (preserved) throw new AssetIdTakenError();
   }
 
   /**
@@ -737,8 +773,11 @@ export class AssetsService {
     const created: string[] = [];
     for (const key of keys) {
       const trashed = trashedKey(key);
-      if (await this.storage.exists(bucket, trashed)) continue;
       try {
+        // The existence check is inside the boundary: a store that cannot
+        // answer it fails the deletion like a copy that fails, with the
+        // same rollback of what this attempt made.
+        if (await this.storage.exists(bucket, trashed)) continue;
         await this.storage.copy({ bucket, key }, { bucket, key: trashed });
       } catch (error) {
         this.logger.error(`Could not move "${key}" to the trash: ${String(error)}`);

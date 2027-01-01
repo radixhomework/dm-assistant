@@ -26,16 +26,50 @@ class FakeStore {
   failCopies = false;
   /** The copy rank (from 0) at which the store starts failing. */
   failCopiesFrom = Infinity;
+  /** The rank (from 0) of the existence check that fails. */
+  failExistsAt = Infinity;
+  /** A copy target that fails once: the next attempt at it succeeds. */
+  failCopyOnce: string | null = null;
   private copiesMade = 0;
+  private checksMade = 0;
   failDeletes = false;
+  /** The copy the store holds, until the test releases it. */
+  private hold: { target: string; reached: () => void; resume: Promise<void> } | null = null;
 
-  readonly exists = vi.fn(async (_bucket: string, key: string) => this.objects.has(key));
+  /** Holds the next copy to `target`: `reached` settles once it waits. */
+  holdCopyOf(target: string): { reached: Promise<void>; release: () => void } {
+    let reached!: () => void;
+    let release!: () => void;
+    const reachedPromise = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const resume = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.hold = { target, reached, resume };
+    return { reached: reachedPromise, release };
+  }
+
+  readonly exists = vi.fn(async (_bucket: string, key: string) => {
+    const rank = this.checksMade;
+    this.checksMade += 1;
+    if (rank === this.failExistsAt) throw new Error("store down");
+    return this.objects.has(key);
+  });
   readonly copy = vi.fn(
     async (source: { key: string }, target: { key: string }): Promise<void> => {
       this.calls.push(`copy:${source.key}->${target.key}`);
       const rank = this.copiesMade;
       this.copiesMade += 1;
-      if (this.failCopies || rank >= this.failCopiesFrom) {
+      const once = this.failCopyOnce === target.key;
+      if (once) this.failCopyOnce = null;
+      if (this.hold !== null && this.hold.target === target.key) {
+        const hold = this.hold;
+        this.hold = null;
+        hold.reached();
+        await hold.resume;
+      }
+      if (this.failCopies || rank >= this.failCopiesFrom || once) {
         throw new Error("store down");
       }
       this.objects.set(target.key, new Date());
@@ -221,6 +255,74 @@ describe("a deleted asset's objects", () => {
     expect(store.objects.get(`trash/${THUMBNAIL}`)).toEqual(trashedAt);
     expect(store.delete).toHaveBeenCalledTimes(1);
     expect(store.delete).toHaveBeenCalledWith("dm-assistant", `trash/${ORIGINAL}`);
+  });
+
+  it("stay when the store cannot say whether the trash holds a copy", async () => {
+    // The first check answers, the second cannot: the copy made on the
+    // first answer is rolled back like a failed copy.
+    const store = new FakeStore();
+    store.objects.set(ORIGINAL, new Date(0));
+    store.objects.set(THUMBNAIL, new Date(0));
+    store.failExistsAt = 1;
+    await seedAsset();
+
+    await expect(serviceFor(store, BACKUP_BUCKET).delete(ASSET)).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+
+    expect(await rowExists()).toBe(true);
+    expect([...store.objects.keys()].sort()).toEqual([ORIGINAL, THUMBNAIL].sort());
+    expect(store.delete).toHaveBeenCalledWith("dm-assistant", `trash/${ORIGINAL}`);
+    expect(store.delete).toHaveBeenCalledTimes(1);
+  });
+
+  it("of one asset are retired by one deletion at a time", async () => {
+    // Two deletions overlap. The first fails on its thumbnail copy; left
+    // alone with the second, its rollback removed the original's copy —
+    // which the second had relied on instead of making its own.
+    const store = new FakeStore();
+    store.objects.set(ORIGINAL, new Date(0));
+    store.objects.set(THUMBNAIL, new Date(0));
+    await seedAsset();
+    const service = serviceFor(store, BACKUP_BUCKET);
+    store.failCopyOnce = `trash/${THUMBNAIL}`;
+    // The store holds the first deletion's thumbnail copy: it has copied
+    // the original and waits.
+    const held = store.holdCopyOf(`trash/${THUMBNAIL}`);
+
+    const first = service.delete(ASSET);
+    await held.reached;
+    const second = service.delete(ASSET);
+    // Time for the second to get as far as it may while the first waits.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    held.release();
+
+    await expect(first).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(second).resolves.toBeUndefined();
+    expect(await rowExists()).toBe(false);
+    expect([...store.objects.keys()].sort()).toEqual(
+      [`trash/${ORIGINAL}`, `trash/${THUMBNAIL}`].sort(),
+    );
+    // The second waited for the first, then made both copies its own.
+    expect(store.calls).toEqual([
+      `copy:${ORIGINAL}->trash/${ORIGINAL}`,
+      `copy:${THUMBNAIL}->trash/${THUMBNAIL}`,
+      `delete:trash/${ORIGINAL}`,
+      `copy:${ORIGINAL}->trash/${ORIGINAL}`,
+      `copy:${THUMBNAIL}->trash/${THUMBNAIL}`,
+      `delete:${ORIGINAL}`,
+      `delete:${THUMBNAIL}`,
+    ]);
+  });
+
+  it("an upload is refused when the store cannot say the identifier is free", async () => {
+    const store = new FakeStore();
+    store.failExistsAt = 0;
+
+    await expect(
+      (serviceFor(store, BACKUP_BUCKET) as unknown as { assertIdIsPreservedNowhere: (id: string) => Promise<void> })
+        .assertIdIsPreservedNowhere(ASSET),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
   it("keep their trash copy when the original's removal fails", async () => {
