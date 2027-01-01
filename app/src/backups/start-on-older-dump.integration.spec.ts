@@ -32,9 +32,9 @@ import { dumpDatabase } from "./dump.js";
 
 /**
  * The restored instance starts on its own (design decision 10): a dump
- * of a database one migration behind, restored into an empty one, and
+ * of a database a few migrations behind, restored into an empty one, and
  * the built application started against it. It must apply the pending
- * migration — visible in the schema, not only in a 200 — and serve.
+ * migrations — visible in the schema, not only in a 200 — and serve.
  *
  * Container mode only: the dump is the server container's pg_dump.
  * Skips explicitly elsewhere. Like the cold-start spec, it needs a built
@@ -52,22 +52,32 @@ const MIGRATIONS = fileURLToPath(new URL("../../drizzle", import.meta.url));
 
 type Journal = { entries: Array<{ idx: number; when: number; tag: string }> };
 
-/** A migrations folder holding every entry but the last, and the tag left out. */
-function olderMigrations(): { folder: string; lastTag: string } {
+/**
+ * A migrations folder holding every entry up to the newest migration
+ * that adds a column, that one left out with all that follow it: what
+ * the start must apply has to be visible in the schema. A migration
+ * that moves data only (a backfill, a slug rewrite) proves nothing
+ * there, however recent it is.
+ */
+function olderMigrations(): { folder: string; lastTag: string; pending: number } {
   const source = JSON.parse(readFileSync(join(MIGRATIONS, "meta", "_journal.json"), "utf8")) as Journal;
-  const kept = source.entries.slice(0, -1);
+  const firstLeftOut = source.entries.findLastIndex(
+    ({ tag }) => addedColumns(join(MIGRATIONS, `${tag}.sql`)).length > 0,
+  );
+  expect(firstLeftOut).toBeGreaterThan(0);
+  const kept = source.entries.slice(0, firstLeftOut);
   const folder = mkdtempSync(join(tmpdir(), "dm-older-schema-"));
   mkdirSync(join(folder, "meta"));
   writeFileSync(join(folder, "meta", "_journal.json"), JSON.stringify({ ...source, entries: kept }));
   for (const { tag } of kept) {
     copyFileSync(join(MIGRATIONS, `${tag}.sql`), join(folder, `${tag}.sql`));
   }
-  return { folder, lastTag: source.entries.at(-1)!.tag };
+  return { folder, lastTag: source.entries[firstLeftOut]!.tag, pending: source.entries.length - firstLeftOut };
 }
 
-/** The columns the last migration adds: `(table, column)` pairs. */
+/** The columns a migration adds: `(table, column)` pairs. */
 function addedColumns(sqlFile: string): Array<[string, string]> {
-  const statements = readFileSync(join(MIGRATIONS, sqlFile), "utf8");
+  const statements = readFileSync(sqlFile, "utf8");
   return [...statements.matchAll(/ALTER TABLE "([^"]+)" ADD COLUMN "([^"]+)"/g)].map(
     ([, table, column]) => [table!, column!],
   );
@@ -110,7 +120,7 @@ suite("the restored instance starts on an older dump", () => {
   const scratch = `dm_older_schema_${process.pid}`;
   const url = withDatabase(TEST_DATABASE_URL, scratch);
   /** What the older database held, for the assertions after the start. */
-  let olderState: { entries: number; added: Array<[string, string]> };
+  let olderState: { entries: number; added: Array<[string, string]>; pending: number };
   let folder: string;
   let server: ChildProcess | undefined;
   let log = "";
@@ -119,10 +129,9 @@ suite("the restored instance starts on an older dump", () => {
     const older = olderMigrations();
     folder = older.folder;
     await recreateDatabase(TEST_DATABASE_URL, scratch);
-    const added = addedColumns(`${older.lastTag}.sql`);
-    expect(added.length).toBeGreaterThan(0);
+    const added = addedColumns(join(MIGRATIONS, `${older.lastTag}.sql`));
 
-    // A database one migration behind, journal entry included.
+    // A database `pending` migrations behind, journal entries included.
     await migrate(drizzle(postgres(url, { max: 1 })), { migrationsFolder: folder });
     const entries = await countJournalEntries(url);
     for (const [table, column] of added) {
@@ -144,7 +153,7 @@ suite("the restored instance starts on an older dump", () => {
     expect(restored.code).toBe(0);
     expect(restored.stderr).toBe("");
     expect(await countJournalEntries(url)).toBe(entries);
-    olderState = { entries, added };
+    olderState = { entries, added, pending: older.pending };
   }, 60_000);
 
   afterAll(async () => {
@@ -181,8 +190,8 @@ suite("the restored instance starts on an older dump", () => {
       await delay(250);
     }
 
-    // One journal entry more: the migration left out was the one applied.
-    expect(await countJournalEntries(url)).toBe(olderState.entries + 1);
+    // The journal entries left out are the ones applied, all of them.
+    expect(await countJournalEntries(url)).toBe(olderState.entries + olderState.pending);
     for (const [table, column] of olderState.added) {
       expect(await columnsOf(url, table)).toContain(column);
     }

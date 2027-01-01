@@ -222,14 +222,14 @@ suite("Restore round trip (integration)", () => {
     const caller = { tokenId, accountId: dm.id, scope: "propose" as const };
 
     await entities.create(
-      { slug: "the-fall-of-ethoria", type: "campaign", perimeter: "campaign", title: "The Fall of Ethoria" },
+      { slug: "campaign-the-fall-of-ethoria", type: "campaign", perimeter: "campaign", title: "The Fall of Ethoria" },
       admin.id,
     );
     await entities.create(
-      { slug: "the-road-north", type: "chapter", perimeter: "campaign", title: "The Road North" },
+      { slug: "chapter-the-road-north", type: "chapter", perimeter: "campaign", title: "The Road North" },
       admin.id,
     );
-    await relationships.attachReference("the-road-north", "campaign", "the-fall-of-ethoria");
+    await relationships.attachReference("chapter-the-road-north", "campaign", "campaign-the-fall-of-ethoria");
 
     // --- A first complete run: the mirror does not hold the asset yet -------
     expect((await backups.runBackup()).status).toBe("ok");
@@ -245,25 +245,25 @@ suite("Restore round trip (integration)", () => {
     });
     const scene = await entities.create(
       {
-        slug: "the-ambush",
+        slug: "scene-the-ambush",
         type: "scene",
         perimeter: "campaign",
         title: "The Ambush",
         fields: {
           illustration: `/api/assets/${ASSET_ID}`,
-          dm_summary: "The party follows @the-road-north and is ambushed at dusk.",
+          dm_summary: "The party follows @chapter-the-road-north and is ambushed at dusk.",
         },
       },
       dm.id,
     );
-    await relationships.attachReference("the-ambush", "chapter", "the-road-north");
+    await relationships.attachReference("scene-the-ambush", "chapter", "chapter-the-road-north");
     const proposal = await proposals.create(
-      { slug: "the-ambush", content: { title: "The Ambush at Dusk" }, justification: "Dusk is the hour." },
+      { slug: "scene-the-ambush", content: { title: "The Ambush at Dusk" }, justification: "Dusk is the hour." },
       caller,
     );
     await review.reject(proposal.id, admin.id);
     const annotation = await annotations.create(
-      { slug: "the-ambush", message: "The road runs north, the party walks south." },
+      { slug: "scene-the-ambush", message: "The road runs north, the party walks south." },
       caller,
     );
     await review.resolve(annotation.id, admin.id);
@@ -282,7 +282,7 @@ suite("Restore round trip (integration)", () => {
 
     // A referenced asset is not deletable: the reference goes first.
     await expect(assets.delete(ASSET_ID)).rejects.toMatchObject({ name: "AssetInUseError" });
-    await entities.update("the-ambush", { fields: { dm_summary: "The party walks south at dusk." } });
+    await entities.update("scene-the-ambush", { fields: { dm_summary: "The party walks south at dusk." } });
     await assets.delete(ASSET_ID);
 
     releaseMirror();
