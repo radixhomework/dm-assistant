@@ -42,14 +42,20 @@ export function planMirror(
  * — the run's dump was taken after that moment, so it references none of
  * them (design decision 5). One trashed during the run waits for the
  * next; an object the store dates not at all waits too.
+ *
+ * The store may date its objects to whole seconds: one trashed after
+ * the run began, in the same second, would read as earlier than it. The
+ * comparison is at that precision — such an object waits for the next
+ * run, which is the safe direction.
  */
 export function planTrashPurge(objects: ReadonlyArray<StoredObjectInfo>, startedAt: Date): string[] {
+  const cutoff = Math.floor(startedAt.getTime() / 1000) * 1000;
   return objects
     .filter(
       (object) =>
         object.key.startsWith(TRASH_PREFIX) &&
         object.lastModified !== null &&
-        object.lastModified.getTime() < startedAt.getTime(),
+        object.lastModified.getTime() < cutoff,
     )
     .map((object) => object.key);
 }
@@ -61,6 +67,12 @@ export function planTrashPurge(objects: ReadonlyArray<StoredObjectInfo>, started
  * marked by the time the retention runs. A dump is a backup only with its
  * marker: one without is another run's failure and goes whatever its
  * number.
+ *
+ * The run's own marked dump is never among them, whatever its stamp: a
+ * clock that went back dates it before dumps that are older, and a run
+ * that deleted the backup it just made would report one that is not
+ * there. It holds one of the `keep` places; the surplus is counted on
+ * the others.
  */
 export function planRetention(
   objects: ReadonlyArray<StoredObjectInfo>,
@@ -74,16 +86,28 @@ export function planRetention(
     if (!markers.has(stamp) && stamp !== currentStamp) doomed.add(key);
   }
   if (keep > 0) {
-    const marked = [...dumps.keys()].filter((stamp) => markers.has(stamp));
-    // The stamps are code-unit ordered, not locale ordered: the oldest
-    // first among the surplus, whatever the runtime's locale.
-    marked.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-    for (const stamp of marked.slice(0, Math.max(0, marked.length - keep))) {
+    const marked = [...dumps.keys()].filter(
+      (stamp) => markers.has(stamp) && stamp !== currentStamp,
+    );
+    marked.sort(byStamp);
+    // The current dump takes a place only if it is there to be kept.
+    const places = keep - (markers.has(currentStamp) && dumps.has(currentStamp) ? 1 : 0);
+    for (const stamp of marked.slice(0, Math.max(0, marked.length - places))) {
       doomed.add(dumps.get(stamp)!);
       doomed.add(layout.marker(stamp));
     }
   }
   return [...doomed];
+}
+
+/**
+ * Code-unit order, not locale order: the stamps are made to sort as
+ * dates, whatever the runtime's locale.
+ */
+function byStamp(a: string, b: string): number {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
 }
 
 /**

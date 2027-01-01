@@ -110,6 +110,18 @@ describe("planTrashPurge", () => {
     expect(planTrashPurge(objects, startedAt)).toEqual(["trash/assets/old/original"]);
   });
 
+  it("leaves an object trashed in the second the run began: the store dates to the second", () => {
+    // The run began at .400; an object trashed at .700 reads as earlier
+    // on a store that keeps whole seconds only.
+    const began = new Date(startedAt.getTime() + 400);
+    const objects = [
+      stored("trash/assets/same-second/original", new Date(startedAt.getTime() + 700)),
+      stored("trash/assets/second-before/original", new Date(startedAt.getTime() - 1)),
+    ];
+
+    expect(planTrashPurge(objects, began)).toEqual(["trash/assets/second-before/original"]);
+  });
+
   it("leaves an object the store dates not at all, and a key outside the trash area", () => {
     const objects = [
       { key: "trash/assets/undated/original", lastModified: null },
@@ -147,6 +159,19 @@ describe("planRetention", () => {
     const doomed = planRetention(objects, 14, stampOfDay(15), layout);
 
     expect(doomed).toEqual([layout.dump(stampOfDay(1)), layout.marker(stampOfDay(1))]);
+  });
+
+  it("never deletes the current run's marked dump, even dated before the others", () => {
+    // The clock went back: the run just completed is stamped before
+    // three dumps that are in fact older, and one place is to be kept.
+    const current = stampOfDay(0);
+    const objects = [...markedDumps(3), stored(layout.dump(current)), stored(layout.marker(current))];
+
+    const doomed = planRetention(objects, 1, current, layout);
+
+    expect(doomed.sort()).toEqual(
+      [1, 2, 3].flatMap((day) => [layout.dump(stampOfDay(day)), layout.marker(stampOfDay(day))]).sort(),
+    );
   });
 
   it("spares the current run's dump even without its marker, and a file that is not a run's", () => {
