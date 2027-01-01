@@ -25,6 +25,18 @@ export function downloadFileName(at: Date): string {
 }
 
 /**
+ * The answer of a dump under way. The dump's own type is opaque to
+ * browsers: an attachment is never rendered, and is not kept in a cache.
+ */
+function sendAsDownload(response: Response, name: string): void {
+  response.status(200);
+  response.setHeader("Content-Type", "application/octet-stream");
+  response.setHeader("Content-Disposition", `attachment; filename="${name}"`);
+  response.setHeader("X-Content-Type-Options", "nosniff");
+  response.setHeader("Cache-Control", "no-store");
+}
+
+/**
  * The backup state and the manual database download (backups-and-restore
  * capability), for administrators only. The download is a dump on
  * demand — the same pipeline as the scheduled run, of the database as it
@@ -51,19 +63,16 @@ export class BackupsController {
   @Throttle(DOWNLOAD_THROTTLE)
   download(@Res() response: Response): void {
     const name = downloadFileName(new Date());
-    // The dump's own type is opaque to browsers; an attachment is never
-    // rendered, and is not kept in a cache.
-    response.status(200);
-    response.setHeader("Content-Type", "application/octet-stream");
-    response.setHeader("Content-Disposition", `attachment; filename="${name}"`);
-    response.setHeader("X-Content-Type-Options", "nosniff");
-    response.setHeader("Cache-Control", "no-store");
-
     const dump = this.dump(this.env.DATABASE_URL);
+    // The headers go with the dump's first byte. Set before it, a dump
+    // that cannot start was refused in a JSON body sent as an
+    // octet-stream attachment: the administrator saved a `.dump` file
+    // holding an error instead of seeing the refusal (PR #27 review).
+    dump.once("data", () => sendAsDownload(response, name));
     dump.on("error", (error: Error) => {
       this.logger.warn(`Database download failed: ${String(error)}`);
-      // Headers go with the first byte: before it, the refusal can still
-      // be an answer; after it, the transfer can only be cut short.
+      // Before the first byte the refusal is still an answer, a JSON
+      // one; after it, the transfer can only be cut short.
       if (response.headersSent) {
         response.destroy(error);
         return;

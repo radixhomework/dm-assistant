@@ -39,7 +39,10 @@ function fakeResponse(): Answer {
   response.setHeader = (name, value) => {
     response.headers[name.toLowerCase()] = value;
   };
-  response.json = vi.fn();
+  // As Express's: the JSON type goes on only when no type was set already.
+  response.json = vi.fn(() => {
+    response.headers["content-type"] ??= "application/json";
+  });
   response.destroy = vi.fn();
   response.resume();
   response.on("data", (chunk: Buffer) => response.written.push(chunk));
@@ -160,6 +163,9 @@ describe("BackupsController.download", () => {
     expect(response.written).toEqual([]);
     expect(response.statusCode).toBe(503);
     expect(response.json).toHaveBeenCalledWith({ code: DOWNLOAD_FAILED, message: DOWNLOAD_FAILED });
+    // A refusal the browser shows, not a `.dump` attachment holding it.
+    expect(response.headers["content-type"]).toBe("application/json");
+    expect(response.headers["content-disposition"]).toBeUndefined();
   });
 
   it("ends a client that walks away, and the dump with it", async () => {

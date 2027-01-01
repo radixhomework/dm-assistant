@@ -132,6 +132,10 @@ An administrator SHALL be able to download, from the Backups tab, a dump of the 
 - **WHEN** an administrator downloads a dump while no backup bucket is configured
 - **THEN** the download succeeds
 
+#### Scenario: A dump that cannot be produced
+- **WHEN** the dump cannot start — `pg_dump` is absent, the database is unreachable
+- **THEN** the administrator's browser receives a refusal as JSON with a stable code, not a download file holding the error
+
 #### Scenario: DM cannot download
 - **WHEN** an account with role `dm` requests the database download
 - **THEN** access is denied
