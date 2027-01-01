@@ -50,7 +50,7 @@ Each run SHALL copy to the backup store every object of the asset bucket that th
 - **THEN** no object is copied
 
 ### Requirement: Deleted assets are destroyed only after a backup covers their loss
-While a backup bucket is configured, deleting an asset SHALL NOT destroy its stored objects at once: they SHALL move to a trash area of the asset bucket, where the application no longer serves them. A run that completes SHALL destroy the trashed objects that were trashed before its dump began, compared at the precision the store dates them — a whole second at the coarsest; it SHALL destroy none other. With no backup bucket configured, a deletion SHALL destroy the objects at once, as it does today.
+While a backup bucket is configured, deleting an asset SHALL NOT destroy its stored objects at once: they SHALL move to a trash area of the asset bucket, where the application no longer serves them. A run that completes SHALL destroy the trashed objects that were trashed before its dump began, compared at the precision the store dates them — a whole second at the coarsest; it SHALL destroy none other. The copies to the trash area SHALL be made before the asset's row is deleted: a copy that fails SHALL leave the asset intact, row and stored objects, and the deletion SHALL be refused, so that it can be asked for again. With no backup bucket configured, a deletion SHALL destroy the objects at once, as it does today.
 
 #### Scenario: An asset deleted during a backup
 - **WHEN** an asset is deleted while a backup is running, after its dump was taken
@@ -67,6 +67,10 @@ While a backup bucket is configured, deleting an asset SHALL NOT destroy its sto
 #### Scenario: An instance without backups keeps its deletions immediate
 - **WHEN** an asset is deleted while no backup bucket is configured
 - **THEN** its objects are destroyed at once, and no trash area is used
+
+#### Scenario: The store refuses a copy to the trash
+- **WHEN** an asset is deleted while backups are configured and the store refuses a copy of one of its objects to the trash area
+- **THEN** the deletion is refused, the asset is intact with its row and its stored objects, the copies the attempt made are removed, and a later deletion of the asset succeeds
 
 #### Scenario: A trashed asset is not served
 - **WHEN** a client requests an asset whose row was deleted

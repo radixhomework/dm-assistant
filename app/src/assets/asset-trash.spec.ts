@@ -24,13 +24,20 @@ class FakeStore {
   readonly objects = new Map<string, Date>();
   readonly calls: string[] = [];
   failCopies = false;
+  /** The copy rank (from 0) at which the store starts failing. */
+  failCopiesFrom = Infinity;
+  private copiesMade = 0;
   failDeletes = false;
 
   readonly exists = vi.fn(async (_bucket: string, key: string) => this.objects.has(key));
   readonly copy = vi.fn(
     async (source: { key: string }, target: { key: string }): Promise<void> => {
       this.calls.push(`copy:${source.key}->${target.key}`);
-      if (this.failCopies) throw new Error("store down");
+      const rank = this.copiesMade;
+      this.copiesMade += 1;
+      if (this.failCopies || rank >= this.failCopiesFrom) {
+        throw new Error("store down");
+      }
       this.objects.set(target.key, new Date());
     },
   );
@@ -94,11 +101,11 @@ describe("a deleted asset's objects", () => {
     expect([...store.objects.keys()].sort()).toEqual(
       [`trash/${ORIGINAL}`, `trash/${THUMBNAIL}`].sort(),
     );
-    // Each object is copied before its original goes.
+    // Both copies stand before the row goes; the originals follow it.
     expect(store.calls).toEqual([
       `copy:${ORIGINAL}->trash/${ORIGINAL}`,
-      `delete:${ORIGINAL}`,
       `copy:${THUMBNAIL}->trash/${THUMBNAIL}`,
+      `delete:${ORIGINAL}`,
       `delete:${THUMBNAIL}`,
     ]);
   });
@@ -135,7 +142,7 @@ describe("a deleted asset's objects", () => {
     expect(store.objects.has(THUMBNAIL)).toBe(false);
   });
 
-  it("stay when the copy to the trash fails: the store's word is not taken", async () => {
+  it("stay, row and all, when the copy to the trash fails: the store's word is not taken", async () => {
     const store = new FakeStore();
     store.objects.set(ORIGINAL, new Date(0));
     store.objects.set(THUMBNAIL, new Date(0));
@@ -146,10 +153,74 @@ describe("a deleted asset's objects", () => {
       ServiceUnavailableException,
     );
 
-    // The row is gone, the bytes are all there, none destroyed.
-    expect(await rowExists()).toBe(false);
+    // The asset is exactly as it was: its row, its bytes, nothing in the
+    // trash — so the deletion can be asked for again (PR #27 review).
+    expect(await rowExists()).toBe(true);
     expect([...store.objects.keys()].sort()).toEqual([ORIGINAL, THUMBNAIL].sort());
     expect(store.delete).not.toHaveBeenCalled();
+  });
+
+  it("stay when the second copy fails: the first one goes, nothing is half in the trash", async () => {
+    const store = new FakeStore();
+    store.objects.set(ORIGINAL, new Date(0));
+    store.objects.set(THUMBNAIL, new Date(0));
+    store.failCopiesFrom = 1;
+    await seedAsset();
+
+    await expect(serviceFor(store, BACKUP_BUCKET).delete(ASSET)).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+
+    expect(await rowExists()).toBe(true);
+    expect([...store.objects.keys()].sort()).toEqual([ORIGINAL, THUMBNAIL].sort());
+    expect(store.delete).toHaveBeenCalledWith("dm-assistant", `trash/${ORIGINAL}`);
+    expect(store.delete).toHaveBeenCalledTimes(1);
+  });
+
+  it("can be asked for again once the store answers", async () => {
+    const store = new FakeStore();
+    store.objects.set(ORIGINAL, new Date(0));
+    store.objects.set(THUMBNAIL, new Date(0));
+    await seedAsset();
+    const service = serviceFor(store, BACKUP_BUCKET);
+    store.failCopies = true;
+    await expect(service.delete(ASSET)).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+    store.failCopies = false;
+    await service.delete(ASSET);
+
+    expect(await rowExists()).toBe(false);
+    expect([...store.objects.keys()].sort()).toEqual(
+      [`trash/${ORIGINAL}`, `trash/${THUMBNAIL}`].sort(),
+    );
+  });
+
+  it("leave no fresh trash copy when the row resists its deletion", async () => {
+    // The copies stand and the row's deletion fails: the copies just made
+    // go again, the ones the trash held already stay.
+    const store = new FakeStore();
+    const trashedAt = new Date(Date.UTC(2026, 11, 1));
+    store.objects.set(ORIGINAL, new Date(0));
+    store.objects.set(THUMBNAIL, new Date(0));
+    store.objects.set(`trash/${THUMBNAIL}`, trashedAt);
+    await seedAsset();
+    const failing = vi.spyOn(testDb, "delete").mockImplementation(() => {
+      throw new Error("connection lost");
+    });
+
+    try {
+      await expect(serviceFor(store, BACKUP_BUCKET).delete(ASSET)).rejects.toThrow("connection lost");
+    } finally {
+      failing.mockRestore();
+    }
+
+    expect(await rowExists()).toBe(true);
+    expect([...store.objects.keys()].sort()).toEqual(
+      [ORIGINAL, THUMBNAIL, `trash/${THUMBNAIL}`].sort(),
+    );
+    expect(store.objects.get(`trash/${THUMBNAIL}`)).toEqual(trashedAt);
+    expect(store.delete).toHaveBeenCalledTimes(1);
+    expect(store.delete).toHaveBeenCalledWith("dm-assistant", `trash/${ORIGINAL}`);
   });
 
   it("keep their trash copy when the original's removal fails", async () => {
