@@ -132,7 +132,7 @@ describe("connectionEnvironment", () => {
       PGAPPNAME: "dm-assistant",
       PGTARGETSESSIONATTRS: "read-write",
       PGCHANNELBINDING: "require",
-      // `ssl` is the driver's alias of sslmode: the explicit one, last, wins.
+      // `ssl` is the driver's alias of sslmode: the explicit one wins.
       PGSSLMODE: "disable",
       PGSEARCH_PATH: "app",
     });
@@ -140,6 +140,16 @@ describe("connectionEnvironment", () => {
     expect(Object.keys(env).filter((name) => /PGFETCH|PGPREPARE|PGMAX/.test(name))).toEqual([]);
     expect(connectionEnvironment("postgres://h/db?ssl=true", {}).PGSSLMODE).toBe("require");
     expect(connectionEnvironment("postgres://h/db?ssl=false", {}).PGSSLMODE).toBe("disable");
+    // The driver's sslmode wins over its ssl alias, whatever their order.
+    expect(connectionEnvironment("postgres://h/db?sslmode=verify-full&ssl=false", {}).PGSSLMODE).toBe(
+      "verify-full",
+    );
+  });
+
+  it("names the negotiation option as libpq does", () => {
+    expect(connectionEnvironment("postgres://h/db?sslnegotiation=direct", {})).toMatchObject({
+      PGSSLNEGOTIATION: "direct",
+    });
   });
 });
 

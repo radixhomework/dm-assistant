@@ -43,7 +43,7 @@ const LIBPQ_NAMES: Readonly<Record<string, string>> = {
   application_name: "PGAPPNAME",
   target_session_attrs: "PGTARGETSESSIONATTRS",
   channel_binding: "PGCHANNELBINDING",
-  sslnegotiation: "PGSSLSNEGOTIATION",
+  sslnegotiation: "PGSSLNEGOTIATION",
 };
 
 /**
@@ -71,16 +71,29 @@ const DRIVER_ONLY_OPTIONS: ReadonlySet<string> = new Set([
   "slot",
 ]);
 
+/**
+ * One host of the list, as the driver reads it: `host`, `host:port`,
+ * `[ipv6]` or `[ipv6]:port`. The port is null where the list leaves it
+ * to libpq's default.
+ */
+function splitHost(address: string): [string, string | null] {
+  if (address.startsWith("[")) {
+    const close = address.indexOf("]");
+    const after = address.slice(close + 1);
+    return [decode(address.slice(1, close)), after.startsWith(":") ? portOf(after.slice(1)) : null];
+  }
+  const colon = address.indexOf(":");
+  if (colon === -1) return [decode(address), null];
+  return [decode(address.slice(0, colon)), portOf(address.slice(colon + 1))];
+}
+
+function portOf(port: string): string | null {
+  return port === "" ? null : port;
+}
+
 /** A `[host], [host]:port` or `[host]:port` list, as the driver reads it. */
 function splitHosts(addresses: string): Array<[string, string | null]> {
-  return addresses
-    .split(",")
-    .filter(Boolean)
-    .map((address) => {
-      const parts =
-        address.match(/^\[([^\]]*)\](?::(\d*))?$/) ?? address.match(/^([^:]*)(?::(\d*))?$/);
-      return [decode(parts![1]!), parts![2] ? parts![2] : null];
-    });
+  return addresses.split(",").filter(Boolean).map(splitHost);
 }
 
 /** The driver's decoding: percent-decoded, or kept as written when malformed. */
@@ -97,6 +110,32 @@ function sslMode(value: string): string {
   if (value === "true" || value === "1") return "require";
   if (value === "false" || value === "0" || value === "disable") return "disable";
   return value;
+}
+
+/** `PGHOST` and `PGPORT` of a host list; a URL without a host means localhost. */
+function hostVariables(targets: ReadonlyArray<readonly [string, string | null]>): NodeJS.ProcessEnv {
+  const variables: NodeJS.ProcessEnv = {
+    // libpq alone would look for a Unix socket; the driver goes over TCP.
+    PGHOST: targets.map(([host]) => host).join(",") || "localhost",
+  };
+  // Empty positions use libpq's default port, even in a mixed list.
+  if (targets.some(([, port]) => port !== null)) {
+    variables.PGPORT = targets.map(([, port]) => port ?? "").join(",");
+  }
+  return variables;
+}
+
+/** The URL's connection options as libpq's variables. */
+function optionVariables(searchParams: URLSearchParams): NodeJS.ProcessEnv {
+  const variables: NodeJS.ProcessEnv = {};
+  for (const [name, value] of searchParams) {
+    if (DRIVER_ONLY_OPTIONS.has(name)) continue;
+    variables[LIBPQ_NAMES[name] ?? `PG${name.toUpperCase()}`] =
+      name === "ssl" ? sslMode(value) : value;
+  }
+  // The driver's sslmode wins over its ssl alias, whatever their order.
+  if (searchParams.has("sslmode")) variables.PGSSLMODE = searchParams.get("sslmode")!;
+  return variables;
 }
 
 /**
@@ -128,21 +167,13 @@ export function connectionEnvironment(
   for (const [name, value] of Object.entries(base)) {
     if (value !== undefined && !CONNECTION_VARIABLES.test(name)) env[name] = value;
   }
-  const targets = splitHosts(authority.slice(at + 1));
-  env.PGHOST = targets.map(([host]) => host).join(",") || "localhost";
-  // Empty positions use libpq's default port, even in a mixed list.
-  if (targets.some(([, port]) => port !== null)) {
-    env.PGPORT = targets.map(([, port]) => port ?? "").join(",");
-  }
+  Object.assign(env, hostVariables(splitHosts(authority.slice(at + 1))));
   const user = colon === -1 ? userinfo : userinfo.slice(0, colon);
   if (user !== "") env.PGUSER = decode(user);
   if (colon !== -1 && userinfo.slice(colon + 1) !== "") env.PGPASSWORD = decode(userinfo.slice(colon + 1));
   const database = tail.pathname.slice(1);
   if (database !== "") env.PGDATABASE = decode(database);
-  for (const [name, value] of tail.searchParams) {
-    if (DRIVER_ONLY_OPTIONS.has(name)) continue;
-    env[LIBPQ_NAMES[name] ?? `PG${name.toUpperCase()}`] = name === "ssl" ? sslMode(value) : value;
-  }
+  Object.assign(env, optionVariables(tail.searchParams));
   return env;
 }
 
