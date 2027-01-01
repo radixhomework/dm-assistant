@@ -21,6 +21,7 @@ import { isForeignKeyViolation, isForeignKeyViolationOf } from "../database/fore
  * whose failure means "this folder is gone". */
 const FOLDER_FK = "assets_folder_id_folders_id_fk";
 import { assetReferences, assets, entities, folders } from "../database/schema.js";
+import { BackupLayout } from "../backups/layout.js";
 import { ENV } from "../config/env.js";
 import { SettingsService } from "../settings/settings.service.js";
 import { parseAssetReferences } from "./asset-references.js";
@@ -37,6 +38,7 @@ import {
 import { ByteLimiter } from "./byte-limiter.js";
 import { StorageService } from "./storage.service.js";
 import { trashedKey } from "./trash.js";
+
 
 /** The whitelist (ARCHITECTURE §6, DM decision of 2026-12-05): the raster
  * images sharp decodes and can thumbnail. "Map sources" stay parked
@@ -244,6 +246,7 @@ export class AssetsService {
     await this.storage.ensureBucket(this.env.S3_BUCKET);
     const taken = await this.db.select({ id: assets.id }).from(assets).where(eq(assets.id, id)).limit(1);
     if (taken.length > 0) throw new AssetIdTakenError();
+    await this.assertIdIsPreservedNowhere(id);
 
     const maxBytes = (await this.settings.getMaxUploadMb()) * MB;
     // A declared size above the cap is refused before any byte moves.
@@ -676,6 +679,26 @@ export class AssetsService {
       .from(assetReferences)
       .where(eq(assetReferences.assetId, id));
     return Number(row?.n ?? 0);
+  }
+
+  /**
+   * An identifier is that of one asset, deleted or not. While backups
+   * are configured, the trash area and the asset mirror keep a deleted
+   * asset's objects under the very keys an upload of the same identifier
+   * writes — and both keep what they hold. A second asset under the same
+   * identifier would be mirrored as the first: a dump referencing the
+   * new one would restore the old bytes (PR #27 review). The reuse is
+   * refused here; nothing is overwritten there.
+   */
+  private async assertIdIsPreservedNowhere(id: string): Promise<void> {
+    if (this.env.BACKUP_S3_BUCKET === "") return;
+    const layout = new BackupLayout(this.env.BACKUP_S3_PREFIX);
+    const keys = [originalKey(id), thumbnailKey(id)];
+    const [inTrash, inMirror] = await Promise.all([
+      Promise.all(keys.map((key) => this.storage.exists(this.env.S3_BUCKET, trashedKey(key)))),
+      Promise.all(keys.map((key) => this.storage.exists(this.env.BACKUP_S3_BUCKET, layout.mirror(key)))),
+    ]);
+    if ([...inTrash, ...inMirror].some(Boolean)) throw new AssetIdTakenError();
   }
 
   /**

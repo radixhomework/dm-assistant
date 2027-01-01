@@ -357,6 +357,37 @@ suite("Restore round trip (integration)", () => {
     expect(sha256(Buffer.concat(servedBytes))).toBe(sha256(bytes));
   }, 120_000);
 
+  it("refuses an asset under the identifier of a deleted one the mirror holds", async () => {
+    // The trash is empty and the identifier has no row: only the mirror
+    // remembers the first asset — and a dump would reference the second.
+    const dm = await moduleRef.get(UsersService).create({
+      username: "reuse-dm",
+      password: PASSWORD,
+      displayName: "The Reuser",
+      role: "dm",
+    });
+    const id = "0b1f2c3d-4e5f-4a6b-8c7d-9876543210fe";
+    const first = await png(24, 16);
+    const upload = (bytes: Buffer, fileName: string) =>
+      assets.upload({ id, fileName, body: Readable.from([bytes]), contentLength: bytes.length, userId: dm.id });
+    await upload(first, "first.png");
+    expect((await backups.runBackup()).status).toBe("ok");
+    await assets.delete(id);
+    // The purge leaves an object trashed in the second the run began: let
+    // that second pass, so this run empties the trash and only the mirror
+    // remembers the asset.
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    expect((await backups.runBackup()).status).toBe("ok");
+    expect(await keysUnder(assetBucket, "trash/")).toEqual([]);
+
+    await expect(upload(await png(48, 32), "second.png")).rejects.toMatchObject({ name: "AssetIdTakenError" });
+
+    // The mirror still holds the first asset's bytes, under the key the
+    // second one would have taken.
+    expect(sha256(await readObject(backupBucket, `${layout.assets}assets/${id}/original`))).toBe(sha256(first));
+    expect(await keysUnder(assetBucket, `assets/${id}/`)).toEqual([]);
+  }, 120_000);
+
   it("selects the marked dump over an unmarked newer one", async () => {
     const marked = await backups.selectLatestBackup();
     expect(marked).not.toBeNull();

@@ -117,4 +117,31 @@ gatewaySuite("Asset gateway with backups configured (integration)", () => {
       expect(codeOf(answer)).toBe("asset_not_found");
     }
   });
+
+  it("refuses an upload under the identifier of an asset the trash holds", async () => {
+    const first = await png(8, 8);
+    const id = crypto.randomUUID();
+    const put = (bytes: Buffer) =>
+      send(port, {
+        method: "PUT",
+        path: `/api/assets/${id}/map.png`,
+        headers: { cookie, "content-type": "image/png", "content-length": String(bytes.length) },
+        chunks: [bytes],
+      });
+    expect((await put(first)).status).toBe(201);
+    expect((await send(port, { method: "DELETE", path: `/api/assets/${id}`, headers: { cookie } })).status).toBe(204);
+
+    // The identifier is the deleted asset's as long as the trash holds its
+    // bytes: another asset under it would be mirrored as the first one.
+    const again = await put(await png(16, 16));
+    expect(again.status).toBe(409);
+    expect(codeOf(again)).toBe("asset_id_taken");
+
+    // Nothing moved: the copies wait as they were, nothing live was written.
+    expect(await keysUnder(`assets/${id}/`)).toEqual([]);
+    expect((await keysUnder(`trash/assets/${id}/`)).sort()).toEqual([
+      `trash/assets/${id}/original`,
+      `trash/assets/${id}/thumbnail.webp`,
+    ]);
+  });
 });

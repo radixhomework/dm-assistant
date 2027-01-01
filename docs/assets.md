@@ -38,7 +38,7 @@ Error codes: `folder_name_taken` (duplicate, case-insensitive), `folder_name_inv
 
 The upload accepts an optional destination: `PUT /api/assets/:id/:fileName?folder=<id>` - an unknown folder id is refused (`folder_not_found`) **before any byte moves**, and the created asset lands in that folder. A folder deleted while the bytes travel is refused the same way, leaving neither an asset nor an object. Moving an asset (`PATCH /api/assets/:id`) never changes its gateway path `/api/assets/<id>`, so every record reference keeps resolving - the record sheets keep rendering the image without any edit.
 
-`:id` is a UUID chosen by the client. It is never reused: uploading over an existing id is refused (`asset_id_taken`).
+`:id` is a UUID chosen by the client. It is never reused, not even for a deleted asset: uploading over an existing id is refused (`asset_id_taken`), and so is an upload under the id of a deleted asset whose files the trash area or the backup mirror still holds — a backup would otherwise restore the old image for the new one.
 
 ### Upload
 
@@ -72,7 +72,7 @@ Refusals:
 | Status | Code | Meaning |
 |---|---|---|
 | 400 | `asset_id_invalid` | The id is not a UUID. |
-| 409 | `asset_id_taken` | An asset already exists under this id. |
+| 409 | `asset_id_taken` | An asset exists under this id, or a deleted one's files are still in the trash area or the backup mirror. |
 | 413 | `asset_too_large` | The upload exceeds the maximum upload size. |
 | 415 | `asset_type_unsupported` | The bytes are not a decodable PNG, JPEG or WebP within the pixel limit. |
 
