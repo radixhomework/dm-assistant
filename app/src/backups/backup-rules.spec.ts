@@ -111,12 +111,12 @@ describe("planTrashPurge", () => {
   });
 
   it("leaves an object trashed in the second the run began: the store dates to the second", () => {
-    // The run began at .400; an object trashed at .700 reads as earlier
-    // on a store that keeps whole seconds only.
+    // The run began at .400; an object trashed at .700 is dated .000 by a
+    // store that keeps whole seconds — earlier than the run, to the millisecond.
     const began = new Date(startedAt.getTime() + 400);
     const objects = [
-      stored("trash/assets/same-second/original", new Date(startedAt.getTime() + 700)),
-      stored("trash/assets/second-before/original", new Date(startedAt.getTime() - 1)),
+      stored("trash/assets/same-second/original", new Date(startedAt.getTime())),
+      stored("trash/assets/second-before/original", new Date(startedAt.getTime() - 1_000)),
     ];
 
     expect(planTrashPurge(objects, began)).toEqual(["trash/assets/second-before/original"]);
