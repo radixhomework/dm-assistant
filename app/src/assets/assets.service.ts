@@ -36,6 +36,8 @@ import {
 } from "./asset-errors.js";
 import { ByteLimiter } from "./byte-limiter.js";
 import { StorageService } from "./storage.service.js";
+import { trashedKey } from "./trash.js";
+
 
 /** The whitelist (ARCHITECTURE §6, DM decision of 2026-12-05): the raster
  * images sharp decodes and can thumbnail. "Map sources" stay parked
@@ -219,6 +221,8 @@ async function liveAssetIds(tx: Tx, wantedIds: string[]): Promise<Set<string>> {
 @Injectable()
 export class AssetsService {
   private readonly logger = new Logger(AssetsService.name);
+  /** The deletions under way, by asset id: the chain each one waits on. */
+  private readonly deletions = new Map<string, Promise<void>>();
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -243,6 +247,7 @@ export class AssetsService {
     await this.storage.ensureBucket(this.env.S3_BUCKET);
     const taken = await this.db.select({ id: assets.id }).from(assets).where(eq(assets.id, id)).limit(1);
     if (taken.length > 0) throw new AssetIdTakenError();
+    await this.assertIdIsPreservedNowhere(id);
 
     const maxBytes = (await this.settings.getMaxUploadMb()) * MB;
     // A declared size above the cap is refused before any byte moves.
@@ -559,13 +564,50 @@ export class AssetsService {
    * The in-use guard lives here for the useful answer (the records)
    * and in the database for the guarantee (RESTRICT).
    */
+  /**
+   * The deletions of one asset run one at a time. Two in flight on the
+   * same id shared the trash copies: the second relied on the copy the
+   * first had made, and the first, failing later, rolled its copy back
+   * — leaving the asset deleted without its original in the trash (PR
+   * #27 review). In-process: the instance is one.
+   */
   async delete(id: string): Promise<void> {
+    const ahead = this.deletions.get(id) ?? Promise.resolve();
+    let leave!: () => void;
+    const turn = new Promise<void>((resolve) => {
+      leave = resolve;
+    });
+    const mine = ahead.then(() => turn);
+    this.deletions.set(id, mine);
+    await ahead;
+    try {
+      await this.deleteOne(id);
+    } finally {
+      leave();
+      // A later deletion keeps the chain; the last one takes it away.
+      if (this.deletions.get(id) === mine) this.deletions.delete(id);
+    }
+  }
+
+  private async deleteOne(id: string): Promise<void> {
     const row = await this.rowById(id);
     const records = await this.referencingRecords(id);
     if (records.length > 0) throw new AssetInUseError(records);
+    const keys = [row.s3Key, row.thumbnailKey];
+    // While a backup bucket is configured, the copies to the trash come
+    // before the row goes: a copy that fails leaves the asset exactly as
+    // it was — row and objects — and the deletion can be asked for again.
+    // The other order committed the row's deletion first, and a failed
+    // copy then answered an error for an asset already gone, whose
+    // originals nothing would ever retire (PR #27 review).
+    const preserved = this.env.BACKUP_S3_BUCKET !== "";
+    const trashed = preserved ? await this.copyToTrash(keys) : [];
     try {
       await this.db.delete(assets).where(eq(assets.id, id));
     } catch (error) {
+      // A copy the trash holds already is not ours to remove; the ones
+      // just made describe a deletion that did not happen.
+      await this.removeQuietly(trashed, "a trash copy of an asset that stays");
       // A reference landed between the check above and the delete, and
       // the database's RESTRICT stopped it: answer as the check would
       // have, with the records (PR review of 2026-12-11).
@@ -574,7 +616,13 @@ export class AssetsService {
       if (racing.length === 0) throw error;
       throw new AssetInUseError(racing);
     }
-    await this.discard([row.s3Key, row.thumbnailKey]);
+    if (preserved) {
+      // The copies stand: the original's removal is best effort. One that
+      // resists stays as an object without a row — the audit says so.
+      await this.removeQuietly(keys, "the original of a trashed object");
+    } else {
+      await this.discard(keys);
+    }
   }
 
   async referencingRecords(id: string): Promise<Array<{ slug: string; title: string }>> {
@@ -677,16 +725,84 @@ export class AssetsService {
     return Number(row?.n ?? 0);
   }
 
+  /**
+   * An identifier stays that of the asset it named while the trash area
+   * holds its objects. While backups are configured, a deleted asset's
+   * objects wait there under the very keys an upload of the same
+   * identifier writes, and the trash keeps what it holds: the next
+   * archive would take the first asset's bytes for the second (PR #27
+   * review). Once the purge has destroyed them the identifier is free
+   * again — every archive is self-contained, so a later one holds the
+   * new asset under that key and an earlier one the old (on-demand-
+   * backup, design decision 10). The reuse is refused here meanwhile;
+   * nothing is overwritten there. A store that cannot answer refuses the
+   * upload as well: an identifier is not declared free on silence.
+   */
+  private async assertIdIsPreservedNowhere(id: string): Promise<void> {
+    if (this.env.BACKUP_S3_BUCKET === "") return;
+    const keys = [originalKey(id), thumbnailKey(id)];
+    let preserved: boolean;
+    try {
+      const inTrash = await Promise.all(
+        keys.map((key) => this.storage.exists(this.env.S3_BUCKET, trashedKey(key))),
+      );
+      preserved = inTrash.some(Boolean);
+    } catch (error) {
+      this.logger.error(`Could not check the identifier "${id}" against the trash: ${String(error)}`);
+      throw new ServiceUnavailableException("asset_storage_unavailable");
+    }
+    if (preserved) throw new AssetIdTakenError();
+  }
+
+  /**
+   * What becomes of a deleted asset's objects (backups-and-restore,
+   * design decision 5). While a backup bucket is configured they move to
+   * the trash area — a server-side copy under `trash/<key>`, then the
+   * original's deletion: the gateway no longer serves them, the bytes
+   * stay until a complete backup covers their loss. Without a bucket
+   * there is no backup to cover it, and they are destroyed at once.
+   *
+   * A copy the trash holds already is left as it is: the trash time of
+   * an object is its copy's date, and a second attempt must not make an
+   * old trash look new. A copy that fails stops before anything is
+   * dropped — the bytes are never lost on the store's word.
+   */
+  private async copyToTrash(keys: string[]): Promise<string[]> {
+    const bucket = this.env.S3_BUCKET;
+    const created: string[] = [];
+    for (const key of keys) {
+      const trashed = trashedKey(key);
+      try {
+        // The existence check is inside the boundary: a store that cannot
+        // answer it fails the deletion like a copy that fails, with the
+        // same rollback of what this attempt made.
+        if (await this.storage.exists(bucket, trashed)) continue;
+        await this.storage.copy({ bucket, key }, { bucket, key: trashed });
+      } catch (error) {
+        this.logger.error(`Could not move "${key}" to the trash: ${String(error)}`);
+        // The copies made so far describe a deletion that does not happen.
+        await this.removeQuietly(created, "a trash copy of an asset that stays");
+        throw new ServiceUnavailableException("asset_storage_unavailable");
+      }
+      created.push(trashed);
+    }
+    return created;
+  }
+
   /** Best effort: an object that resists deletion is logged, the caller goes on. */
-  private async discard(keys: string[]): Promise<void> {
+  private async removeQuietly(keys: string[], what: string): Promise<void> {
     const results = await Promise.allSettled(
       keys.map((key) => this.storage.delete(this.env.S3_BUCKET, key)),
     );
     for (const result of results) {
       if (result.status === "rejected") {
-        this.logger.error(`Could not discard object after a failed upload: ${String(result.reason)}`);
+        this.logger.error(`Could not remove ${what}: ${String(result.reason)}`);
       }
     }
+  }
+
+  private discard(keys: string[]): Promise<void> {
+    return this.removeQuietly(keys, "an object after a failed upload");
   }
 
   /** A refusal answers to the client as itself; anything else is a fault. */

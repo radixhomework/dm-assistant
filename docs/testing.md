@@ -20,6 +20,12 @@ The variables the specs read (`DM_TEST_DATABASE_URL`, `S3_TEST_ENDPOINT`, …) a
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+### Specs that run the server's own binaries
+
+The backup specs (`app/src/backups/restore.integration.spec.ts`, `start-on-older-dump.integration.spec.ts`, `backups.controller.integration.spec.ts`, `dump.integration.spec.ts`) archive (`tar-stream`, read back by the test helper `app/src/testing/tar.ts`), dump and restore with `pg_dump` and `pg_restore` — which must be of the server's major or newer, and which the machine running the suite rarely carries. In container mode the global setup also publishes the Postgres container's id as `DM_TEST_PG_CONTAINER`, and those specs run the binaries that sit beside the server, through `docker exec`. They need the Docker CLI on the `PATH` of the test process.
+
+Under the escape hatch, the database is whatever `DM_TEST_DATABASE_URL` names and the suite cannot exec into it: those specs **skip explicitly** — the run prints `Restore round trip: skipped — …` with the reason — rather than pass on nothing. To exercise them, run once without `DM_TEST_DATABASE_URL`.
+
 Containers need the **Docker daemon to be reachable from the Node that runs the tests** — Testcontainers drives it through its API.
 
 ## Running the tests

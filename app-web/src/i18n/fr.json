@@ -128,6 +128,12 @@
     }
   },
   "common": {
+    "byteSize": {
+      "byte": "{{value}} o",
+      "kilobyte": "{{value}} ko",
+      "megabyte": "{{value}} Mo",
+      "gigabyte": "{{value}} Go"
+    },
     "loading": "Chargement…",
     "error": "Une erreur est survenue",
     "cancel": "Annuler",
@@ -297,6 +303,42 @@
     }
   },
   "admin": {
+    "backups": {
+      "title": "Sauvegardes",
+      "configured": "La base et les images sont sauvegardées hors de l'instance selon la planification configurée.",
+      "notConfigured": "Les sauvegardes ne sont pas configurées. Renseignez BACKUP_S3_BUCKET sur le serveur pour les activer.",
+      "lastRun": "Dernière sauvegarde planifiée",
+      "neverRun": "Aucune sauvegarde planifiée n'a encore tourné.",
+      "statusOk": "Réussie",
+      "statusFailed": "Échouée",
+      "failedReason": "Motif : {{reason}}",
+      "cleanupFailed": "La sauvegarde est complète, mais un nettoyage a échoué : {{reason}}",
+      "archived": "{{size}} archivés",
+      "images_one": "{{count}} image incluse",
+      "images_other": "{{count}} images incluses",
+      "schedule": "Programme",
+      "scheduleValue": "{{expression}}, heure du serveur",
+      "retention": "Conservation",
+      "kept_one": "{{count}} sauvegarde conservée",
+      "kept_other": "{{count}} sauvegardes conservées",
+      "keepAll": "Toutes les sauvegardes sont conservées",
+      "onDemandTitle": "Sauvegardes à la demande",
+      "onDemandHelp": "Une sauvegarde complète de la base et des images, faite maintenant et conservée jusqu'à sa suppression : pour annuler une montée de version qui a mal tourné, ou porter le monde sur un autre environnement. Les sauvegardes planifiées couvrent une panne d'infrastructure, à leur propre rythme.",
+      "start": "Sauvegarder maintenant",
+      "running": "Sauvegarde en cours…",
+      "startLimit": "Limité à 3 sauvegardes par heure. Chacune contient toutes les images.",
+      "none": "Aucune sauvegarde à la demande pour l'instant.",
+      "state": {
+        "running": "En cours",
+        "ready": "Prête",
+        "failed": "Échouée"
+      },
+      "download": "Télécharger",
+      "delete": "Supprimer",
+      "deleteConfirm": "Supprimer cette sauvegarde du magasin de sauvegarde ? Cette action est définitive.",
+      "actionFailed": "L'action n'a pas abouti. Réessayez, ou lisez le journal de l'application.",
+      "loadError": "L'état des sauvegardes n'a pas pu être lu."
+    },
     "title": "Admin",
     "users": "Utilisateurs",
     "createUser": "Créer un utilisateur",
@@ -342,6 +384,7 @@
     "emailOptional": "(facultatif)",
     "worldName": "Nom du monde",
     "tabs": {
+      "backups": "Sauvegardes",
       "users": "Utilisateurs",
       "instance": "Instance",
       "calendar": "Calendrier",
@@ -873,7 +916,11 @@
     "proposal_not_found": "Cette proposition n'existe pas.",
     "proposal_already_decided": "Cette proposition a déjà été acceptée ou refusée.",
     "annotation_not_found": "Cette annotation n'existe pas.",
-    "annotation_already_resolved": "Cette annotation est déjà résolue."
+    "annotation_already_resolved": "Cette annotation est déjà résolue.",
+    "backup_download_failed": "La sauvegarde n'a pas pu être téléchargée. Vérifiez que l'application atteint son magasin de sauvegarde, puis réessayez.",
+    "backup_running": "Une sauvegarde est déjà en cours. Attendez qu'elle se termine, puis redemandez.",
+    "backup_not_configured": "Les sauvegardes ne sont pas configurées : définissez BACKUP_S3_BUCKET sur le serveur pour en faire.",
+    "backup_not_found": "Cette sauvegarde n'existe pas sur le magasin de sauvegarde."
 
   },
   "attribution": {

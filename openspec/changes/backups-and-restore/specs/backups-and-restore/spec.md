@@ -50,7 +50,7 @@ Each run SHALL copy to the backup store every object of the asset bucket that th
 - **THEN** no object is copied
 
 ### Requirement: Deleted assets are destroyed only after a backup covers their loss
-While a backup bucket is configured, deleting an asset SHALL NOT destroy its stored objects at once: they SHALL move to a trash area of the asset bucket, where the application no longer serves them. A run that completes SHALL destroy the trashed objects that were trashed before its dump began; it SHALL destroy none other. With no backup bucket configured, a deletion SHALL destroy the objects at once, as it does today.
+While a backup bucket is configured, deleting an asset SHALL NOT destroy its stored objects at once: they SHALL move to a trash area of the asset bucket, where the application no longer serves them. A run that completes SHALL destroy the trashed objects that were trashed before its dump began, compared at the precision the store dates them — a whole second at the coarsest; it SHALL destroy none other. The copies to the trash area SHALL be made before the asset's row is deleted: a copy that fails SHALL leave the asset intact, row and stored objects, and the deletion SHALL be refused, so that it can be asked for again. The deletions of one asset SHALL run one at a time, and a refusal of the store — a copy, or the answer to whether the trash already holds one — SHALL fail the deletion the same way. With no backup bucket configured, a deletion SHALL destroy the objects at once, as it does today.
 
 #### Scenario: An asset deleted during a backup
 - **WHEN** an asset is deleted while a backup is running, after its dump was taken
@@ -60,9 +60,17 @@ While a backup bucket is configured, deleting an asset SHALL NOT destroy its sto
 - **WHEN** a run completes and the trash area holds objects trashed before that run's dump began
 - **THEN** those objects are destroyed, and none that were trashed later
 
+#### Scenario: An object trashed in the second the run began
+- **WHEN** an object is trashed after a run began, in the same second, and the store dates its objects to whole seconds
+- **THEN** that run leaves the object in the trash area, and the next complete run destroys it
+
 #### Scenario: An instance without backups keeps its deletions immediate
 - **WHEN** an asset is deleted while no backup bucket is configured
 - **THEN** its objects are destroyed at once, and no trash area is used
+
+#### Scenario: The store refuses a copy to the trash
+- **WHEN** an asset is deleted while backups are configured and the store refuses a copy of one of its objects to the trash area
+- **THEN** the deletion is refused, the asset is intact with its row and its stored objects, the copies the attempt made are removed, and a later deletion of the asset succeeds
 
 #### Scenario: A trashed asset is not served
 - **WHEN** a client requests an asset whose row was deleted
@@ -84,7 +92,7 @@ A run that fails before its completion marker is written — the dump cannot be 
 - **THEN** the backup counts as complete, the last run's outcome reports the cleanup failure beside it, and the next run redoes that cleanup
 
 ### Requirement: Retention of database backups
-After its completion marker is written, a run SHALL delete the database dumps that exceed the configured number to keep, oldest first, each with its completion marker. Unmarked dumps — a run's own is marked by then — SHALL be deleted whatever their number. A retention of zero SHALL keep every marked dump. The asset mirror SHALL NOT be pruned.
+After its completion marker is written, a run SHALL delete the database dumps that exceed the configured number to keep, oldest first, each with its completion marker. Unmarked dumps — a run's own is marked by then — SHALL be deleted whatever their number. A run SHALL never delete its own marked dump, whatever its date: it holds one of the places to keep. A retention of zero SHALL keep every marked dump. The asset mirror SHALL NOT be pruned.
 
 #### Scenario: Retention keeps the newest dumps
 - **WHEN** a successful run leaves more marked database dumps than the number configured and the retention is not zero
@@ -97,6 +105,10 @@ After its completion marker is written, a run SHALL delete the database dumps th
 #### Scenario: An unmarked dump goes
 - **WHEN** a successful run ends and the backup store holds another run's dump without a completion marker
 - **THEN** that dump is deleted, and the successful run's own dump stays with its marker
+
+#### Scenario: The clock went back
+- **WHEN** a run completes with a date earlier than dumps that are in fact older, and these exceed the number to keep
+- **THEN** the surplus of the older dumps is deleted, and the run's own dump stays with its marker
 
 ### Requirement: Backup state in the admin panel
 Administrators SHALL see, in a **Backups** tab of the admin panel, whether backups are configured and the date and outcome of the last run, with the reason when it failed. Accounts with role `dm` SHALL be denied the backup endpoints.
@@ -119,6 +131,10 @@ An administrator SHALL be able to download, from the Backups tab, a dump of the 
 #### Scenario: Download without a configured bucket
 - **WHEN** an administrator downloads a dump while no backup bucket is configured
 - **THEN** the download succeeds
+
+#### Scenario: A dump that cannot be produced
+- **WHEN** the dump cannot start — `pg_dump` is absent, the database is unreachable
+- **THEN** the administrator's browser receives a refusal as JSON with a stable code, not a download file holding the error
 
 #### Scenario: DM cannot download
 - **WHEN** an account with role `dm` requests the database download

@@ -484,6 +484,23 @@ describe("AuditService coherence checks", () => {
       expect(await audited.assetAnomalies()).toEqual({ anomalies: [], count: 0 });
     });
 
+    it("reports no anomaly for a deleted asset waiting in the trash area", async () => {
+      await insertAsset("44444444-4444-4444-8444-444444444444", "orig-key", "thumb-key");
+      // A deleted asset's objects, moved aside until a backup covers their
+      // loss: neither orphans nor missing objects.
+      const audited = new AuditService(
+        testDb,
+        storageWithKeys([
+          "orig-key",
+          "thumb-key",
+          "trash/assets/gone/original",
+          "trash/assets/gone/thumbnail.webp",
+        ]),
+        {} as Env,
+      );
+      expect(await audited.assetAnomalies()).toEqual({ anomalies: [], count: 0 });
+    });
+
     /** The audit's database, with `afterRowsRead` run between its rows
      * read (the query that orders by file name) and whatever follows:
      * the deterministic instant of an upload committing mid-check. */

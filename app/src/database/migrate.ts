@@ -47,24 +47,47 @@ export async function runMigrations(
   }
 }
 
+/** The journal's `when` of the last migration the database applied; -1 when none. */
+async function appliedUpTo(client: postgres.Sql): Promise<number> {
+  try {
+    const [row] = await client<
+      Array<{ last: string | number | null }>
+    >`select max(created_at)::text as last from drizzle.__drizzle_migrations`;
+    return row?.last === null || row?.last === undefined ? -1 : Number(row.last);
+  } catch {
+    // No migration table yet: nothing was applied.
+    return -1;
+  }
+}
+
+/**
+ * The tag of the last migration the database applied — the schema the
+ * data stands on, named as the journal names it. Null when none was
+ * applied. A backup's manifest carries it (on-demand-backup): it is
+ * what tells whether an archive predates a migration.
+ */
+export async function lastAppliedMigrationTag(
+  client: postgres.Sql,
+  migrationsFolder: string = MIGRATIONS_FOLDER,
+): Promise<string | null> {
+  const upTo = await appliedUpTo(client);
+  const journal = JSON.parse(
+    await readFile(path.join(migrationsFolder, "meta", "_journal.json"), "utf8"),
+  ) as { entries: Array<{ tag: string; when: number }> };
+  const applied = journal.entries.filter((entry) => entry.when <= upTo);
+  return applied.at(-1)?.tag ?? null;
+}
+
 async function failedMigration(
   client: postgres.Sql,
   migrationsFolder: string,
   error: unknown,
 ): Promise<string | null> {
-  let appliedUpTo = -1;
-  try {
-    const [row] = await client<
-      Array<{ last: string | number | null }>
-    >`select max(created_at)::text as last from drizzle.__drizzle_migrations`;
-    appliedUpTo = row?.last === null || row?.last === undefined ? -1 : Number(row.last);
-  } catch {
-    // No migration table yet: nothing was applied.
-  }
+  const upTo = await appliedUpTo(client);
   const journal = JSON.parse(
     await readFile(path.join(migrationsFolder, "meta", "_journal.json"), "utf8"),
   ) as { entries: Array<{ tag: string; when: number }> };
-  const pending = journal.entries.filter((entry) => entry.when > appliedUpTo);
+  const pending = journal.entries.filter((entry) => entry.when > upTo);
   // postgres.js words a refused statement "Failed query: <sql>".
   const statement = /Failed query:\s*([\s\S]*?)(?:\nparams:|$)/
     .exec(error instanceof Error ? error.message : "")?.[1]

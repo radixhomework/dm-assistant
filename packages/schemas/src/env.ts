@@ -40,6 +40,24 @@ export const envSchema = z.object({
   S3_BUCKET: z.string().min(1).default("dm-assistant"),
   S3_ACCESS_KEY: z.string().min(1).default("minioadmin"),
   S3_SECRET_KEY: z.string().min(1).default("minioadmin"),
+  /**
+   * Backups (docs/backup-restore.md). The bucket enables the scheduled
+   * backup: empty — the default, and what the deployment compose passes
+   * when the environment forgets it — backups are off. The store is the
+   * assets' own (`S3_*`), reached with the same credentials; only the
+   * shape is checked here.
+   */
+  BACKUP_S3_BUCKET: z.string().default(""),
+  /** The root of the backup layout inside the bucket: `<prefix>/db/`,
+   * `<prefix>/assets/`. Lets two instances share a bucket. */
+  BACKUP_S3_PREFIX: z.string().min(1).default("dm-assistant"),
+  /** The scheduled run: five-field cron expression. */
+  BACKUP_CRON: z.string().min(1).default("0 3 * * *"),
+  /** Marked database dumps kept; 0 keeps every one. */
+  BACKUP_KEEP: z.coerce.number().int().min(0).default(14),
+}).refine((env) => env.BACKUP_S3_BUCKET === "" || env.BACKUP_S3_BUCKET !== env.S3_BUCKET, {
+  path: ["BACKUP_S3_BUCKET"],
+  message: "Must differ from S3_BUCKET",
 });
 
 export type Env = z.infer<typeof envSchema>;

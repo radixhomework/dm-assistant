@@ -21,7 +21,7 @@ All endpoints require the session cookie and answer with a stable error code (`e
 | `GET` | `/api/assets?page=1&pageSize=60` | The library: newest first, with each asset's reference count and folder. |
 | `GET` | `/api/assets?folder=<id>` / `?folder=none` | Filter by folder, or the uncategorized assets. |
 | `PATCH` | `/api/assets/:id` | Move and/or rename an asset: `{ "folderId": "<uuid> or null" }`, `{ "fileName": "<display name>" }`, or both in one request - they land together or not at all. Metadata only, references keep resolving. A malformed body answers 400. |
-| `DELETE` | `/api/assets/:id` | Delete an unreferenced asset with its objects. |
+| `DELETE` | `/api/assets/:id` | Delete an unreferenced asset. Its objects go to the trash area while backups are configured, and are destroyed otherwise (see below). |
 
 ### Folders
 
@@ -38,7 +38,7 @@ Error codes: `folder_name_taken` (duplicate, case-insensitive), `folder_name_inv
 
 The upload accepts an optional destination: `PUT /api/assets/:id/:fileName?folder=<id>` - an unknown folder id is refused (`folder_not_found`) **before any byte moves**, and the created asset lands in that folder. A folder deleted while the bytes travel is refused the same way, leaving neither an asset nor an object. Moving an asset (`PATCH /api/assets/:id`) never changes its gateway path `/api/assets/<id>`, so every record reference keeps resolving - the record sheets keep rendering the image without any edit.
 
-`:id` is a UUID chosen by the client. It is never reused: uploading over an existing id is refused (`asset_id_taken`).
+`:id` is a UUID chosen by the client. It is never reused, not even for a deleted asset: uploading over an existing id is refused (`asset_id_taken`), and so is an upload under the id of a deleted asset whose files the trash area still holds — the next backup would otherwise archive the old image under the new asset's key.
 
 ### Upload
 
@@ -72,7 +72,7 @@ Refusals:
 | Status | Code | Meaning |
 |---|---|---|
 | 400 | `asset_id_invalid` | The id is not a UUID. |
-| 409 | `asset_id_taken` | An asset already exists under this id. |
+| 409 | `asset_id_taken` | An asset exists under this id, or a deleted one's files are still in the trash area. |
 | 413 | `asset_too_large` | The upload exceeds the maximum upload size. |
 | 415 | `asset_type_unsupported` | The bytes are not a decodable PNG, JPEG or WebP within the pixel limit. |
 
@@ -96,6 +96,24 @@ Deleting an asset that records reference is refused:
 ```
 
 Remove the reference from each record first. The guarantee also lives in the database: `asset_references.asset_id` is `ON DELETE RESTRICT`.
+
+### The trash area
+
+While a backup bucket is configured (`BACKUP_S3_BUCKET`, see [backup-restore.md](backup-restore.md)), deleting an asset does not destroy its objects at once: a backup being taken at that moment may still reference them. Each object is copied server-side to the trash area of the asset bucket, then the original is deleted:
+
+| Where | Keys | Served by the gateway |
+|---|---|---|
+| The asset's place | `assets/<id>/original`, `assets/<id>/thumbnail.webp` | Gone once the asset is deleted |
+| The trash area | `trash/assets/<id>/original`, `trash/assets/<id>/thumbnail.webp` | Never: its row is gone, so `GET /api/assets/<id>` answers `asset_not_found` |
+
+- **What goes there**: the two objects of every asset deleted while backups are configured. Nothing else ever lands under `trash/`.
+- **When it is destroyed**: by a backup run that completes, for the objects trashed before its dump began. An asset deleted while a run is going waits for the next run. Nothing is destroyed before a run has written its completion marker, so an instance whose every run fails keeps its trash - and says why in the last run's outcome.
+- **What an operator sees**: `trash/…` objects in the asset bucket between a deletion and the next complete backup, beside the live `assets/…` ones. In a backup archive, a trashed object is an entry under the key it was trashed from.
+- **When the store refuses**: the copies are made before the asset's row is deleted. A copy to the trash that fails leaves the asset as it was, row and objects, removes the copies the attempt had made, and the deletion answers `503` (`asset_storage_unavailable`) - the bytes are never dropped on the store's word, and the deletion can be asked for again. An original that resists its deletion stays beside its trash copy, and the coherence audit lists it as an object without a row.
+
+The coherence audit leaves the trash area out of its cross-check: a deleted asset waiting there is neither an orphan nor a missing object.
+
+Without a backup bucket, a deletion destroys the objects at once and no trash area is used: there is no backup to cover their loss.
 
 ## How an upload works
 

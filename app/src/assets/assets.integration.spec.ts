@@ -1,4 +1,3 @@
-import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
 import { putChunked } from "../testing/chunked-request.js";
 import { S3Client, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { NestFactory } from "@nestjs/core";
@@ -16,56 +15,9 @@ import { AssetsService } from "./assets.service.js";
 import { TEST_DATABASE_URL, testDb } from "../testing/test-db.js";
 import { sign } from "cookie-signature";
 import { emptyBucket, noisePng, png, s3TestConfig, testBucket } from "../testing/test-s3.js";
+import { codeOf, send } from "../testing/gateway.js";
 
 const gatewaySuite = s3TestConfig ? describe : describe.skip;
-
-type Answer = { status: number; headers: IncomingHttpHeaders; body: Buffer };
-
-/** A raw HTTP request: full control over Content-Length vs chunked. */
-function send(
-  port: number,
-  options: {
-    method: string;
-    path: string;
-    headers?: Record<string, string>;
-    chunks?: Buffer[];
-  },
-): Promise<Answer> {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    // codeql[clear-text-transmission-of-sensitive-cookie] Test fixture:
-    // the cookie is a signed row of the throwaway test database, sent
-    // over localhost HTTP to this spec's own in-process server.
-    const req = httpRequest(
-      { host: "127.0.0.1", port, method: options.method, path: options.path, headers: options.headers },
-      (res) => {
-        const parts: Buffer[] = [];
-        res.on("data", (part: Buffer) => parts.push(part));
-        res.on("end", () => {
-          settled = true;
-          resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(parts) });
-        });
-        res.on("error", reject);
-      },
-    );
-    // A server that cuts the transfer short (413) resets the socket
-    // while the client may still be writing: the answer is the point,
-    // not the write failure that follows it.
-    req.on("error", (error) => {
-      if (!settled) reject(error);
-    });
-    for (const chunk of options.chunks ?? []) req.write(chunk);
-    req.end();
-  });
-}
-
-function codeOf(answer: Answer): unknown {
-  try {
-    return JSON.parse(answer.body.toString("utf8")).code;
-  } catch {
-    return undefined;
-  }
-}
 
 gatewaySuite("Asset gateway (integration)", () => {
   let app: NestExpressApplication;

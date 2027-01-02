@@ -1,4 +1,5 @@
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadBucketCommand,
@@ -8,6 +9,7 @@ import {
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
+import { Upload } from "@aws-sdk/lib-storage";
 import { Agent as HttpAgent } from "node:http";
 import { Agent as HttpsAgent } from "node:https";
 import { NodeHttpHandler } from "@smithy/node-http-handler";
@@ -84,6 +86,25 @@ export type StoredObject = {
   close: () => void;
 };
 
+/** One object of a listing: its key and when the store last wrote it. */
+export type StoredObjectInfo = {
+  key: string;
+  /** Null when the store dates none: a caller that decides on the date
+   * leaves such an object alone — an undated object is never "old". */
+  lastModified: Date | null;
+};
+
+/** Multipart uploads of streams: parts in flight at once, and the
+ * library's part size (5 MB, S3's minimum). The bytes held in memory
+ * are bounded by their product, whatever the body's size. */
+const STREAM_QUEUE_SIZE = 2;
+const PART_SIZE = 5 * 1024 * 1024;
+
+/** `CopySource` is a URL path: bucket and key, each segment encoded. */
+function copySource(bucket: string, key: string): string {
+  return `/${[bucket, ...key.split("/")].map(encodeURIComponent).join("/")}`;
+}
+
 /**
  * Thin wrapper over the S3 primitives the gateway needs. Bytes are
  * never assembled here: uploads hand the request stream to the SDK,
@@ -93,7 +114,9 @@ export type StoredObject = {
 @Injectable()
 export class StorageService {
   private readonly logger = new Logger(StorageService.name);
-  private bucketReady: string | null = null;
+  /** The buckets known to exist: the asset bucket and, when backups are
+   * configured, the backup bucket — each checked once. */
+  private readonly bucketsReady = new Set<string>();
 
   constructor(@Inject(S3) private readonly client: S3Client) {}
 
@@ -103,9 +126,9 @@ export class StorageService {
    * startup. A failed attempt is forgotten so the next call retries.
    */
   async ensureBucket(bucket: string): Promise<void> {
-    if (this.bucketReady === bucket) return;
+    if (this.bucketsReady.has(bucket)) return;
     await this.createBucketIfNeeded(bucket);
-    this.bucketReady = bucket;
+    this.bucketsReady.add(bucket);
   }
 
   private async createBucketIfNeeded(bucket: string): Promise<void> {
@@ -137,6 +160,51 @@ export class StorageService {
         Key: key,
         Body: body.stream,
         ContentLength: body.contentLength,
+      }),
+    );
+  }
+
+  /**
+   * A body of unknown length to a key, as a multipart upload (the
+   * database dump — design decision 2 of backups-and-restore): parts of
+   * `PART_SIZE`, `STREAM_QUEUE_SIZE` in flight, so at most their product
+   * stands in memory whatever the body's size. A body under one part
+   * goes as a single PUT. A failed upload is aborted: no part of it
+   * stays on the store and nothing appears under the key. Resolves with
+   * the bytes the store took.
+   */
+  async putStream(bucket: string, key: string, body: Readable): Promise<{ bytes: number }> {
+    let bytes = 0;
+    const upload = new Upload({
+      client: this.client,
+      params: { Bucket: bucket, Key: key, Body: body },
+      partSize: PART_SIZE,
+      queueSize: STREAM_QUEUE_SIZE,
+      leavePartsOnError: false,
+    });
+    // The library counts what the store confirmed, part by part.
+    upload.on("httpUploadProgress", (progress: { loaded?: number }) => {
+      if (progress.loaded !== undefined) bytes = Math.max(bytes, progress.loaded);
+    });
+    await upload.done();
+    return { bytes };
+  }
+
+  /**
+   * A server-side copy: the store moves the bytes, they never pass
+   * through the application (the asset mirror, the trash area). The
+   * destination must hold its bucket. One copy carries at most 5 GB —
+   * above the instance's largest possible upload.
+   */
+  async copy(
+    source: { bucket: string; key: string },
+    target: { bucket: string; key: string },
+  ): Promise<void> {
+    await this.client.send(
+      new CopyObjectCommand({
+        Bucket: target.bucket,
+        Key: target.key,
+        CopySource: copySource(source.bucket, source.key),
       }),
     );
   }
@@ -188,24 +256,31 @@ export class StorageService {
     await this.client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
   }
 
-  /**
-   * Every stored key, paginated (ListObjectsV2, continuation-token
-   * cursor — never an unbounded single call). Read side of the
-   * asset-anomaly audit: the object→row direction needs the listing,
-   * the per-row `head()` cannot provide it.
-   */
+  /** Every stored key (ARCHITECTURE §6, the audit's cross-check). */
   async listKeys(bucket: string): Promise<string[]> {
-    const keys: string[] = [];
+    return (await this.listObjects(bucket)).map((object) => object.key);
+  }
+
+  /**
+   * Every stored object under a prefix — the whole bucket without one —
+   * with the date the store last wrote it: the trash purge and the
+   * retention decide on it. Paginated (ListObjectsV2, continuation-token
+   * cursor — never an unbounded single call).
+   */
+  async listObjects(bucket: string, prefix?: string): Promise<StoredObjectInfo[]> {
+    const objects: StoredObjectInfo[] = [];
     let token: string | undefined;
     do {
       const page = await this.client.send(
-        new ListObjectsV2Command({ Bucket: bucket, ContinuationToken: token }),
+        new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }),
       );
       for (const object of page.Contents ?? []) {
-        if (object.Key !== undefined) keys.push(object.Key);
+        if (object.Key !== undefined) {
+          objects.push({ key: object.Key, lastModified: object.LastModified ?? null });
+        }
       }
       token = page.IsTruncated ? page.NextContinuationToken : undefined;
     } while (token !== undefined);
-    return keys;
+    return objects;
   }
 }

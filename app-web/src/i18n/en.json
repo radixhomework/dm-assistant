@@ -128,6 +128,12 @@
     }
   },
   "common": {
+    "byteSize": {
+      "byte": "{{value}} B",
+      "kilobyte": "{{value}} KB",
+      "megabyte": "{{value}} MB",
+      "gigabyte": "{{value}} GB"
+    },
     "loading": "Loading…",
     "error": "Something went wrong",
     "cancel": "Cancel",
@@ -297,6 +303,42 @@
     }
   },
   "admin": {
+    "backups": {
+      "title": "Backups",
+      "configured": "The database and images are backed up outside the instance on the configured schedule.",
+      "notConfigured": "Backups are not configured. Set BACKUP_S3_BUCKET on the server to enable them.",
+      "lastRun": "Last scheduled run",
+      "neverRun": "No scheduled backup has run yet.",
+      "statusOk": "Completed",
+      "statusFailed": "Failed",
+      "failedReason": "Reason: {{reason}}",
+      "cleanupFailed": "The backup is complete, but a cleanup step failed: {{reason}}",
+      "archived": "{{size}} archived",
+      "images_one": "{{count}} image included",
+      "images_other": "{{count}} images included",
+      "schedule": "Schedule",
+      "scheduleValue": "{{expression}}, server time",
+      "retention": "Retention",
+      "kept_one": "{{count}} backup kept",
+      "kept_other": "{{count}} backups kept",
+      "keepAll": "Every backup is kept",
+      "onDemandTitle": "Backups on demand",
+      "onDemandHelp": "A complete backup of the database and the images, taken now and kept until you delete it: to undo an upgrade that went wrong, or to carry the world to another environment. The scheduled backups cover an infrastructure failure on their own clock.",
+      "start": "Back up now",
+      "running": "Backing up…",
+      "startLimit": "Limited to 3 backups an hour. Each one holds every image.",
+      "none": "No backup on demand yet.",
+      "state": {
+        "running": "Running",
+        "ready": "Ready",
+        "failed": "Failed"
+      },
+      "download": "Download",
+      "delete": "Delete",
+      "deleteConfirm": "Delete this backup from the backup store? This cannot be undone.",
+      "actionFailed": "The action could not be completed. Try again, or read the application's log.",
+      "loadError": "The backup state could not be read."
+    },
     "title": "Admin",
     "users": "Users",
     "createUser": "Create user",
@@ -342,6 +384,7 @@
     "emailOptional": "(optional)",
     "worldName": "World name",
     "tabs": {
+      "backups": "Backups",
       "users": "Users",
       "instance": "Instance",
       "calendar": "Calendar",
@@ -873,7 +916,11 @@
     "proposal_not_found": "This proposal does not exist.",
     "proposal_already_decided": "This proposal has already been accepted or rejected.",
     "annotation_not_found": "This annotation does not exist.",
-    "annotation_already_resolved": "This annotation is already resolved."
+    "annotation_already_resolved": "This annotation is already resolved.",
+    "backup_download_failed": "The backup could not be downloaded. Check that the application can reach its backup store, then try again.",
+    "backup_running": "A backup is already running. Wait for it to finish, then ask again.",
+    "backup_not_configured": "Backups are not configured: set BACKUP_S3_BUCKET on the server to back up.",
+    "backup_not_found": "This backup does not exist on the backup store."
 
   },
   "attribution": {

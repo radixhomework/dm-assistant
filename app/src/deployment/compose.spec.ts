@@ -36,16 +36,32 @@ afterAll(() => {
 });
 
 /** Resolves the stack with exactly `vars` on top of the base — an empty
- * env file keeps the developer's own `.env` out of the resolution. */
+ * env file keeps the developer's own `.env` out of the resolution, and
+ * the backup variables are dropped like the session ones, so a shell
+ * that sets them does not leak into a spec about an unset one. */
 function resolve(files: string[], vars: Record<string, string>) {
   const env = { ...process.env };
-  delete env.SESSION_SECRET;
-  delete env.COOKIE_SECURE;
+  for (const name of ["SESSION_SECRET", "COOKIE_SECURE", ...BACKUP_VARIABLES]) {
+    delete env[name];
+  }
   return spawnSync(
     "docker",
     ["compose", ...files, `--env-file`, envFile, "config"],
     { cwd: ROOT, encoding: "utf8", env: { ...env, ...BASE, ...vars } },
   );
+}
+
+/** The backup variables, and the application's default for each. */
+const BACKUP_VARIABLES = [
+  "BACKUP_S3_BUCKET",
+  "BACKUP_CRON",
+  "BACKUP_KEEP",
+  "BACKUP_S3_PREFIX",
+] as const;
+
+/** The lines of the resolved stack that set one variable of the app. */
+function variableLines(output: string, name: string): string[] {
+  return output.split("\n").filter((line) => line.trimStart().startsWith(`${name}:`));
 }
 
 composeSuite("compose files", () => {
@@ -85,5 +101,55 @@ composeSuite("compose files", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("SESSION_SECRET: dev-only-session-secret");
     expect(result.stdout).toMatch(/COOKIE_SECURE: "false"/);
+  });
+
+  // The backup variables (project-skeleton spec): the bucket as the
+  // environment sets it, the other three defaulted as the application
+  // defaults them.
+  it("passes the four backup variables to the application as the environment sets them", () => {
+    const result = resolve(DEPLOYMENT, {
+      BACKUP_S3_BUCKET: "my-backups",
+      BACKUP_KEEP: "0",
+      BACKUP_CRON: "15 4 * * *",
+      BACKUP_S3_PREFIX: "old-world",
+    });
+    expect(result.status).toBe(0);
+    // A "keep everything" retention reaches the container as 0, not as
+    // the compose default.
+    expect(variableLines(result.stdout, "BACKUP_S3_BUCKET")).toEqual([
+      "      BACKUP_S3_BUCKET: my-backups",
+    ]);
+    expect(variableLines(result.stdout, "BACKUP_KEEP")).toEqual(['      BACKUP_KEEP: "0"']);
+    expect(variableLines(result.stdout, "BACKUP_CRON")).toEqual(["      BACKUP_CRON: 15 4 * * *"]);
+    expect(variableLines(result.stdout, "BACKUP_S3_PREFIX")).toEqual([
+      "      BACKUP_S3_PREFIX: old-world",
+    ]);
+  });
+
+  it("reads an unset backup bucket as empty — backups off — and defaults the other three", () => {
+    const result = resolve(DEPLOYMENT, {});
+    expect(result.status).toBe(0);
+    expect(variableLines(result.stdout, "BACKUP_S3_BUCKET")).toEqual(['      BACKUP_S3_BUCKET: ""']);
+    expect(variableLines(result.stdout, "BACKUP_KEEP")).toEqual(['      BACKUP_KEEP: "14"']);
+    expect(variableLines(result.stdout, "BACKUP_CRON")).toEqual(["      BACKUP_CRON: 0 3 * * *"]);
+    expect(variableLines(result.stdout, "BACKUP_S3_PREFIX")).toEqual([
+      "      BACKUP_S3_PREFIX: dm-assistant",
+    ]);
+  });
+
+  it("defaults the local stack's backup bucket, so the local stack backs up", () => {
+    const result = resolve(LOCAL, {});
+    expect(result.status).toBe(0);
+    expect(variableLines(result.stdout, "BACKUP_S3_BUCKET")).toEqual([
+      "      BACKUP_S3_BUCKET: dm-assistant-backups",
+    ]);
+  });
+
+  it("lets a local stack name another backup bucket", () => {
+    const result = resolve(LOCAL, { BACKUP_S3_BUCKET: "scratch" });
+    expect(result.status).toBe(0);
+    expect(variableLines(result.stdout, "BACKUP_S3_BUCKET")).toEqual([
+      "      BACKUP_S3_BUCKET: scratch",
+    ]);
   });
 });

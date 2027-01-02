@@ -1,4 +1,5 @@
 export * from "./auth.js";
+export * from "./backups.js";
 export * from "./entities.js";
 export * from "./env.js";
 export * from "./external-refs.js";
