@@ -61,7 +61,13 @@ function mockAdminApi() {
       if (input === "/api/admin/backups") {
         return {
           ok: true,
-          json: async () => ({ configured: true, lastRun: null, keep: 14, schedule: "0 3 * * *" }),
+          json: async () => ({
+            configured: true,
+            lastRun: null,
+            keep: 14,
+            schedule: "0 3 * * *",
+            manual: [],
+          }),
         };
       }
       return {
@@ -122,7 +128,7 @@ describe("AdminPage tabs (accounts-and-admin spec)", () => {
     );
     // …and the backups tab reads its state from the admin endpoint.
     fireEvent.click(screen.getByRole("tab", { name: "Backups" }));
-    await vi.waitFor(() => expect(screen.getByText("No backup has run yet.")).toBeDefined());
+    await vi.waitFor(() => expect(screen.getByText("No scheduled backup has run yet.")).toBeDefined());
   });
 
   it("denies a dm account", async () => {
