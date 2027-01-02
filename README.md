@@ -86,11 +86,13 @@ way `TRUST_PROXY_HOPS=1` stays required in `.env`.
 
 ## Backups
 
-The application backs itself up: a daily dump of the database and a copy
-of every image, stored on the same S3-compatible store as the images, in
-a bucket of its own. It is off until `BACKUP_S3_BUCKET` is set; the local
-stack turns it on by default. An administrator sees the state of the
-backups and downloads a database dump from **Admin → Backups**.
+The application backs itself up into one archive — the database and every
+image — stored on the same S3-compatible store as the images, in a bucket
+of its own: every day on a schedule, to cover an infrastructure failure,
+and on request, to undo an upgrade or carry the world to another
+environment. Both are off until `BACKUP_S3_BUCKET` is set; the local stack
+turns them on by default. An administrator sees the state of the backups,
+starts a backup on demand and downloads it from **Admin → Backups**.
 
 The procedure, the configuration and the monthly drill are in
 [`docs/backup-restore.md`](docs/backup-restore.md).
