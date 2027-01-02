@@ -530,9 +530,15 @@ describe("BackupsService", () => {
     it("is listed failed with its reason when it failed before its archive reached the store", async () => {
       // A dump that did not run writes no archive: the record alone remains.
       const { service, store, setDump } = harness();
-      const failing = Readable.from([Buffer.from("PGDMP")]);
-      failing.destroy(new Error("pg_dump exited with status 1"));
-      setDump(() => failing);
+      // Fails as it is read, the way a pg_dump that dies does.
+      setDump(
+        () =>
+          new Readable({
+            read() {
+              this.destroy(new Error("pg_dump exited with status 1"));
+            },
+          }),
+      );
       const stamp = stampOn(2, 10);
 
       const outcome = await service.runBackup("manual", stamp);
