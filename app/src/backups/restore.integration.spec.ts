@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 import { S3Client } from "@aws-sdk/client-s3";
 import { Test, type TestingModule } from "@nestjs/testing";
@@ -11,6 +13,7 @@ import { AssetsService } from "../assets/assets.service.js";
 import { createS3Client, StorageService } from "../assets/storage.service.js";
 import { AnnotationsService } from "../annotations/annotations.service.js";
 import { AuthService } from "../auth/auth.service.js";
+import { MIGRATIONS_FOLDER } from "../database/migrate.js";
 import { entities as entityRows } from "../database/schema.js";
 import { EntitiesService } from "../entities/entities.service.js";
 import { ProposalsService } from "../proposals/proposals.service.js";
@@ -20,9 +23,11 @@ import { UsersService } from "../users/users.service.js";
 import {
   TEST_DATABASE_URL,
   databaseOf,
+  dropDatabase,
   recreateDatabase,
   resetTables,
   testDb,
+  withDatabase,
 } from "../testing/test-db.js";
 import {
   containerDumpCommand,
@@ -32,18 +37,21 @@ import {
   pgContainerId,
 } from "../testing/test-postgres.js";
 import { emptyBucket, png, s3TestConfig, testBucket } from "../testing/test-s3.js";
+import { entryBytes, readTar, type TarEntry } from "../testing/tar.js";
 import { DUMP_DATABASE, dumpDatabase } from "./dump.js";
+import { DUMP_ENTRY, MANIFEST_ENTRY } from "./archive.js";
 import { BackupsService } from "./backups.service.js";
 import { BackupLayout, backupStamp } from "./layout.js";
 
 /**
- * The restore round trip (design decision 9), on the real binaries: data
- * and assets written, backed up by a real run, wiped — the database
- * dropped, the asset bucket emptied — and restored from the backup store
- * as the runbook says: the newest marked dump, `pg_restore` into an empty
- * database, the mirror's `assets/` copied back and nothing else. An
- * asset deleted after the dump was taken comes back with the record
- * that references it.
+ * The restore round trip (on-demand-backup, task 3.6), on the real
+ * binaries: data and assets written, a backup taken by a real run, the
+ * database dropped and the asset bucket emptied, then everything
+ * restored from the archive as the runbook says — the newest marked
+ * scheduled backup, `pg_restore` of its dump into an empty database, its
+ * `assets/` entries copied back and nothing else. An asset deleted after
+ * the dump was taken comes back with the record that references it. A
+ * backup on demand restores the same way.
  *
  * Container mode only: pg_dump and pg_restore are the server container's
  * own. Skips explicitly elsewhere.
@@ -62,6 +70,12 @@ type RowCounts = Record<string, number>;
 
 const sha256 = (buffer: Buffer): string => createHash("sha256").update(buffer).digest("hex");
 
+const entryNamed = (entries: TarEntry[], name: string): TarEntry => {
+  const entry = entries.find((candidate) => candidate.name === name);
+  if (entry === undefined) throw new Error(`The archive holds no entry "${name}"`);
+  return entry;
+};
+
 suite("Restore round trip (integration)", () => {
   let moduleRef: TestingModule;
   let backups: BackupsService;
@@ -77,11 +91,11 @@ suite("Restore round trip (integration)", () => {
   let assetBucket: string;
   let backupBucket: string;
 
-  /** Armed by the spec before a run: the mirror step then waits. */
-  let holdAtMirror = false;
-  let releaseMirror: () => void = () => undefined;
-  /** Called once the run's dump is on the store. */
-  let announceDumpStored: () => void = () => undefined;
+  /** Armed by the spec before a run: the listing of the images then waits —
+   * the dump is taken by then — so the spec writes while the run is going. */
+  let holdAtListing = false;
+  let releaseListing: () => void = () => undefined;
+  let announceListingHeld: () => void = () => undefined;
 
   const keysUnder = async (bucket: string, prefix: string): Promise<string[]> =>
     (await storage.listObjects(bucket, prefix)).map((object) => object.key).sort();
@@ -103,8 +117,8 @@ suite("Restore round trip (integration)", () => {
   }
 
   /** Every row of every table, by `schema.table` — the exact counts. */
-  async function rowCounts(): Promise<RowCounts> {
-    const connection = postgres(TEST_DATABASE_URL, { max: 1 });
+  async function rowCounts(url = TEST_DATABASE_URL): Promise<RowCounts> {
+    const connection = postgres(url, { max: 1 });
     const counts: RowCounts = {};
     try {
       const tables = await connection<Array<{ schema: string; table: string }>>`
@@ -121,16 +135,18 @@ suite("Restore round trip (integration)", () => {
     return counts;
   }
 
-  /** The mirror's `assets/` copied back to the asset bucket — nothing else. */
-  async function copyMirrorBack(): Promise<number> {
-    const mirrored = await storage.listObjects(backupBucket, layout.assets);
-    for (const { key } of mirrored) {
-      await storage.copy(
-        { bucket: backupBucket, key },
-        { bucket: assetBucket, key: key.slice(layout.assets.length) },
-      );
+  /** The archive's `assets/` entries copied back to the asset bucket — nothing else. */
+  async function copyAssetsBack(archive: Buffer, entries: TarEntry[]): Promise<string[]> {
+    const copied: string[] = [];
+    for (const entry of entries) {
+      if (!entry.name.startsWith("assets/")) continue;
+      await storage.put(assetBucket, entry.name, {
+        stream: Readable.from([entryBytes(archive, entry)]),
+        contentLength: entry.size,
+      });
+      copied.push(entry.name);
     }
-    return mirrored.length;
+    return copied.sort();
   }
 
   beforeAll(async () => {
@@ -165,25 +181,19 @@ suite("Restore round trip (integration)", () => {
     await storage.ensureBucket(assetBucket);
     await storage.ensureBucket(backupBucket);
 
-    // Two seams on the real store, for the spec's timing: once armed, the
-    // mirror step waits for `releaseMirror` — after the dump is stored,
-    // which `announceDumpStored` says — so the spec writes to the
-    // database and the bucket while the run is going.
+    // One seam on the real store, for the spec's timing: once armed, the
+    // listing of the images waits for `releaseListing` — the dump is
+    // taken by then — and says so through `announceListingHeld`.
     const listKeys = storage.listKeys.bind(storage);
     storage.listKeys = async (bucket: string): Promise<string[]> => {
-      if (bucket === assetBucket && holdAtMirror) {
-        holdAtMirror = false;
+      if (bucket === assetBucket && holdAtListing) {
+        holdAtListing = false;
+        announceListingHeld();
         await new Promise<void>((resolve) => {
-          releaseMirror = resolve;
+          releaseListing = resolve;
         });
       }
       return listKeys(bucket);
-    };
-    const putStream = storage.putStream.bind(storage);
-    storage.putStream = async (bucket: string, key: string, body: Readable) => {
-      const taken = await putStream(bucket, key, body);
-      if (key.endsWith(".dump")) announceDumpStored();
-      return taken;
     };
   }, 60_000);
 
@@ -199,7 +209,7 @@ suite("Restore round trip (integration)", () => {
     await resetTables();
   }, 60_000);
 
-  it("brings back every row and every referenced asset, one deleted mid-run included", async () => {
+  it("brings back every row and every referenced asset from a scheduled backup, one deleted mid-run included", async () => {
     // --- What the world holds -----------------------------------------------
     const users = moduleRef.get(UsersService);
     const admin = await users.create({
@@ -231,9 +241,14 @@ suite("Restore round trip (integration)", () => {
     );
     await relationships.attachReference("chapter-the-road-north", "campaign", "campaign-the-fall-of-ethoria");
 
-    // --- A first complete run: the mirror does not hold the asset yet -------
-    expect((await backups.runBackup()).status).toBe("ok");
-    expect(await keysUnder(backupBucket, layout.assets)).toEqual([]);
+    // --- A first complete run, before the asset exists -----------------------
+    const first = await backups.runBackup();
+    expect(first.status).toBe("ok");
+    expect(first.assetsArchived).toBe(0);
+    expect(await keysUnder(backupBucket, layout.scheduled)).toEqual([
+      layout.marker("scheduled", backupStamp(new Date(first.at))),
+      layout.archive("scheduled", backupStamp(new Date(first.at))),
+    ]);
 
     const bytes = await png(64, 48);
     await assets.upload({
@@ -269,13 +284,13 @@ suite("Restore round trip (integration)", () => {
     await review.resolve(annotation.id, admin.id);
 
     // --- The second run: the reference goes and the asset is deleted while
-    // it is going, after its dump was stored --------------------------------
-    const stored = new Promise<void>((resolve) => {
-      announceDumpStored = resolve;
+    // it is going, after its dump was taken --------------------------------
+    const held = new Promise<void>((resolve) => {
+      announceListingHeld = resolve;
     });
-    holdAtMirror = true;
+    holdAtListing = true;
     const run = backups.runBackup();
-    await stored;
+    await held;
     // The database as the dump has it.
     const dumpedCounts = await rowCounts();
     const dumpedFields = await fieldsOf(scene.id);
@@ -285,44 +300,54 @@ suite("Restore round trip (integration)", () => {
     await entities.update("scene-the-ambush", { fields: { dm_summary: "The party walks south at dusk." } });
     await assets.delete(ASSET_ID);
 
-    releaseMirror();
+    releaseListing();
     const outcome = await run;
     expect(outcome.status).toBe("ok");
-    // The asset's two objects, in the trash, were mirrored under their
+    // The asset's two objects, in the trash, were archived under their
     // original keys — and stayed in the trash: they postdate the run.
-    expect(outcome).toMatchObject({ assetsCopied: 2, trashedDestroyed: 0 });
+    expect(outcome).toMatchObject({ kind: "scheduled", assetsArchived: 2, trashedDestroyed: 0 });
     expect(await keysUnder(assetBucket, "trash/")).toEqual([
       `trash/assets/${ASSET_ID}/original`,
       `trash/assets/${ASSET_ID}/thumbnail.webp`,
-    ]);
-    expect(await keysUnder(backupBucket, layout.assets)).toEqual([
-      `${layout.assets}assets/${ASSET_ID}/original`,
-      `${layout.assets}assets/${ASSET_ID}/thumbnail.webp`,
     ]);
 
     // --- The restore, as the runbook runs it --------------------------------
     const latest = await backups.selectLatestBackup();
     expect(latest).not.toBeNull();
-    const dump = await readObject(backupBucket, latest!.key);
+    expect(latest!.key).toBe(layout.archive("scheduled", backupStamp(new Date(outcome.at))));
+    const archive = await readObject(backupBucket, latest!.key);
+    const entries = readTar(archive);
+    expect(entries.map((entry) => entry.name)).toEqual([
+      MANIFEST_ENTRY,
+      DUMP_ENTRY,
+      `assets/${ASSET_ID}/original`,
+      `assets/${ASSET_ID}/thumbnail.webp`,
+    ]);
+    // The manifest: a scheduled backup, on the schema the test database stands on.
+    const journal = JSON.parse(
+      readFileSync(join(MIGRATIONS_FOLDER, "meta", "_journal.json"), "utf8"),
+    ) as { entries: Array<{ tag: string }> };
+    expect(JSON.parse(entryBytes(archive, entryNamed(entries, MANIFEST_ENTRY)).toString("utf8"))).toEqual({
+      format: 1,
+      kind: "scheduled",
+      takenAt: outcome.at,
+      schema: journal.entries.at(-1)!.tag,
+    });
 
     await recreateDatabase(TEST_DATABASE_URL, databaseOf(TEST_DATABASE_URL));
     await emptyBucket(client, assetBucket);
 
     const database = databaseOf(TEST_DATABASE_URL);
-    const restored = await inPostgresContainer([
-      "pg_restore",
-      "-h",
-      "localhost",
-      "-U",
-      "dm",
-      "-d",
-      database,
-      "--no-owner",
-      "--no-privileges",
-    ], dump);
+    const restored = await inPostgresContainer(
+      ["pg_restore", "-h", "localhost", "-U", "dm", "-d", database, "--no-owner", "--no-privileges"],
+      entryBytes(archive, entryNamed(entries, DUMP_ENTRY)),
+    );
     expect(restored.stderr).toBe("");
     expect(restored.code).toBe(0);
-    expect(await copyMirrorBack()).toBe(2);
+    expect(await copyAssetsBack(archive, entries)).toEqual([
+      `assets/${ASSET_ID}/original`,
+      `assets/${ASSET_ID}/thumbnail.webp`,
+    ]);
 
     // --- Everything is back ---------------------------------------------------
     expect(await rowCounts()).toEqual(dumpedCounts);
@@ -347,7 +372,7 @@ suite("Restore round trip (integration)", () => {
     await expect(auth.login("restore-dm", "not-the-password", {})).rejects.toMatchObject({ status: 401 });
 
     // The asset deleted after the dump: its row is back, and the bytes it
-    // served are under its original key — served for the restored row.
+    // served are under their original key — served for the restored row.
     expect(sha256(await readObject(assetBucket, `assets/${ASSET_ID}/original`))).toBe(sha256(bytes));
     expect(await keysUnder(assetBucket, "trash/")).toEqual([]);
     const served = await assets.open(ASSET_ID, "original");
@@ -357,52 +382,78 @@ suite("Restore round trip (integration)", () => {
     expect(sha256(Buffer.concat(servedBytes))).toBe(sha256(bytes));
   }, 120_000);
 
-  it("refuses an asset under the identifier of a deleted one the mirror holds", async () => {
-    // The trash is empty and the identifier has no row: only the mirror
-    // remembers the first asset — and a dump would reference the second.
-    const dm = await moduleRef.get(UsersService).create({
-      username: "reuse-dm",
-      password: PASSWORD,
-      displayName: "The Reuser",
-      role: "dm",
+  it("restores a backup on demand the same way, into another database", async () => {
+    // The instance as the first test left it: the record, its image, the
+    // accounts. A backup on demand, taken now.
+    const before = await rowCounts();
+    const outcome = await backups.runBackup("manual");
+    expect(outcome.status).toBe("ok");
+    expect(outcome.assetsArchived).toBe(2);
+
+    const listed = await backups.manualBackups();
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({ state: "ready" });
+    const stamp = listed[0]!.stamp;
+    expect(await keysUnder(backupBucket, layout.manual)).toEqual([
+      layout.marker("manual", stamp),
+      layout.archive("manual", stamp),
+    ]);
+    const archive = await readObject(backupBucket, layout.archive("manual", stamp));
+    const entries = readTar(archive);
+    expect(JSON.parse(entryBytes(archive, entryNamed(entries, MANIFEST_ENTRY)).toString("utf8"))).toMatchObject({
+      kind: "manual",
+      schema: journalLastTag(),
     });
-    const id = "0b1f2c3d-4e5f-4a6b-8c7d-9876543210fe";
-    const first = await png(24, 16);
-    const upload = (bytes: Buffer, fileName: string) =>
-      assets.upload({ id, fileName, body: Readable.from([bytes]), contentLength: bytes.length, userId: dm.id });
-    await upload(first, "first.png");
-    expect((await backups.runBackup()).status).toBe("ok");
-    await assets.delete(id);
-    // The purge leaves an object trashed in the second the run began: let
-    // that second pass, so this run empties the trash and only the mirror
-    // remembers the asset.
-    await new Promise((resolve) => setTimeout(resolve, 1_100));
-    expect((await backups.runBackup()).status).toBe("ok");
-    expect(await keysUnder(assetBucket, "trash/")).toEqual([]);
+    expect(entries.filter((entry) => entry.name.startsWith("assets/")).map((entry) => entry.name)).toEqual([
+      `assets/${ASSET_ID}/original`,
+      `assets/${ASSET_ID}/thumbnail.webp`,
+    ]);
 
-    await expect(upload(await png(48, 32), "second.png")).rejects.toMatchObject({ name: "AssetIdTakenError" });
+    // "Another environment": a scratch database, an emptied bucket.
+    const scratch = `dm_restore_manual_${process.pid}`;
+    const url = withDatabase(TEST_DATABASE_URL, scratch);
+    await recreateDatabase(TEST_DATABASE_URL, scratch);
+    await emptyBucket(client, assetBucket);
 
-    // The mirror still holds the first asset's bytes, under the key the
-    // second one would have taken.
-    expect(sha256(await readObject(backupBucket, `${layout.assets}assets/${id}/original`))).toBe(sha256(first));
-    expect(await keysUnder(assetBucket, `assets/${id}/`)).toEqual([]);
+    const restored = await inPostgresContainer(
+      ["pg_restore", "-h", "localhost", "-U", "dm", "-d", scratch, "--no-owner", "--no-privileges"],
+      entryBytes(archive, entryNamed(entries, DUMP_ENTRY)),
+    );
+    expect(restored.code).toBe(0);
+    expect(restored.stderr).toBe("");
+    expect(await rowCounts(url)).toEqual(before);
+    expect(await copyAssetsBack(archive, entries)).toHaveLength(2);
+    expect(sha256(await readObject(assetBucket, `assets/${ASSET_ID}/original`))).toBe(
+      sha256(entryBytes(archive, entryNamed(entries, `assets/${ASSET_ID}/original`))),
+    );
+
+    await dropDatabase(TEST_DATABASE_URL, scratch);
+    await backups.deleteBackupOnDemand(stamp);
+    expect(await keysUnder(backupBucket, layout.manual)).toEqual([]);
   }, 120_000);
 
-  it("selects the marked dump over an unmarked newer one", async () => {
+  it("selects the marked backup over an unmarked newer one", async () => {
     // A backup of its own: the test stands alone, an earlier failure of
     // the suite leaves it nothing to select.
     expect((await backups.runBackup()).status).toBe("ok");
     const marked = await backups.selectLatestBackup();
     expect(marked).not.toBeNull();
-    const orphan = Buffer.from("PGDMP-a-run-that-failed-before-its-marker");
     const later = backupStamp(new Date(Date.parse("2099-01-01T00:00:00.000Z")));
-    await storage.put(backupBucket, layout.dump(later), {
+    const orphan = Buffer.from("TAR-a-run-that-failed-before-its-marker");
+    await storage.put(backupBucket, layout.archive("scheduled", later), {
       stream: Readable.from([orphan]),
       contentLength: orphan.length,
     });
 
     expect(await backups.selectLatestBackup()).toEqual(marked);
 
-    await storage.delete(backupBucket, layout.dump(later));
+    await storage.delete(backupBucket, layout.archive("scheduled", later));
   });
 });
+
+function journalLastTag(): string {
+  const journal = JSON.parse(
+    readFileSync(join(MIGRATIONS_FOLDER, "meta", "_journal.json"), "utf8"),
+  ) as { entries: Array<{ tag: string }> };
+  return journal.entries.at(-1)!.tag;
+}

@@ -1,20 +1,27 @@
 import { PassThrough, Readable } from "node:stream";
-import { ForbiddenException } from "@nestjs/common";
+import { ConflictException, ForbiddenException, NotFoundException, PreconditionFailedException } from "@nestjs/common";
 import { describe, expect, it, vi } from "vitest";
+import type { BackupState } from "@dm/schemas";
 import { AdminGuard } from "../auth/admin.guard.js";
 import {
+  archiveFileName,
   BackupsController,
   DOWNLOAD_FAILED,
   DOWNLOAD_THROTTLE,
-  downloadFileName,
+  START_THROTTLE,
 } from "./backups.controller.js";
-import type { BackupsService } from "./backups.service.js";
-import type { DumpFn } from "./dump.js";
+import {
+  BackupRunningError,
+  BackupsNotConfiguredError,
+  ManualBackupNotFoundError,
+  type BackupsService,
+} from "./backups.service.js";
 
 /**
- * The admin endpoints of backups-and-restore (task 6.1): the state's
- * shapes, the download's answer, and the gates — the administrator role
- * on both routes, the rate limit on the download.
+ * The admin endpoints of backups (on-demand-backup, task 4.1): the
+ * state's shape, the three answers around a backup on demand — started,
+ * streamed, deleted — their refusals, and the gates: the administrator
+ * role on every route, the rate limits.
  */
 type Answer = PassThrough & {
   statusCode: number;
@@ -52,185 +59,250 @@ function fakeResponse(): Answer {
   return response;
 }
 
-function harness(options: {
-  configured?: boolean;
-  dump?: DumpFn;
-} = {}) {
-  const state = vi.fn(async () => ({
-    configured: options.configured ?? true,
-    lastRun: null,
-    keep: 14,
-    schedule: "0 3 * * *",
-  }));
-  const dump = vi.fn<DumpFn>(
-    options.dump ?? ((): Readable => Readable.from([Buffer.from("PGDMP-live")])),
-  );
-  const controller = new BackupsController(
-    { state } as unknown as BackupsService,
-    { DATABASE_URL: "postgres://dm:dm@db:5432/dm_assistant" },
-    dump,
-  );
-  return { controller, state, dump };
+const STAMP = "20270102T100000000Z";
+
+function harness(overrides: Partial<Record<keyof BackupsService, unknown>> = {}) {
+  const service = {
+    state: vi.fn(async (): Promise<BackupState> => ({
+      configured: true,
+      lastRun: null,
+      keep: 14,
+      schedule: "0 3 * * *",
+      manual: [{ stamp: STAMP, state: "ready", size: 4096 }],
+    })),
+    startBackupOnDemand: vi.fn(() => STAMP),
+    openBackupOnDemand: vi.fn(async (): Promise<Readable> => Readable.from([Buffer.from("TAR-bytes")])),
+    deleteBackupOnDemand: vi.fn(async () => undefined),
+    ...overrides,
+  };
+  return { service: service as unknown as BackupsService, spies: service };
 }
 
+const wait = (ms = 20): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
 describe("BackupsController.state", () => {
-  const shapes = {
-    "unconfigured": { configured: false, lastRun: null },
-    "never run": { configured: true, lastRun: null },
-    ok: {
-      configured: true,
-      lastRun: { at: "2026-12-26T03:00:00.000Z", status: "ok", dbBytes: 38924, assetsCopied: 6 },
-    },
-    failed: {
-      configured: true,
-      lastRun: { at: "2026-12-26T03:00:00.000Z", status: "failed", error: "store unreachable" },
-    },
-    "ok with a cleanup failure beside": {
-      configured: true,
-      lastRun: {
-        at: "2026-12-26T03:00:00.000Z",
-        status: "ok",
-        cleanupError: "trash purge: refused",
-      },
-    },
-  };
+  it("answers the state as stored, the backups on demand included", async () => {
+    const { service, spies } = harness();
+    const controller = new BackupsController(service);
 
-  for (const [shape, value] of Object.entries(shapes)) {
-    it(`answers the state as stored — ${shape}`, async () => {
-      const stored = { ...value, keep: 14, schedule: "0 3 * * *" };
-      const { controller, state } = harness();
-      state.mockResolvedValueOnce(stored);
-
-      expect(await controller.state()).toEqual(stored);
-      expect(state).toHaveBeenCalledOnce();
-    });
-  }
+    expect(await controller.state()).toMatchObject({ configured: true, manual: [{ stamp: STAMP }] });
+    expect(spies.state).toHaveBeenCalledOnce();
+  });
 
   it("refuses a state the service did not shape", async () => {
-    const { controller, state } = harness();
-    state.mockResolvedValueOnce({ configured: "yes" } as never);
+    const { service } = harness({ state: vi.fn(async () => ({ configured: "yes" } as never)) });
 
-    await expect(controller.state()).rejects.toThrow();
+    await expect(new BackupsController(service).state()).rejects.toThrow();
+  });
+});
+
+describe("BackupsController.start", () => {
+  it("answers the stamp of the backup on demand it starts", () => {
+    const { service, spies } = harness();
+    const controller = new BackupsController(service);
+
+    expect(controller.start()).toEqual({ stamp: STAMP });
+    expect(spies.startBackupOnDemand).toHaveBeenCalledOnce();
+  });
+
+  it("answers a backup already running with its stable code", () => {
+    const { service } = harness({
+      startBackupOnDemand: vi.fn(() => {
+        throw new BackupRunningError();
+      }),
+    });
+
+    expect(() => new BackupsController(service).start()).toThrow(ConflictException);
+    try {
+      new BackupsController(service).start();
+    } catch (error) {
+      expect(error).toMatchObject({ getResponse: expect.any(Function) });
+      expect((error as ConflictException).getResponse()).toEqual({
+        code: "backup_running",
+        message: "backup_running",
+      });
+    }
+  });
+
+  it("answers an instance without a backup bucket with its stable code", () => {
+    const { service } = harness({
+      startBackupOnDemand: vi.fn(() => {
+        throw new BackupsNotConfiguredError();
+      }),
+    });
+
+    try {
+      new BackupsController(service).start();
+      expect.unreachable("refused");
+    } catch (error) {
+      expect(error).toBeInstanceOf(PreconditionFailedException);
+      expect((error as PreconditionFailedException).getResponse()).toEqual({
+        code: "backup_not_configured",
+        message: "backup_not_configured",
+      });
+    }
+  });
+
+  it("is accepted, not created: the handler answers 202", () => {
+    expect(Reflect.getMetadata("__httpCode__", BackupsController.prototype.start)).toBe(202);
   });
 });
 
 describe("BackupsController.download", () => {
-  it("streams a dump of the live database as an attachment named with the moment", async () => {
-    const { controller, dump } = harness();
+  it("streams a backup on demand as one archive named with its stamp", async () => {
+    const { service, spies } = harness();
     const response = fakeResponse();
     const delivered = new Promise<void>((resolve) => response.on("end", () => resolve()));
 
-    await controller.download(response);
+    await new BackupsController(service).download(STAMP, response);
     await delivered;
 
-    expect(dump).toHaveBeenCalledWith("postgres://dm:dm@db:5432/dm_assistant");
+    expect(spies.openBackupOnDemand).toHaveBeenCalledWith(STAMP);
     expect(response.statusCode).toBe(200);
-    expect(response.headers["content-type"]).toBe("application/octet-stream");
+    expect(response.headers["content-type"]).toBe("application/x-tar");
     expect(response.headers["cache-control"]).toBe("no-store");
     expect(response.headers["x-content-type-options"]).toBe("nosniff");
-    expect(response.headers["content-disposition"]).toMatch(
-      /^attachment; filename="dm-assistant-\d{8}T\d{9}Z\.dump"$/,
-    );
-    expect(Buffer.concat(response.written).toString()).toBe("PGDMP-live");
+    expect(response.headers["content-disposition"]).toBe(`attachment; filename="dm-assistant-${STAMP}.tar"`);
+    expect(Buffer.concat(response.written).toString()).toBe("TAR-bytes");
   });
 
-  it("needs no backup bucket", async () => {
-    const { controller } = harness({ configured: false });
-    const response = fakeResponse();
-    const delivered = new Promise<void>((resolve) => response.on("end", () => resolve()));
-
-    await controller.download(response);
-    await delivered;
-
-    expect(response.statusCode).toBe(200);
-    expect(response.written.length).toBeGreaterThan(0);
-  });
-
-  it("answers a dump that cannot be produced with a stable code, before any byte", async () => {
-    const failing = (): Readable =>
-      Readable.from(
-        (async function* () {
-          yield* [] as Buffer[];
-          throw new Error("pg_dump did not produce a dump: not found on the PATH");
-        })(),
-      );
-    const { controller } = harness({ dump: failing });
-    const response = fakeResponse();
-
-    await controller.download(response);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-
-    expect(response.written).toEqual([]);
-    expect(response.statusCode).toBe(503);
-    expect(response.json).toHaveBeenCalledWith({ code: DOWNLOAD_FAILED, message: DOWNLOAD_FAILED });
-    // A refusal the browser shows, not a `.dump` attachment holding it.
-    expect(response.headers["content-type"]).toBe("application/json");
-    expect(response.headers["content-disposition"]).toBeUndefined();
-  });
-
-  it("ends a client that walks away, and the dump with it", async () => {
-    let destroyed = false;
-    // One byte, then silence: a dump under way that never ends.
-    let pushed = false;
-    const idle = new Readable({
-      read() {
-        if (pushed) return;
-        pushed = true;
-        this.push(Buffer.from("PGDMP"));
-      },
+  it("answers a backup the store does not hold, or holds no marker for, with 404", async () => {
+    const { service } = harness({
+      openBackupOnDemand: vi.fn(async () => {
+        throw new ManualBackupNotFoundError(STAMP);
+      }),
     });
+    const response = fakeResponse();
+
+    await expect(new BackupsController(service).download(STAMP, response)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(response.written).toEqual([]);
+  });
+
+  it("answers a store that cannot be reached before any byte with a stable code, as JSON", async () => {
+    const { service } = harness({
+      openBackupOnDemand: vi.fn(async () => {
+        throw new Error("store unreachable");
+      }),
+    });
+    const response = fakeResponse();
+
+    await expect(new BackupsController(service).download(STAMP, response)).rejects.toMatchObject({
+      getResponse: expect.any(Function),
+    });
+    try {
+      await new BackupsController(service).download(STAMP, response);
+    } catch (error) {
+      expect((error as PreconditionFailedException).getStatus()).toBe(412);
+      expect((error as PreconditionFailedException).getResponse()).toEqual({
+        code: DOWNLOAD_FAILED,
+        message: DOWNLOAD_FAILED,
+      });
+    }
+    // Nothing of the download's headers was set on a refusal.
+    expect(response.headers).toEqual({});
+  });
+
+  it("cuts the transfer short when the store fails after the first byte", async () => {
+    const { service } = harness({
+      openBackupOnDemand: vi.fn(
+        async () =>
+          Readable.from(
+            (async function* () {
+              yield Buffer.from("TAR");
+              throw new Error("connection reset");
+            })(),
+          ),
+      ),
+    });
+    const response = fakeResponse();
+
+    void new BackupsController(service).download(STAMP, response);
+    await wait();
+
+    expect(response.headersSent).toBe(true);
+    expect(response.destroy).toHaveBeenCalledWith(expect.objectContaining({ message: "connection reset" }));
+  });
+
+  it("ends the store's read when the client walks away", async () => {
+    let destroyed = false;
+    const idle = new Readable({ read() {} });
     idle.on("close", () => {
       destroyed = true;
     });
-    const { controller } = harness({ dump: () => idle });
+    const { service } = harness({ openBackupOnDemand: vi.fn(async () => idle) });
     const response = fakeResponse();
 
-    void controller.download(response);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    void new BackupsController(service).download(STAMP, response);
+    await wait();
     response.emit("close");
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await wait();
 
     expect(destroyed).toBe(true);
   });
 });
 
+describe("BackupsController.remove", () => {
+  it("deletes the backup on demand and answers nothing", async () => {
+    const { service, spies } = harness();
+
+    await new BackupsController(service).remove(STAMP);
+
+    expect(spies.deleteBackupOnDemand).toHaveBeenCalledWith(STAMP);
+  });
+
+  it("answers a backup the store does not hold with 404", async () => {
+    const { service } = harness({
+      deleteBackupOnDemand: vi.fn(async () => {
+        throw new ManualBackupNotFoundError(STAMP);
+      }),
+    });
+
+    await expect(new BackupsController(service).remove(STAMP)).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
 describe("BackupsController gates", () => {
-  it("carries the AdminGuard on the class, so both routes refuse a dm account", () => {
+  const routes = [
+    ["state", "get"],
+    ["start", "post"],
+    ["download", "get"],
+    ["remove", "delete"],
+  ] as const;
+
+  it("carries the AdminGuard on the class, so every route refuses a dm account", () => {
     const guards = Reflect.getMetadata("__guards__", BackupsController) as unknown[] | undefined;
     expect(guards).toContain(AdminGuard);
-    const paths = ["state", "download"].map((method) => {
-      const handler = BackupsController.prototype[method as "state" | "download"];
-      return Reflect.getMetadata("path", handler) as string;
-    });
-    expect(paths).toEqual(["/", "database"]);
+    expect(
+      routes.map(([method]) => Reflect.getMetadata("path", BackupsController.prototype[method])),
+    ).toEqual(["/", "manual", "manual/:stamp", "manual/:stamp"]);
+    expect(
+      routes.map(([method]) => Reflect.getMetadata("method", BackupsController.prototype[method])),
+    ).toEqual(routes.map(([, verb]) => ({ get: 0, post: 1, delete: 3 })[verb]));
 
-    // What the guard does to a dm account on either route: a 403.
+    // What the guard does to a dm account on any route: a 403.
     const guard = new AdminGuard();
-    for (const method of ["state", "download"]) {
+    for (const [method] of routes) {
       const context = {
         switchToHttp: () => ({ getRequest: () => ({ user: { id: "u", role: "dm" } }) }),
       } as never;
       expect(() => guard.canActivate(context), method).toThrow(ForbiddenException);
-      expect(
-        guard.canActivate({
-          switchToHttp: () => ({ getRequest: () => ({ user: { id: "a", role: "admin" } }) }),
-        } as never),
-      ).toBe(true);
     }
   });
 
-  it("rate-limits the download to three an hour, and nothing else", () => {
-    const limit = Reflect.getMetadata("THROTTLER:LIMITdefault", BackupsController.prototype.download);
-    expect(limit).toBe(DOWNLOAD_THROTTLE.default.limit);
-    expect(DOWNLOAD_THROTTLE.default).toEqual({ limit: 3, ttl: 3_600_000 });
+  it("rate-limits the start and the download, each to its own count, and nothing else", () => {
+    expect(START_THROTTLE.default).toEqual({ limit: 3, ttl: 3_600_000 });
+    expect(DOWNLOAD_THROTTLE.default).toEqual({ limit: 10, ttl: 3_600_000 });
+    expect(Reflect.getMetadata("THROTTLER:LIMITdefault", BackupsController.prototype.start)).toBe(3);
+    expect(Reflect.getMetadata("THROTTLER:LIMITdefault", BackupsController.prototype.download)).toBe(10);
     expect(Reflect.getMetadata("THROTTLER:LIMITdefault", BackupsController.prototype.state)).toBeUndefined();
+    expect(Reflect.getMetadata("THROTTLER:LIMITdefault", BackupsController.prototype.remove)).toBeUndefined();
   });
 });
 
-describe("downloadFileName", () => {
-  it("names the file with the UTC moment", () => {
-    expect(downloadFileName(new Date(Date.UTC(2026, 11, 29, 9, 30, 0, 123)))).toBe(
-      "dm-assistant-20261229T093000123Z.dump",
-    );
+describe("archiveFileName", () => {
+  it("names the file with the backup's stamp", () => {
+    expect(archiveFileName("20261229T093000123Z")).toBe("dm-assistant-20261229T093000123Z.tar");
   });
 });

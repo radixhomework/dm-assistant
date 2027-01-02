@@ -59,8 +59,12 @@ export const errorCodes = [
   "proposal_already_decided",
   "annotation_not_found",
   "annotation_already_resolved",
-  // Backups (backups-and-restore): the manual database download could
-  // not produce a dump.
+  // Backups (backups-and-restore, on-demand-backup): an archive could
+  // not be streamed; a backup on demand was asked for while one runs;
+  // none can run without a backup bucket; the named one is not stored.
   "backup_download_failed",
+  "backup_running",
+  "backup_not_configured",
+  "backup_not_found",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];

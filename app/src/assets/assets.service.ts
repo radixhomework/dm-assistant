@@ -21,7 +21,6 @@ import { isForeignKeyViolation, isForeignKeyViolationOf } from "../database/fore
  * whose failure means "this folder is gone". */
 const FOLDER_FK = "assets_folder_id_folders_id_fk";
 import { assetReferences, assets, entities, folders } from "../database/schema.js";
-import { BackupLayout } from "../backups/layout.js";
 import { ENV } from "../config/env.js";
 import { SettingsService } from "../settings/settings.service.js";
 import { parseAssetReferences } from "./asset-references.js";
@@ -727,29 +726,29 @@ export class AssetsService {
   }
 
   /**
-   * An identifier is that of one asset, deleted or not. While backups
-   * are configured, the trash area and the asset mirror keep a deleted
-   * asset's objects under the very keys an upload of the same identifier
-   * writes — and both keep what they hold. A second asset under the same
-   * identifier would be mirrored as the first: a dump referencing the
-   * new one would restore the old bytes (PR #27 review). The reuse is
-   * refused here; nothing is overwritten there. A store that cannot
-   * answer refuses the upload as well: an identifier is not declared
-   * free on silence.
+   * An identifier stays that of the asset it named while the trash area
+   * holds its objects. While backups are configured, a deleted asset's
+   * objects wait there under the very keys an upload of the same
+   * identifier writes, and the trash keeps what it holds: the next
+   * archive would take the first asset's bytes for the second (PR #27
+   * review). Once the purge has destroyed them the identifier is free
+   * again — every archive is self-contained, so a later one holds the
+   * new asset under that key and an earlier one the old (on-demand-
+   * backup, design decision 10). The reuse is refused here meanwhile;
+   * nothing is overwritten there. A store that cannot answer refuses the
+   * upload as well: an identifier is not declared free on silence.
    */
   private async assertIdIsPreservedNowhere(id: string): Promise<void> {
     if (this.env.BACKUP_S3_BUCKET === "") return;
-    const layout = new BackupLayout(this.env.BACKUP_S3_PREFIX);
     const keys = [originalKey(id), thumbnailKey(id)];
     let preserved: boolean;
     try {
-      const [inTrash, inMirror] = await Promise.all([
-        Promise.all(keys.map((key) => this.storage.exists(this.env.S3_BUCKET, trashedKey(key)))),
-        Promise.all(keys.map((key) => this.storage.exists(this.env.BACKUP_S3_BUCKET, layout.mirror(key)))),
-      ]);
-      preserved = [...inTrash, ...inMirror].some(Boolean);
+      const inTrash = await Promise.all(
+        keys.map((key) => this.storage.exists(this.env.S3_BUCKET, trashedKey(key))),
+      );
+      preserved = inTrash.some(Boolean);
     } catch (error) {
-      this.logger.error(`Could not check the identifier "${id}" against the trash and the mirror: ${String(error)}`);
+      this.logger.error(`Could not check the identifier "${id}" against the trash: ${String(error)}`);
       throw new ServiceUnavailableException("asset_storage_unavailable");
     }
     if (preserved) throw new AssetIdTakenError();

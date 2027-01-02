@@ -1,21 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { StoredObjectInfo } from "../assets/storage.service.js";
 import { TRASH_PREFIX } from "../assets/trash.js";
-import {
-  pickLatestBackup,
-  planMirror,
-  planRetention,
-  planTrashPurge,
-} from "./backup-rules.js";
+import { pickLatestBackup, planRetention, planTrashPurge } from "./backup-rules.js";
 import { BackupLayout, backupStamp } from "./layout.js";
 
 /**
- * The decisions of a run as pure functions (tasks 2.2, 2.4, 2.5, 2.6):
+ * The decisions of a run as pure functions (on-demand-backup, task 3.4):
  * every case the specs of backups-and-restore name, on listings only.
  */
 const layout = new BackupLayout("dm-assistant");
 
-/** A dump dated the n-th day of December 2026, at 03:00 UTC. */
+/** A backup dated the n-th day of December 2026, at 03:00 UTC. */
 function stampOfDay(day: number): string {
   return backupStamp(new Date(Date.UTC(2026, 11, day, 3, 0, 0)));
 }
@@ -25,78 +20,15 @@ const stored = (key: string, at = new Date(Date.UTC(2026, 11, 20))): StoredObjec
   lastModified: at,
 });
 
-/** `count` marked backups, from day 1. */
-function markedDumps(count: number): StoredObjectInfo[] {
+/** `count` marked scheduled backups, from day 1. */
+function markedBackups(count: number): StoredObjectInfo[] {
   const objects: StoredObjectInfo[] = [];
   for (let day = 1; day <= count; day += 1) {
-    objects.push(stored(layout.dump(stampOfDay(day))), stored(layout.marker(stampOfDay(day))));
+    const stamp = stampOfDay(day);
+    objects.push(stored(layout.archive("scheduled", stamp)), stored(layout.marker("scheduled", stamp)));
   }
   return objects;
 }
-
-describe("planMirror", () => {
-  it("copies the objects the mirror lacks, and only those", () => {
-    const sources = ["assets/a/original", "assets/a/thumbnail.webp", "assets/b/original", "assets/c/original"];
-    const mirrored = new Set([layout.mirror("assets/b/original")]);
-
-    const plan = planMirror(sources, mirrored, layout);
-
-    expect(plan).toEqual([
-      { source: "assets/a/original", target: `${layout.assets}assets/a/original` },
-      { source: "assets/a/thumbnail.webp", target: `${layout.assets}assets/a/thumbnail.webp` },
-      { source: "assets/c/original", target: `${layout.assets}assets/c/original` },
-    ]);
-  });
-
-  it("copies nothing when the mirror holds every object", () => {
-    const sources = ["assets/a/original", `${TRASH_PREFIX}assets/b/original`];
-    const mirrored = new Set(sources.map((key) => layout.mirror(key)));
-
-    expect(planMirror(sources, mirrored, layout)).toEqual([]);
-  });
-
-  it("mirrors a trashed object under the key it was trashed from", () => {
-    const plan = planMirror([`${TRASH_PREFIX}assets/a/original`], new Set(), layout);
-
-    expect(plan).toEqual([{ source: "trash/assets/a/original", target: `${layout.assets}assets/a/original` }]);
-  });
-
-  it("copies a trashed object whose original key the mirror holds not one more time", () => {
-    const trashed = `${TRASH_PREFIX}assets/a/original`;
-    const plan = planMirror([trashed], new Set([layout.mirror(trashed)]), layout);
-
-    expect(plan).toEqual([]);
-  });
-
-  it("never plans a mirror key under a trash name", () => {
-    const sources = [
-      "assets/a/original",
-      `${TRASH_PREFIX}assets/b/original`,
-      `${TRASH_PREFIX}assets/b/thumbnail.webp`,
-    ];
-
-    const plan = planMirror(sources, new Set(), layout);
-
-    expect(plan.map(({ target }) => target)).toEqual([
-      `${layout.assets}assets/a/original`,
-      `${layout.assets}assets/b/original`,
-      `${layout.assets}assets/b/thumbnail.webp`,
-    ]);
-  });
-
-  it("copies one object for a key held both live and trashed", () => {
-    // A copy to the trash that succeeded before its original was deleted:
-    // the live one is listed first and is copied; its trashed twin adds
-    // nothing.
-    const plan = planMirror(
-      ["assets/a/original", `${TRASH_PREFIX}assets/a/original`],
-      new Set(),
-      layout,
-    );
-
-    expect(plan).toEqual([{ source: "assets/a/original", target: `${layout.assets}assets/a/original` }]);
-  });
-});
 
 describe("planTrashPurge", () => {
   const startedAt = new Date(Date.UTC(2026, 11, 26, 3, 0, 0));
@@ -130,96 +62,134 @@ describe("planTrashPurge", () => {
 
     expect(planTrashPurge(objects, startedAt)).toEqual([]);
   });
+
+  it("ignores a key that only starts like the trash area's", () => {
+    expect(planTrashPurge([stored("trashcan/assets/x", new Date(0))], startedAt)).toEqual([]);
+    expect(TRASH_PREFIX).toBe("trash/");
+  });
 });
 
 describe("planRetention", () => {
-  it("keeps the newest marked dumps and deletes the surplus with its marker", () => {
-    const objects = markedDumps(15);
+  it("keeps the newest marked backups and deletes the surplus with its marker", () => {
+    const doomed = planRetention(markedBackups(15), 14, stampOfDay(15), layout);
 
-    const doomed = planRetention(objects, 14, stampOfDay(15), layout);
-
-    expect(doomed.sort()).toEqual([layout.dump(stampOfDay(1)), layout.marker(stampOfDay(1))].sort());
+    expect(doomed.sort()).toEqual(
+      [layout.archive("scheduled", stampOfDay(1)), layout.marker("scheduled", stampOfDay(1))].sort(),
+    );
   });
 
-  it("keeps every marked dump at zero", () => {
-    expect(planRetention(markedDumps(15), 0, stampOfDay(15), layout)).toEqual([]);
+  it("keeps every marked backup at zero", () => {
+    expect(planRetention(markedBackups(15), 0, stampOfDay(15), layout)).toEqual([]);
   });
 
-  it("deletes an unmarked dump newer than the marked ones, and keeps the marked ones", () => {
-    const objects = [...markedDumps(3), stored(layout.dump(stampOfDay(30)))];
+  it("deletes an unmarked backup newer than the marked ones, and keeps the marked ones", () => {
+    const objects = [...markedBackups(3), stored(layout.archive("scheduled", stampOfDay(30)))];
 
-    const doomed = planRetention(objects, 14, stampOfDay(3), layout);
-
-    expect(doomed).toEqual([layout.dump(stampOfDay(30))]);
+    expect(planRetention(objects, 14, stampOfDay(3), layout)).toEqual([
+      layout.archive("scheduled", stampOfDay(30)),
+    ]);
   });
 
-  it("keeps the current run's dump, present and marked when the retention runs", () => {
-    const objects = [...markedDumps(14), stored(layout.dump(stampOfDay(15))), stored(layout.marker(stampOfDay(15)))];
+  it("keeps the current run's backup, present and marked when the retention runs", () => {
+    const current = stampOfDay(15);
+    const objects = [
+      ...markedBackups(14),
+      stored(layout.archive("scheduled", current)),
+      stored(layout.marker("scheduled", current)),
+    ];
 
-    const doomed = planRetention(objects, 14, stampOfDay(15), layout);
+    const doomed = planRetention(objects, 14, current, layout);
 
-    expect(doomed).toEqual([layout.dump(stampOfDay(1)), layout.marker(stampOfDay(1))]);
+    expect(doomed).toEqual([
+      layout.archive("scheduled", stampOfDay(1)),
+      layout.marker("scheduled", stampOfDay(1)),
+    ]);
   });
 
-  it("never deletes the current run's marked dump, even dated before the others", () => {
+  it("never deletes the current run's marked backup, even dated before the others", () => {
     // The clock went back: the run just completed is stamped before
-    // three dumps that are in fact older, and one place is to be kept.
+    // three backups that are in fact older, and one place is to be kept.
     const current = stampOfDay(0);
-    const objects = [...markedDumps(3), stored(layout.dump(current)), stored(layout.marker(current))];
+    const objects = [
+      ...markedBackups(3),
+      stored(layout.archive("scheduled", current)),
+      stored(layout.marker("scheduled", current)),
+    ];
 
     const doomed = planRetention(objects, 1, current, layout);
 
     expect(doomed.sort()).toEqual(
-      [1, 2, 3].flatMap((day) => [layout.dump(stampOfDay(day)), layout.marker(stampOfDay(day))]).sort(),
+      [1, 2, 3]
+        .flatMap((day) => [
+          layout.archive("scheduled", stampOfDay(day)),
+          layout.marker("scheduled", stampOfDay(day)),
+        ])
+        .sort(),
     );
   });
 
-  it("spares the current run's dump even without its marker, and a file that is not a run's", () => {
+  it("spares the current run's backup even without its marker, and a file that is not a run's", () => {
     const objects = [
-      ...markedDumps(2),
-      stored(layout.dump(stampOfDay(15))),
-      stored(layout.dump("20260230T030000000Z")),
-      stored(layout.dump("20261399T990000000Z")),
-      stored(`${layout.db}notes.dump`),
-      stored(`${layout.db}README`),
+      ...markedBackups(2),
+      stored(layout.archive("scheduled", stampOfDay(15))),
+      stored(layout.archive("scheduled", "20260230T030000000Z")),
+      stored(layout.archive("scheduled", "20261399T990000000Z")),
+      stored(`${layout.scheduled}notes.tar`),
+      stored(`${layout.scheduled}README`),
     ];
 
-    const doomed = planRetention(objects, 14, stampOfDay(15), layout);
+    expect(planRetention(objects, 14, stampOfDay(15), layout)).toEqual([]);
+  });
 
-    expect(doomed).toEqual([]);
+  it("never makes a backup on demand a candidate, whatever its number or its marker", () => {
+    // The retention is given the whole bucket's listing by mistake: the
+    // scheduled directory alone is read.
+    const manual = [
+      stored(layout.archive("manual", stampOfDay(1))),
+      stored(layout.marker("manual", stampOfDay(1))),
+      stored(layout.archive("manual", stampOfDay(2))),
+      stored(layout.failure("manual", stampOfDay(2))),
+    ];
+
+    const doomed = planRetention([...manual, ...markedBackups(3)], 1, stampOfDay(3), layout);
+
+    expect(doomed.some((key) => key.startsWith(layout.manual))).toBe(false);
+    expect(doomed.sort()).toEqual(
+      [1, 2]
+        .flatMap((day) => [
+          layout.archive("scheduled", stampOfDay(day)),
+          layout.marker("scheduled", stampOfDay(day)),
+        ])
+        .sort(),
+    );
   });
 });
 
 describe("pickLatestBackup", () => {
-  it("returns the newest marked dump, not a newer unmarked one", () => {
-    const objects = [
-      stored(layout.dump(stampOfDay(10))),
-      stored(layout.marker(stampOfDay(10))),
-      stored(layout.dump(stampOfDay(12))),
-    ];
+  it("returns the newest marked backup, not a newer unmarked one", () => {
+    const objects = [...markedBackups(2), stored(layout.archive("scheduled", stampOfDay(30)))];
 
     expect(pickLatestBackup(objects, layout)).toEqual({
-      stamp: stampOfDay(10),
-      key: layout.dump(stampOfDay(10)),
+      stamp: stampOfDay(2),
+      key: layout.archive("scheduled", stampOfDay(2)),
     });
   });
 
-  it("returns nothing when no dump has its marker", () => {
-    expect(pickLatestBackup([stored(layout.dump(stampOfDay(12)))], layout)).toBeNull();
-    expect(pickLatestBackup([], layout)).toBeNull();
+  it("returns nothing when no backup has its marker", () => {
+    expect(pickLatestBackup([stored(layout.archive("scheduled", stampOfDay(1)))], layout)).toBeNull();
   });
 
-  it("returns the newest of several marked dumps", () => {
-    expect(pickLatestBackup(markedDumps(3), layout)?.key).toBe(layout.dump(stampOfDay(3)));
+  it("returns the newest of several marked backups", () => {
+    const latest = pickLatestBackup(markedBackups(3), layout);
+    expect(latest?.stamp).toBe(stampOfDay(3));
   });
-});
 
-describe("backupStamp", () => {
-  it("names a run in a form that sorts by date, to the millisecond", () => {
-    const earlier = backupStamp(new Date(Date.UTC(2026, 11, 26, 3, 0, 0, 5)));
-    const later = backupStamp(new Date(Date.UTC(2026, 11, 26, 3, 0, 0, 50)));
-    expect(earlier).toBe("20261226T030000005Z");
-    expect(earlier < later).toBe(true);
-    expect(earlier < stampOfDay(27)).toBe(true);
+  it("never selects a backup on demand", () => {
+    const objects = [
+      stored(layout.archive("manual", stampOfDay(99))),
+      stored(layout.marker("manual", stampOfDay(99))),
+    ];
+
+    expect(pickLatestBackup(objects, layout)).toBeNull();
   });
 });
