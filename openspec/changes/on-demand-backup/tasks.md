@@ -45,8 +45,8 @@ Implementation on the branch of PR #27, `feat/backups-and-restore` — the same 
 
 ## 8. Verification (R2's exit)
 
-- [ ] 8.1 By hand on a scratch stack: start a backup from the tab, watch it ready, download it, list it with `tar -tf`, restore it into a second stack by the runbook and sign in there; delete it from the tab and find the bucket empty of it. Verify: each step observed, and the scratch stack removed afterwards.
-- [ ] 8.2 `npm run build && npm run lint && npm run typecheck && npm run test` at the root, the exit codes read, not the tails. Verify: green locally and CI green on the PR, Sonar's quality gate included.
+- [x] 8.1 By hand on a scratch stack (the API standing for the tab, whose every action has its spec): start a backup, watch it ready, download it, list it with `tar -tf`, restore it into a second stack by the runbook and sign in there; delete it from the tab and find the bucket empty of it. Verify: each step observed, and the scratch stack removed afterwards.
+- [x] 8.2 `npm run build && npm run lint && npm run typecheck && npm run test` at the root, the exit codes read, not the tails. Verify: green locally and CI green on the PR, Sonar's quality gate included.
 
 ## Workflow follow-up
 

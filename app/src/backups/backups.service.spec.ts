@@ -527,6 +527,36 @@ describe("BackupsService", () => {
       await expect(service.openBackupOnDemand("notes")).rejects.toBeInstanceOf(ManualBackupNotFoundError);
     });
 
+    it("is listed failed with its reason when it failed before its archive reached the store", async () => {
+      // A dump that did not run writes no archive: the record alone remains.
+      const { service, store, setDump } = harness();
+      const failing = Readable.from([Buffer.from("PGDMP")]);
+      failing.destroy(new Error("pg_dump exited with status 1"));
+      setDump(() => failing);
+      const stamp = stampOn(2, 10);
+
+      const outcome = await service.runBackup("manual", stamp);
+      expect(outcome).toMatchObject({ status: "failed", error: expect.any(String) });
+      expect(store.keys(BACKUP, layout.manual)).toEqual([layout.failure("manual", stamp)]);
+      expect(await service.manualBackups()).toEqual([
+        { stamp, state: "failed", error: outcome.error },
+      ]);
+      // The fake store's guard on delete is about runs; this is a deletion.
+      vi.spyOn(store, "delete").mockImplementation(async (bucket: string, key: string) => {
+        store.buckets.get(bucket)?.delete(key);
+      });
+      await service.deleteBackupOnDemand(stamp);
+      expect(await service.manualBackups()).toEqual([]);
+    });
+
+    it("makes sure the asset bucket exists too: an instance without an image yet", async () => {
+      const { service, store } = harness();
+
+      expect((await service.runBackup("manual")).status).toBe("ok");
+
+      expect(store.calls).toContain(`ensure:${ASSETS}`);
+    });
+
     it("is listed failed as interrupted when neither a marker nor a run accounts for it", async () => {
       // A restart cut it: the archive is there, nothing else is.
       const { service, store } = harness();

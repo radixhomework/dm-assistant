@@ -192,6 +192,14 @@ export class BackupsService implements OnModuleInit {
     for (const stamp of this.underWay) {
       if (!archives.has(stamp)) backups.push({ stamp, state: "running" });
     }
+    // A run that failed before its archive reached the store left its record
+    // alone: it is listed all the same, or the administrator would never
+    // learn why nothing came of the request.
+    for (const [stamp, key] of failures) {
+      if (!archives.has(stamp)) {
+        backups.push({ stamp, state: "failed", error: await this.failureReason(bucket, key) });
+      }
+    }
     return backups.sort((a, b) => (a.stamp < b.stamp ? 1 : a.stamp > b.stamp ? -1 : 0));
   }
 
@@ -274,6 +282,9 @@ export class BackupsService implements OnModuleInit {
     try {
       scratch = await scratchDirectory();
       await this.storage.ensureBucket(bucket);
+      // An instance that never held an image has no asset bucket yet; the
+      // archive lists it all the same.
+      await this.storage.ensureBucket(this.env.S3_BUCKET);
       // The dump first — the records come first, they reference the
       // assets — spooled to learn its size before its header is written.
       const dump = await spoolDump(this.dump(this.env.DATABASE_URL), scratch.directory);
